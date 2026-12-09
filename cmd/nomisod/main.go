@@ -16,6 +16,7 @@ import (
 	_ "time/tzdata" // load Asia/Kolkata without the host's zone files (see jobs.TeamZone)
 
 	"github.com/tushardhara/nomiso/internal/admin"
+	"github.com/tushardhara/nomiso/internal/api"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
@@ -83,8 +84,10 @@ func main() {
 	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team)}}
 
 	srv := &http.Server{
-		Addr:              *listen,
-		Handler:           server.New(server.Config{Signin: signins, OAuth: auth}),
+		Addr: *listen,
+		// The CLI's API takes the same tokens as /mcp (PRD 9: nomiso login
+		// gets ordinary OAuth tokens for <public-url>/mcp).
+		Handler:           server.New(server.Config{Signin: signins, OAuth: auth, API: auth.RequireBearer(api.New())}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

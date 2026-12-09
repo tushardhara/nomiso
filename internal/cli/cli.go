@@ -1,0 +1,264 @@
+// Package cli is the nomiso command line (PRD 11). So far it signs in:
+// `nomiso login`, `logout` and `whoami` (PRD 9, M1 PR 8).
+//
+// It imports only the standard library and internal/version, so the CLI
+// binary does not carry the server's SQLite.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/tushardhara/nomiso/internal/version"
+)
+
+// EnvServer is the server `nomiso login` uses when --server is not given.
+const EnvServer = "NOMISO_SERVER"
+
+// Env is what Run needs from the outside. Nil fields get the real thing.
+type Env struct {
+	Stdout, Stderr io.Writer
+	HTTP           *http.Client           // nil: 30-second timeout
+	Creds          CredStore              // nil: chosen by NOMISO_CREDENTIALS
+	OpenBrowser    func(url string) error // nil: open(1) on macOS
+	Getenv         func(string) string    // nil: os.Getenv
+	Now            func() time.Time       // nil: time.Now
+	LoginTimeout   time.Duration          // zero: DefaultLoginTimeout
+}
+
+const usage = `usage: nomiso <command>
+
+commands:
+  login [--server URL]   sign in through the browser; URL defaults to $NOMISO_SERVER,
+                         then to the server of the last login
+  whoami                 show who is signed in, and where
+  logout                 remove the tokens from this computer
+  version                print the version
+
+Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
+in ~/.config/nomiso/credentials.json (mode 0600) instead.
+`
+
+// Run runs one command and returns the exit code: 0 on success, 1 on
+// failure, 2 on bad usage.
+func Run(ctx context.Context, args []string, env Env) int {
+	env = env.withDefaults()
+	if len(args) == 0 {
+		fmt.Fprint(env.Stderr, usage)
+		return 2
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "version", "--version", "-v":
+		fmt.Fprintln(env.Stdout, "nomiso", version.Version)
+		return 0
+	case "help", "--help", "-h":
+		fmt.Fprint(env.Stdout, usage)
+		return 0
+	case "login", "logout", "whoami":
+	default:
+		fmt.Fprintf(env.Stderr, "nomiso: unknown command %q\n\n%s", cmd, usage)
+		return 2
+	}
+
+	fs := flag.NewFlagSet("nomiso "+cmd, flag.ContinueOnError)
+	fs.SetOutput(env.Stderr)
+	fs.Usage = func() { fmt.Fprint(env.Stderr, usage) }
+	server := ""
+	if cmd == "login" {
+		fs.StringVar(&server, "server", "", "server URL, e.g. https://nomiso.example.com")
+	}
+	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
+		if err == nil {
+			fs.Usage()
+		}
+		return 2
+	}
+	if env.Creds == nil {
+		st, err := chooseStore(env.Getenv)
+		if err != nil {
+			return fail(env.Stderr, err)
+		}
+		env.Creds = st
+	}
+
+	var err error
+	switch cmd {
+	case "login":
+		err = runLogin(ctx, env, server)
+	case "whoami":
+		err = runWhoami(ctx, env)
+	case "logout":
+		err = runLogout(ctx, env)
+	}
+	if err != nil {
+		return fail(env.Stderr, err)
+	}
+	return 0
+}
+
+func (e Env) withDefaults() Env {
+	if e.Stdout == nil {
+		e.Stdout = os.Stdout
+	}
+	if e.Stderr == nil {
+		e.Stderr = os.Stderr
+	}
+	if e.HTTP == nil {
+		e.HTTP = &http.Client{Timeout: 30 * time.Second}
+	}
+	if e.OpenBrowser == nil {
+		e.OpenBrowser = openBrowser
+	}
+	if e.Getenv == nil {
+		e.Getenv = os.Getenv
+	}
+	if e.Now == nil {
+		e.Now = time.Now
+	}
+	if e.LoginTimeout <= 0 {
+		e.LoginTimeout = DefaultLoginTimeout
+	}
+	return e
+}
+
+func fail(stderr io.Writer, err error) int {
+	if errors.Is(err, ErrNotSignedIn) {
+		fmt.Fprintln(stderr, "nomiso: not signed in; run: nomiso login --server https://your-nomiso-server")
+		return 1
+	}
+	fmt.Fprintln(stderr, "nomiso:", err)
+	return 1
+}
+
+// openBrowser opens url with open(1) on macOS. Elsewhere the printed URL is
+// the way in.
+func openBrowser(url string) error {
+	if runtime.GOOS != "darwin" {
+		return errors.New("no browser opener on " + runtime.GOOS)
+	}
+	return exec.Command("/usr/bin/open", url).Run()
+}
+
+func runLogin(ctx context.Context, env Env, server string) error {
+	if server == "" {
+		server = env.Getenv(EnvServer)
+	}
+	if server == "" {
+		c, err := env.Creds.Load(ctx)
+		if err != nil && !errors.Is(err, ErrNotSignedIn) {
+			return err
+		}
+		server = c.Server
+	}
+	if server == "" {
+		return fmt.Errorf("which server? run: nomiso login --server https://your-nomiso-server (or set %s)", EnvServer)
+	}
+	flow := loginFlow{hc: env.HTTP, open: env.OpenBrowser, now: env.Now, timeout: env.LoginTimeout, stderr: env.Stderr}
+	c, err := flow.run(ctx, server)
+	if err != nil {
+		return err
+	}
+	unlock, err := env.Creds.Lock()
+	if err != nil {
+		return err
+	}
+	err = env.Creds.Save(ctx, c)
+	unlock()
+	if err != nil {
+		return fmt.Errorf("signed in, but saving the tokens failed: %w", err)
+	}
+	me, err := whoami(ctx, env)
+	if err != nil {
+		return fmt.Errorf("signed in to %s and saved the tokens, but checking who failed: %w", c.Server, err)
+	}
+	fmt.Fprintf(env.Stdout, "Signed in to %s as %s.\n", c.Server, me)
+	return nil
+}
+
+func runWhoami(ctx context.Context, env Env) error {
+	s := &Session{Store: env.Creds, HTTP: env.HTTP, Now: env.Now}
+	c, err := s.Credentials(ctx)
+	if err != nil {
+		return err
+	}
+	me, err := describeMe(ctx, s)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(env.Stdout, "Signed in to %s as %s.\n", c.Server, me)
+	return nil
+}
+
+func whoami(ctx context.Context, env Env) (string, error) {
+	return describeMe(ctx, &Session{Store: env.Creds, HTTP: env.HTTP, Now: env.Now})
+}
+
+// me is GET /api/me.
+type me struct {
+	Name   string   `json:"name"`
+	Email  string   `json:"email"`
+	Scopes []string `json:"scopes"`
+}
+
+// describeMe asks the server who the token belongs to.
+func describeMe(ctx context.Context, s *Session) (string, error) {
+	resp, err := s.Do(ctx, http.MethodGet, "/api/me", nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := readAllLimited(resp.Body, maxResponse)
+	if err != nil {
+		return "", fmt.Errorf("GET /api/me: %w", err)
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return "", fmt.Errorf("%w (the server refused the refreshed token)", ErrLoginRequired)
+	default:
+		return "", fmt.Errorf("GET /api/me: HTTP %d", resp.StatusCode)
+	}
+	var m me
+	if err := json.Unmarshal(raw, &m); err != nil || m.Name == "" {
+		return "", errors.New("GET /api/me: unexpected answer")
+	}
+	return fmt.Sprintf("%s <%s> (scope: %s)", clean(m.Name), clean(m.Email), clean(strings.Join(m.Scopes, " "))), nil
+}
+
+// runLogout deletes the local tokens. nomisod has no revocation endpoint
+// (RFC 7009) yet, so the server is not told.
+func runLogout(ctx context.Context, env Env) error {
+	unlock, err := env.Creds.Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, err := env.Creds.Load(ctx)
+	if errors.Is(err, ErrNotSignedIn) {
+		fmt.Fprintln(env.Stdout, "Not signed in; nothing to remove.")
+		return nil
+	}
+	// Unreadable credentials are deleted too: that is what logout is for.
+	if err := env.Creds.Delete(ctx); err != nil {
+		return err
+	}
+	where := "the server"
+	if c.Server != "" {
+		where = c.Server
+	}
+	fmt.Fprintf(env.Stdout, "Signed out: removed the tokens for %s from this computer.\n"+
+		"The server has no way to revoke them yet, so they stay valid there until they expire\n"+
+		"(the access token within an hour, the refresh token after 30 days unused).\n", where)
+	return nil
+}

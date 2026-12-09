@@ -15,6 +15,9 @@ import (
 type Config struct {
 	Signin http.Handler // email sign-in pages under /signin (PRD 9.1)
 	OAuth  http.Handler // OAuth metadata, /authorize, /token, /register (PRD 9.2), at oauth.Paths
+	// API is the CLI's REST API under /api/ (internal/api). The caller wraps
+	// it in bearer auth (oauth.Server.RequireBearer); New does not.
+	API http.Handler
 }
 
 // New returns the root handler.
@@ -29,6 +32,9 @@ func New(cfg Config) http.Handler {
 		for _, p := range oauth.Paths {
 			mux.Handle(p, cfg.OAuth)
 		}
+	}
+	if cfg.API != nil {
+		mux.Handle("/api/", cfg.API)
 	}
 	return mux
 }
