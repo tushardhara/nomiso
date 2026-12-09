@@ -45,7 +45,9 @@ func main() {
 	}
 	defer st.Close()
 
-	signins := &signin.Handler{Store: st, Mailer: chooseMailer(), PublicURL: *publicURL, FormAction: oauth.RedirectSources}
+	// One mailer for sign-in mail and the digest.
+	mailer := chooseMailer()
+	signins := &signin.Handler{Store: st, Mailer: mailer, PublicURL: *publicURL, FormAction: oauth.RedirectSources}
 	clientIP := chooseClientIP(os.Getenv("NOMISO_CLIENT_IP_HEADER"), log.Printf)
 	auth, err := oauth.New(oauth.Config{Store: st, PublicURL: *publicURL, SignIn: signins, ClientIP: clientIP})
 	if err != nil {
@@ -55,19 +57,24 @@ func main() {
 	signins.Describe = auth.Describe
 	signins.Complete = auth.Complete
 
-	// The digest (PR 11) runs on Asia/Kolkata time; fail now, not at 20:00.
-	if _, err := time.LoadLocation(jobs.TeamZone); err != nil {
+	// The digest runs on Asia/Kolkata time; fail now, not at 20:00.
+	team, err := time.LoadLocation(jobs.TeamZone)
+	if err != nil {
+		st.Close()
 		log.Fatal(err)
 	}
 	queue := &jobs.Queue{Store: st}
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
+	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}
+	queue.Handle(jobs.KindDigest, digester.Handle)
 	// Jobs a stopped server left running go back in the queue (PRD 11.3)
 	// before any worker starts.
 	if err := queue.Recover(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	// PR 11 adds the 20:00 digest schedule here, with its handler.
-	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule()}}
+	// Retention every hour; the digest daily at 20:00 India time (PRD 14).
+	// A period missed while the server was down is caught up on start.
+	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team)}}
 
 	srv := &http.Server{
 		Addr:              *listen,
@@ -130,20 +137,21 @@ func envOr(key, def string) string {
 	return def
 }
 
-// chooseMailer picks how sign-in email goes out:
+// chooseMailer picks how email (sign-in and digest) goes out:
 //   - RESEND_API_KEY and NOMISO_MAIL_FROM set: Resend;
 //   - else NOMISO_DEV_MAILDIR set: write each message to a file there
 //     (development only; codes never go to the log);
-//   - else nothing is sent, and sign-in cannot complete.
+//   - else nothing is sent: sign-in cannot complete, and each digest job
+//     retries and then fails.
 func chooseMailer() mail.Mailer {
 	key, from := os.Getenv("RESEND_API_KEY"), os.Getenv("NOMISO_MAIL_FROM")
 	if key != "" && from != "" {
 		return &mail.Resend{APIKey: key, From: from, UserAgent: "nomisod/" + version.Version}
 	}
 	if dir := os.Getenv("NOMISO_DEV_MAILDIR"); dir != "" {
-		log.Printf("mail: development mode, writing sign-in emails to %s", dir)
+		log.Printf("mail: development mode, writing emails to %s", dir)
 		return &mail.Dir{Path: dir}
 	}
-	log.Printf("mail: RESEND_API_KEY and NOMISO_MAIL_FROM not set; sign-in emails will not be sent")
+	log.Printf("mail: RESEND_API_KEY and NOMISO_MAIL_FROM not set; sign-in emails and digests will not be sent")
 	return mail.Disabled{}
 }
