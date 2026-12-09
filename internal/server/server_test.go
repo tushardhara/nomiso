@@ -42,6 +42,22 @@ func TestSigninMounted(t *testing.T) {
 	}
 }
 
+func TestAPIMounted(t *testing.T) {
+	var hit []string
+	h := New(Config{API: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = append(hit, r.URL.Path) })})
+	for _, p := range []string{"/api/me", "/api/other"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+	}
+	if len(hit) != 2 {
+		t.Fatalf("API handler saw %v", hit)
+	}
+	rec := httptest.NewRecorder()
+	New(Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/me", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("/api/me without an API: %d", rec.Code)
+	}
+}
+
 func TestOAuthMounted(t *testing.T) {
 	var hit []string
 	h := New(Config{OAuth: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = append(hit, r.URL.Path) })})

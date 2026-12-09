@@ -35,8 +35,9 @@ var ErrInvalidToken = errors.New("invalid or expired token")
 
 // Verify maps a bearer token to its grant. The token must be a live OAuth
 // access token or CLI token whose audience is this server's MCP URL. A CLI
-// token stored without a resource is refused too, so the CLI login (PR 8)
-// must store the MCP URL as its resource, or change this check.
+// token stored without a resource is refused too. `nomiso login` gets
+// ordinary OAuth access tokens for the MCP URL (PRD 9), so no CLI token is
+// issued yet.
 func (s *Server) Verify(ctx context.Context, token string) (Grant, error) {
 	if token == "" {
 		return Grant{}, ErrInvalidToken
