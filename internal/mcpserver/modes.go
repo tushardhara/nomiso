@@ -28,7 +28,7 @@ type Mode struct {
 	Name         string
 	Instructions string // sent to clients as the server instructions
 	// Tool descriptions.
-	Sync, Search, Delete string
+	Sync, Search, Delete, Thread, Correct string
 	// Share describes sync_research's share argument. Empty: the mode keeps
 	// no drafts, the argument is not offered, and every save is shared.
 	Share           string
@@ -42,7 +42,12 @@ const (
 	searchDescription = `Search the Playable team's shared Nōmiso memory: findings, hypotheses, experiment results, decisions and open questions, each with its author and date. ` +
 		`Use it to check what the team already knows before researching a topic, and to answer questions such as "what is <teammate> working on?". ` +
 		`query: words to look for; leave it empty to list the newest entries first. person: a teammate's name, for their entries only. ` +
-		`since: a date (YYYY-MM-DD), for entries from that day on. kind and only narrow the results further.`
+		`since: a date (YYYY-MM-DD), for entries from that day on. thread_id: one research thread's entries. kind and only narrow the results further. ` +
+		`Each result names its research thread, which get_thread reads in full.`
+	threadDescription = `Read one research thread of the Playable team's Nōmiso memory, by thread_id or title: its objective and state, ` +
+		`its current understanding (each claim cites entries like [#412]), the entries in time order with author, kind and evidence, ` +
+		`links between entries (a link marked proposed is a suggestion nobody has confirmed), open questions and contributors. ` +
+		`search_brain and sync_research results name each entry's thread.`
 	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
 		`Its title and text are removed and it no longer appears in search; the id stays, so earlier references show it as withdrawn. ` +
 		`Entries by other people cannot be withdrawn.`
@@ -72,6 +77,7 @@ var modes = map[string]Mode{
 			syncResult,
 		Search:          searchDescription + ` Returns shared entries.`,
 		Delete:          deleteDescription,
+		Thread:          threadDescription,
 		ConversationKey: conversationKeyDescription,
 	},
 	ModeAsked: {
@@ -90,6 +96,7 @@ var modes = map[string]Mode{
 			syncResult,
 		Search:          searchDescription + ` Returns shared entries, and the user's own drafts marked as drafts.`,
 		Delete:          deleteDescription,
+		Thread:          threadDescription + ` The user's own drafts in it are marked as drafts.`,
 		Share:           `"now" if the user asked for this sync in this conversation, otherwise "draft"`,
 		ConversationKey: conversationKeyDescription,
 	},

@@ -7,8 +7,9 @@
 // with application/json, and GET returns 405, so nothing depends on server
 // state between requests or on a proxy carrying SSE.
 //
-// Tools: sync_research, search_brain and delete_entry. The person is always
-// the bearer token's; no argument can name another author.
+// Tools: sync_research, search_brain, delete_entry, get_thread and
+// correct_entry. The person is always the bearer token's; no argument can
+// name another author.
 package mcpserver
 
 import (

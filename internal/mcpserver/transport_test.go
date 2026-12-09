@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestRoundTripStatelessJSON(t *testing.T) {
 
 	resp, list := e.rawPost(tok, proto, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 	tools, _ := list["result"].(map[string]any)["tools"].([]any)
-	if resp.StatusCode != http.StatusOK || len(tools) != 3 || resp.Header.Get("Mcp-Session-Id") != "" {
+	if resp.StatusCode != http.StatusOK || len(tools) != 4 || resp.Header.Get("Mcp-Session-Id") != "" {
 		t.Fatalf("tools/list: %d, %d tools", resp.StatusCode, len(tools))
 	}
 
@@ -141,10 +142,16 @@ func TestToolsListAnnotations(t *testing.T) {
 		"sync_research": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		"search_brain":  {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		"delete_entry":  {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
+		"get_thread":    {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 	}
+	scopes := map[string][]any{"sync_research": {"read", "write"}, "search_brain": {"read"}, "delete_entry": {"read", "write"},
+		"get_thread": {"read"}}
 	for _, raw := range tools {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)
+		if scopes[name] == nil {
+			t.Errorf("tool %s is not checked here: add its annotations and scopes", name)
+		}
 		ann, _ := tool["annotations"].(map[string]any)
 		if tool["title"] == nil || ann["title"] == nil {
 			t.Errorf("%s has no title", name)
@@ -157,7 +164,8 @@ func TestToolsListAnnotations(t *testing.T) {
 		}
 		meta, _ := tool["_meta"].(map[string]any)
 		schemes, _ := meta["securitySchemes"].([]any)
-		if len(schemes) != 1 || schemes[0].(map[string]any)["type"] != "oauth2" {
+		if len(schemes) != 1 || schemes[0].(map[string]any)["type"] != "oauth2" ||
+			!slices.Equal(schemes[0].(map[string]any)["scopes"].([]any), scopes[name]) {
 			t.Errorf("%s _meta.securitySchemes = %v", name, meta["securitySchemes"])
 		}
 		in := tool["inputSchema"].(map[string]any)
