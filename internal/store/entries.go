@@ -460,6 +460,7 @@ type SearchQuery struct {
 	Text     string // words to look for; "" lists the most recent entries
 	Kind     string // "" for any
 	AuthorID int64  // 0 for anyone
+	ThreadID int64  // 0 for any thread or none
 	Since    time.Time
 	Only     string // "" or one of OnlyFilters
 	Limit    int
@@ -481,6 +482,11 @@ type Hit struct {
 	Date      string // shared_at, or created for a draft
 	Confirmed bool   // a decision confirmed by a person
 	Resolved  bool   // a question marked resolved
+	// ThreadID and ThreadTitle are the entry's thread, so the assistant can
+	// pull the whole thread with get_thread (PRD section 12); 0 and "" for
+	// none.
+	ThreadID    int64
+	ThreadTitle string
 }
 
 // Search returns the entries the reader may see (visibleTo) that match q.
@@ -499,6 +505,9 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 	if q.AuthorID != 0 {
 		where, args = append(where, `e.author_id = ?`), append(args, q.AuthorID)
 	}
+	if q.ThreadID != 0 {
+		where, args = append(where, `e.thread_id = ?`), append(args, q.ThreadID)
+	}
 	if !q.Since.IsZero() {
 		where, args = append(where, `COALESCE(e.shared_at, e.created) >= ?`), append(args, fmtTime(q.Since))
 	}
@@ -510,7 +519,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		where = append(where, f)
 	}
 	cols := `e.id, p.name, e.kind, e.evidence, e.status, e.title, e.body, COALESCE(e.detail, ''),
-		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved`
+		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved, COALESCE(e.thread_id, 0), COALESCE(t.title, '')`
 	var query string
 	if match := FTSQuery(q.Text); match != "" {
 		// bm25 uses FTS5's index statistics (how many entries hold a word,
@@ -521,6 +530,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		// drafts.
 		query = `SELECT ` + cols + `, snippet(entries_fts, -1, '[', ']', '…', 12)
 			FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid JOIN people p ON p.id = e.author_id
+				LEFT JOIN threads t ON t.id = e.thread_id
 			WHERE entries_fts MATCH ? AND ` + strings.Join(where, " AND ") + `
 			ORDER BY bm25(entries_fts, 4.0, 1.0, 0.5) * (1.0 + 0.3 * (e.evidence = 'tested')
 				+ 0.3 * (e.confirmed_by IS NOT NULL) + 0.2 * (COALESCE(e.shared_at, e.created) >= ?)), e.id DESC
@@ -529,7 +539,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		args = append(args, fmtTime(q.RecentFrom), q.Limit)
 	} else {
 		query = `SELECT ` + cols + `, ''
-			FROM entries e JOIN people p ON p.id = e.author_id
+			FROM entries e JOIN people p ON p.id = e.author_id LEFT JOIN threads t ON t.id = e.thread_id
 			WHERE ` + strings.Join(where, " AND ") + `
 			ORDER BY COALESCE(e.shared_at, e.created) DESC, e.id DESC
 			LIMIT ?`
@@ -544,7 +554,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 	for rows.Next() {
 		var h Hit
 		if err := rows.Scan(&h.ID, &h.Author, &h.Kind, &h.Evidence, &h.Status, &h.Title, &h.Body, &h.Detail,
-			&h.Date, &h.Confirmed, &h.Resolved, &h.Snippet); err != nil {
+			&h.Date, &h.Confirmed, &h.Resolved, &h.ThreadID, &h.ThreadTitle, &h.Snippet); err != nil {
 			return nil, fmt.Errorf("store: search: %w", err)
 		}
 		hits = append(hits, h)

@@ -402,6 +402,45 @@ func TestSetUnderstandingKeepsHistory(t *testing.T) {
 	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action = 'thread.understanding'`); n != 4 {
 		t.Fatalf("audit rows = %d, want 4", n)
 	}
+	// get_thread's view carries the dates of the last 3, newest first, and
+	// no revision text.
+	for i := range 3 {
+		clock = clock.Add(time.Hour)
+		if _, err := s.SetUnderstanding(ctx, job, th.ID, fmt.Sprintf("v%d [#3]", i+4)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := s.ViewThread(ctx, 0, th.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Revisions) != RevisionsShown || v.Revisions[0] != s.Now() || v.Revisions[0] <= v.Revisions[2] {
+		t.Fatalf("revision dates = %v", v.Revisions)
+	}
+	if v.Understanding != "v6 [#3]" {
+		t.Fatalf("understanding = %q", v.Understanding)
+	}
+}
+
+// ThreadByTitle finds a title in any case with runs of space ignored, and
+// ViewThread knows no thread it was not given.
+func TestThreadByTitle(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	th := mustThread(t, s, "Offline  mode")
+	for _, q := range []string{"Offline mode", "OFFLINE MODE", "  offline \n mode "} {
+		if got, err := s.ThreadByTitle(ctx, q); err != nil || got.ID != th.ID {
+			t.Errorf("ThreadByTitle(%q) = %+v, %v", q, got, err)
+		}
+	}
+	for _, q := range []string{"", "Offline", fmt.Sprint(th.ID)} {
+		if _, err := s.ThreadByTitle(ctx, q); !errors.Is(err, ErrNotFound) {
+			t.Errorf("ThreadByTitle(%q): err = %v", q, err)
+		}
+	}
+	if _, err := s.ViewThread(ctx, 0, 999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ViewThread(999): err = %v", err)
+	}
 }
 
 // Concurrent refreshes of one thread each save the text they replaced under

@@ -224,6 +224,125 @@ func (s *Store) ThreadEntries(ctx context.Context, readerID, threadID int64) ([]
 	return out, nil
 }
 
+// ThreadByTitle returns the thread with this title, in any case and with
+// runs of space ignored (titles are unique that way, migration 0007), or
+// ErrNotFound.
+func (s *Store) ThreadByTitle(ctx context.Context, title string) (Thread, error) {
+	title = threadTitle(title)
+	if title == "" {
+		return Thread{}, ErrNotFound
+	}
+	var t Thread
+	err := scanThread(s.DB.QueryRowContext(ctx, `SELECT `+threadCols+` FROM threads t WHERE t.title = ? COLLATE NOCASE`, title), &t)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Thread{}, ErrNotFound
+	}
+	if err != nil {
+		return Thread{}, fmt.Errorf("store: thread by title: %w", err)
+	}
+	return t, nil
+}
+
+// ThreadView is one thread as one reader sees it: what get_thread returns
+// and the thread page shows (PRD sections 8 and 13), so both follow the same
+// visibility rule. Nothing in it comes from another person's draft or from a
+// withdrawn entry.
+type ThreadView struct {
+	Thread
+	Entries      []ThreadEntry // visibleTo the reader, oldest first
+	Contributors []string      // the authors of Entries, sorted
+	// Links are the links with an end in this thread whose two ends the
+	// reader may both see, proposed or confirmed (a dismissed link is not
+	// shown), oldest first.
+	Links []ThreadLink
+	// Revisions are when the last RevisionsShown understandings were
+	// replaced, newest first (PRD 8: "the last 3 revisions' dates"). Their
+	// texts are not part of the view.
+	Revisions []string
+}
+
+// RevisionsShown is how many revision dates a ThreadView carries.
+const RevisionsShown = 3
+
+// ThreadLink is a link with what a reader needs to read it without another
+// lookup: each end's title and thread (0: in no thread).
+type ThreadLink struct {
+	Link
+	FromTitle, ToTitle   string
+	FromThread, ToThread int64
+}
+
+// OpenQuestions returns the ids of the view's questions not marked resolved,
+// oldest first.
+func (v ThreadView) OpenQuestions() []int64 {
+	var out []int64
+	for _, e := range v.Entries {
+		if e.Kind == "question" && !e.Resolved {
+			out = append(out, e.ID)
+		}
+	}
+	return out
+}
+
+// ViewThread returns a thread as the reader sees it. An unknown thread is
+// ErrNotFound.
+func (s *Store) ViewThread(ctx context.Context, readerID, threadID int64) (ThreadView, error) {
+	t, err := s.Thread(ctx, threadID)
+	if err != nil {
+		return ThreadView{}, err
+	}
+	v := ThreadView{Thread: t, Contributors: []string{}, Revisions: []string{}}
+	if v.Entries, err = s.ThreadEntries(ctx, readerID, threadID); err != nil {
+		return ThreadView{}, err
+	}
+	seen := map[string]bool{}
+	for _, e := range v.Entries {
+		if !seen[e.Author] {
+			seen[e.Author] = true
+			v.Contributors = append(v.Contributors, e.Author)
+		}
+	}
+	sort.Strings(v.Contributors)
+	if v.Links, err = s.threadLinks(ctx, readerID, threadID); err != nil {
+		return ThreadView{}, err
+	}
+	revs, err := s.ThreadRevisions(ctx, threadID, RevisionsShown)
+	if err != nil {
+		return ThreadView{}, err
+	}
+	for _, r := range revs {
+		v.Revisions = append(v.Revisions, r.Created)
+	}
+	return v, nil
+}
+
+// threadLinks lists the proposed and confirmed links with an end in the
+// thread, both ends visibleTo the reader (as Links does), oldest first.
+func (s *Store) threadLinks(ctx context.Context, readerID, threadID int64) ([]ThreadLink, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT l.id, l.from_entry, l.to_entry, l.relation, l.origin, l.state,
+			COALESCE(l.note, ''), l.created, a.title, b.title, COALESCE(a.thread_id, 0), COALESCE(b.thread_id, 0)
+		FROM links l JOIN entries a ON a.id = l.from_entry JOIN entries b ON b.id = l.to_entry
+		WHERE `+visibleAs("a")+` AND `+visibleAs("b")+` AND (a.thread_id = ? OR b.thread_id = ?) AND l.state != 'dismissed'
+		ORDER BY l.id`, readerID, readerID, threadID, threadID)
+	if err != nil {
+		return nil, fmt.Errorf("store: thread links: %w", err)
+	}
+	defer rows.Close()
+	out := []ThreadLink{}
+	for rows.Next() {
+		var l ThreadLink
+		if err := rows.Scan(&l.ID, &l.From, &l.To, &l.Relation, &l.Origin, &l.State, &l.Note, &l.Created,
+			&l.FromTitle, &l.ToTitle, &l.FromThread, &l.ToThread); err != nil {
+			return nil, fmt.Errorf("store: thread links: %w", err)
+		}
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: thread links: %w", err)
+	}
+	return out, nil
+}
+
 // SetEntryThread puts an entry in a thread: job place (PRD 7.2), a person
 // moving an entry (PR 16), or the seeder. A withdrawn entry cannot be placed
 // (ErrWithdrawn); an unknown entry or thread is ErrNotFound. For a shared
