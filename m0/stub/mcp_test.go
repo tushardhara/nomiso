@@ -27,6 +27,16 @@ type stubEnv struct {
 
 func newStubEnv(t *testing.T) *stubEnv {
 	t.Helper()
+	return newStubEnvVariant(t, "asked")
+}
+
+// newStubEnvVariant is newStubEnv with the named instruction text.
+func newStubEnvVariant(t *testing.T, variant string) *stubEnv {
+	t.Helper()
+	v, err := lookupVariant(variant)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a, mux, clock := newTestAuth(t)
 	dir := t.TempDir()
 	callsPath := filepath.Join(dir, "calls.jsonl")
@@ -37,7 +47,7 @@ func newStubEnv(t *testing.T) *stubEnv {
 	t.Cleanup(func() { calls.Close() })
 	store := NewStore(clock.Now)
 	store.Seed()
-	ms, err := NewMCPServer(&Tools{store: store, calls: calls, now: clock.Now})
+	ms, err := NewMCPServer(&Tools{store: store, calls: calls, now: clock.Now, variant: v})
 	if err != nil {
 		t.Fatal(err)
 	}

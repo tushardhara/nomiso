@@ -23,8 +23,9 @@ type Entry struct {
 	Title      string    `json:"title"`
 	Body       string    `json:"body"`
 	Detail     string    `json:"detail,omitempty"`
-	Status     string    `json:"status"` // shared or draft
+	Status     string    `json:"status"` // shared, draft, or replaced (hidden)
 	SourceRef  string    `json:"source_ref,omitempty"`
+	ConvKey    string    `json:"conversation_key,omitempty"`
 	ThreadHint string    `json:"thread_hint,omitempty"`
 	Proposed   bool      `json:"proposed_decision,omitempty"`
 	idemKey    string
@@ -89,9 +90,22 @@ func NewStore(now func() time.Time) *Store {
 // ErrValidation marks input the caller can fix.
 var ErrValidation = errors.New("invalid input")
 
+// Entry statuses. A replaced draft stays in the slice, so ids keep indexing
+// it and its idempotency key still finds it, but search never returns it.
+const (
+	statusShared   = "shared"
+	statusDraft    = "draft"
+	statusReplaced = "replaced"
+)
+
 // Sync validates and stores entries for author. All or nothing.
 // share is "now" or "draft". Returns the stored entries in input order.
-func (s *Store) Sync(author, share, sourceRef string, in []NewEntry) ([]Entry, error) {
+//
+// With a conversation key (docs/prompts/M0-no-typing.md), a draft call
+// replaces the author's earlier drafts from that conversation, so a long chat
+// does not pile up copies, and a now call shares them. Content resent
+// unchanged brings its replaced entry back rather than adding a copy.
+func (s *Store) Sync(author, share, sourceRef, convKey string, in []NewEntry) ([]Entry, error) {
 	if !validShare[share] {
 		return nil, fmt.Errorf("%w: share must be \"now\" or \"draft\"", ErrValidation)
 	}
@@ -103,18 +117,34 @@ func (s *Store) Sync(author, share, sourceRef string, in []NewEntry) ([]Entry, e
 			return nil, fmt.Errorf("%w: entry %d: %s", ErrValidation, i+1, err)
 		}
 	}
-	status := "shared"
+	status := statusShared
 	if share == "draft" {
-		status = "draft"
+		status = statusDraft
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if convKey != "" {
+		for i := range s.entries {
+			if e := &s.entries[i]; e.Author == author && e.ConvKey == convKey && e.Status == statusDraft {
+				if status == statusDraft {
+					e.Status = statusReplaced
+				} else {
+					e.Status = statusShared
+				}
+			}
+		}
+	}
 	out := make([]Entry, 0, len(in))
 	for _, e := range in {
-		key := idemKey(author, sourceRef, e)
+		key := idemKey(author, sourceRef, convKey, e)
 		if id, ok := s.byKey[key]; ok {
-			out = append(out, s.entries[id-1])
+			old := &s.entries[id-1]
+			// Resent after a replace: bring it back. Resent with "now": share it.
+			if old.Status == statusReplaced || (old.Status == statusDraft && status == statusShared) {
+				old.Status = status
+			}
+			out = append(out, *old)
 			continue
 		}
 		stored := Entry{
@@ -128,6 +158,7 @@ func (s *Store) Sync(author, share, sourceRef string, in []NewEntry) ([]Entry, e
 			Detail:     strings.TrimSpace(e.Detail),
 			Status:     status,
 			SourceRef:  sourceRef,
+			ConvKey:    convKey,
 			ThreadHint: e.ThreadHint,
 			Proposed:   e.Kind == "decision", // PRD 8: decisions are always proposed
 			idemKey:    key,
@@ -171,9 +202,9 @@ func validate(e NewEntry) error {
 	return nil
 }
 
-func idemKey(author, sourceRef string, e NewEntry) string {
+func idemKey(author, sourceRef, convKey string, e NewEntry) string {
 	h := sha256.New()
-	for _, part := range []string{author, sourceRef, e.Kind, e.Evidence, e.Title, e.Body, e.Detail} {
+	for _, part := range []string{author, sourceRef, convKey, e.Kind, e.Evidence, e.Title, e.Body, e.Detail} {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}
@@ -208,7 +239,7 @@ func (s *Store) Search(caller string, q SearchQuery) []Entry {
 	}
 	var hits []hit
 	for _, e := range s.entries {
-		if e.Status == "draft" && e.Author != caller {
+		if e.Status == statusReplaced || (e.Status == statusDraft && e.Author != caller) {
 			continue
 		}
 		if q.Kind != "" && e.Kind != q.Kind {
@@ -270,7 +301,7 @@ func (s *Store) Seed() {
 		{"fictional-cy", NewEntry{Kind: "decision", Evidence: "observation", Title: "Run interviews in two-week batches", Body: "Proposed: batch user interviews every two weeks to compare notes."}},
 	}
 	for i, x := range seed {
-		if _, err := s.Sync(x.author, "now", fmt.Sprintf("seed chat %d", i+1), []NewEntry{x.e}); err != nil {
+		if _, err := s.Sync(x.author, "now", fmt.Sprintf("seed chat %d", i+1), "", []NewEntry{x.e}); err != nil {
 			panic(fmt.Sprintf("seed entry %d invalid: %v", i+1, err)) // programmer error
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"syscall"
@@ -33,9 +34,14 @@ func run() error {
 	listen := flag.String("listen", "127.0.0.1:8080", "address to listen on")
 	publicURL := flag.String("public-url", "http://localhost:8080", "public HTTPS base URL (the tunnel URL); sets the OAuth issuer and the MCP resource <public-url>/mcp")
 	results := flag.String("results", "m0-results/raw", "directory for calls.jsonl, oauth.jsonl and http.jsonl")
+	instr := flag.String("instructions", "asked", "instruction text and tool descriptions: "+strings.Join(variantNames(), ", ")+" (docs/prompts/M0-no-typing.md)")
 	flag.Parse()
 
 	pub, err := checkPublicURL(*publicURL)
+	if err != nil {
+		return err
+	}
+	variant, err := lookupVariant(*instr)
 	if err != nil {
 		return err
 	}
@@ -58,10 +64,14 @@ func run() error {
 		logs[name] = l
 	}
 
+	rev := revision()
+	// The start record says which text every later call in the log ran under.
+	logs["calls"].Write(map[string]any{"event": "start", "variant": variant.Name, "revision": rev})
+
 	store := NewStore(now)
 	store.Seed()
 	authSrv := NewAuthServer(pub, users, now, logs["oauth"])
-	mcpSrv, err := NewMCPServer(&Tools{store: store, calls: logs["calls"], now: now})
+	mcpSrv, err := NewMCPServer(&Tools{store: store, calls: logs["calls"], now: now, variant: variant})
 	if err != nil {
 		return err
 	}
@@ -92,11 +102,36 @@ func run() error {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	log.Printf("m0stub listening on %s, public URL %s, MCP URL %s/mcp, users %v, logs in %s", *listen, pub, pub, names, *results)
+	log.Printf("m0stub %s listening on %s, public URL %s, MCP URL %s/mcp, users %v, instructions %s, logs in %s", rev, *listen, pub, pub, names, variant.Name, *results)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("listen: %w", err)
 	}
 	return nil
+}
+
+// revision is the git commit the binary was built from, with "+dirty" for
+// uncommitted changes, or "unknown" (go run does not stamp it).
+func revision() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	rev, dirty := "", false
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev == "" {
+		return "unknown"
+	}
+	if dirty {
+		rev += "+dirty"
+	}
+	return rev
 }
 
 func checkPublicURL(raw string) (string, error) {

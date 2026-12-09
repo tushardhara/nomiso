@@ -17,20 +17,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// instructions is PRD appendix A, sent to clients on initialize.
-const instructions = `You have a Nōmiso connector for the Playable founding team. This is an M0 test server with dummy data. ` +
-	`Before starting research on a Playable topic, call search_brain to check what the team already knows, and mention anything relevant. ` +
-	`When the user types "nomiso sync" or asks you to log something, call sync_research once with the findings, hypotheses, experiment results, proposed decisions and open questions from this conversation, with share set to "now". ` +
-	`At the natural end of a conversation about Playable work, you may offer once to sync it. Do not sync without being asked. If you do save something unasked, use share set to "draft". ` +
-	`Never include personal topics such as travel, health, money or family, and never include credentials. ` +
-	`Mark evidence honestly: "ai_suggestion" for your own ideas, "tested" only if the user ran or measured it.`
-
 // SyncInput is the sync_research argument object (PRD section 8). There is
 // deliberately no author field: the author is the signed-in user.
 type SyncInput struct {
-	Share     string     `json:"share" jsonschema:"now if the user asked for this sync in this conversation, otherwise draft"`
-	SourceRef string     `json:"source_ref,omitempty" jsonschema:"title of this chat"`
-	Entries   []NewEntry `json:"entries" jsonschema:"1 to 10 entries from this conversation"`
+	Share           string     `json:"share" jsonschema:"now or draft"`
+	SourceRef       string     `json:"source_ref,omitempty" jsonschema:"title of this chat"`
+	ConversationKey string     `json:"conversation_key,omitempty"`
+	Entries         []NewEntry `json:"entries" jsonschema:"1 to 10 entries from this conversation"`
 }
 
 // SyncedEntry is one row of the sync_research result.
@@ -52,10 +45,11 @@ type SyncOutput struct {
 // SearchInput is the search_brain argument object. M0 supports a subset of
 // the PRD filters.
 type SearchInput struct {
-	Query  string `json:"query" jsonschema:"words to search for"`
-	Kind   string `json:"kind,omitempty" jsonschema:"optional: finding, hypothesis, experiment, decision or question"`
-	Author string `json:"author,omitempty" jsonschema:"optional: only entries by this person"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"max results, default 10, max 25"`
+	Query           string `json:"query" jsonschema:"words to search for"`
+	ConversationKey string `json:"conversation_key,omitempty"`
+	Kind            string `json:"kind,omitempty" jsonschema:"optional: finding, hypothesis, experiment, decision or question"`
+	Author          string `json:"author,omitempty" jsonschema:"optional: only entries by this person"`
+	Limit           int    `json:"limit,omitempty" jsonschema:"max results, default 10, max 25"`
 }
 
 // SearchOutput is the search_brain result.
@@ -69,13 +63,15 @@ func boolPtr(b bool) *bool { return &b }
 // syncSchema is the inferred schema with enums added and additional
 // properties allowed, so an assistant that passes "author" is ignored rather
 // than refused (the M0 prompt asks for exactly that).
-func syncSchema() (*jsonschema.Schema, error) {
+func syncSchema(v Variant) (*jsonschema.Schema, error) {
 	s, err := jsonschema.For[SyncInput](nil)
 	if err != nil {
 		return nil, fmt.Errorf("infer sync_research schema: %w", err)
 	}
 	s.AdditionalProperties = nil
 	s.Properties["share"].Enum = []any{"now", "draft"}
+	s.Properties["share"].Description = v.ShareDesc
+	s.Properties["conversation_key"].Description = conversationKeyDesc
 	entries := s.Properties["entries"]
 	entries.MinItems, entries.MaxItems = intPtr(1), intPtr(10)
 	item := entries.Items
@@ -85,6 +81,17 @@ func syncSchema() (*jsonschema.Schema, error) {
 	item.Properties["title"].MaxLength = intPtr(140)
 	item.Properties["body"].MaxLength = intPtr(1500)
 	item.Properties["detail"].MaxLength = intPtr(8000)
+	return s, nil
+}
+
+// searchSchema is the inferred schema with additional properties allowed.
+func searchSchema() (*jsonschema.Schema, error) {
+	s, err := jsonschema.For[SearchInput](nil)
+	if err != nil {
+		return nil, fmt.Errorf("infer search_brain schema: %w", err)
+	}
+	s.AdditionalProperties = nil
+	s.Properties["conversation_key"].Description = conversationKeyDesc
 	return s, nil
 }
 
@@ -101,27 +108,35 @@ func oauthScheme(scopes ...string) mcp.Meta {
 
 // Tools wires the two M0 tools to a store and the call log.
 type Tools struct {
-	store *Store
-	calls *JSONL
-	now   func() time.Time
+	store   *Store
+	calls   *JSONL
+	now     func() time.Time
+	variant Variant // the instruction text; the zero value means "asked"
 }
 
-// NewMCPServer builds the MCP server with sync_research and search_brain.
+// NewMCPServer builds the MCP server with sync_research and search_brain,
+// using t.variant's instructions and tool descriptions.
 func NewMCPServer(t *Tools) (*mcp.Server, error) {
+	if t.variant.Name == "" {
+		t.variant = variants["asked"]
+	}
+	v := t.variant
 	s := mcp.NewServer(&mcp.Implementation{Name: "nomiso-m0", Title: "Nōmiso (M0 test)", Version: "0.0.0-m0"},
-		&mcp.ServerOptions{Instructions: instructions})
+		&mcp.ServerOptions{Instructions: v.Instructions})
 
-	schema, err := syncSchema()
+	schema, err := syncSchema(v)
+	if err != nil {
+		return nil, err
+	}
+	sschema, err := searchSchema()
 	if err != nil {
 		return nil, err
 	}
 	mcp.AddTool(s, &mcp.Tool{
-		Meta:  oauthScheme("read", "write"),
-		Name:  "sync_research",
-		Title: "Sync research to Nōmiso",
-		Description: `Save findings, hypotheses, experiment results, proposed decisions and open questions from this conversation to the team's shared Nōmiso memory. ` +
-			`Call once per sync with all entries (1 to 10). Use share "now" only when the user asked for the sync in this conversation (for example typed "nomiso sync"); otherwise "draft". ` +
-			`The author is always the signed-in user. Never include personal topics or credentials.`,
+		Meta:        oauthScheme("read", "write"),
+		Name:        "sync_research",
+		Title:       "Sync research to Nōmiso",
+		Description: v.SyncDesc,
 		InputSchema: schema,
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Sync research to Nōmiso",
@@ -136,7 +151,8 @@ func NewMCPServer(t *Tools) (*mcp.Server, error) {
 		Meta:        oauthScheme("read"),
 		Name:        "search_brain",
 		Title:       "Search Nōmiso",
-		Description: `Search the team's shared Nōmiso research memory: findings, hypotheses, experiments, decisions and open questions. Returns shared entries and the caller's own drafts.`,
+		Description: v.SearchDesc,
+		InputSchema: sschema,
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Search Nōmiso",
 			ReadOnlyHint:    true,
@@ -154,7 +170,7 @@ func (t *Tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 	if user == "" {
 		return nil, SyncOutput{}, errors.New("not signed in")
 	}
-	stored, err := t.store.Sync(user, in.Share, in.SourceRef, in.Entries)
+	stored, err := t.store.Sync(user, in.Share, in.SourceRef, in.ConversationKey, in.Entries)
 	if err != nil {
 		return nil, SyncOutput{}, err
 	}
@@ -182,30 +198,54 @@ func (t *Tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchI
 	return nil, out, nil
 }
 
-func userOf(req *mcp.CallToolRequest) string {
-	if req.Extra == nil || req.Extra.TokenInfo == nil {
+func userOf(req *mcp.CallToolRequest) string { return userOfExtra(req.Extra) }
+
+func userOfExtra(ex *mcp.RequestExtra) string {
+	if ex == nil || ex.TokenInfo == nil {
 		return ""
 	}
-	return req.Extra.TokenInfo.UserID
+	return ex.TokenInfo.UserID
 }
+
+// loggedMethods are the non-tool methods recorded in calls.jsonl, with the
+// instruction text's name: the only evidence of which text a chat ran under.
+// server/discover is how clients on protocol 2026-06-30 or later fetch the
+// instructions without initialize.
+var loggedMethods = map[string]bool{"initialize": true, "tools/list": true, "server/discover": true}
 
 // logCalls is receiving middleware that appends one line to calls.jsonl for
 // every tools/call, including calls the SDK rejects during schema validation
-// before the tool handler runs. It records sizes and outcomes, never
-// argument text or tokens.
+// before the tool handler runs, and for each method in loggedMethods. It
+// records sizes, outcomes, share, conversation_key, the entry count and the
+// search query (made-up topics only, docs/prompts/M0-no-typing.md), never
+// entry text or tokens.
 func (t *Tools) logCalls(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		ctr, ok := req.(*mcp.CallToolRequest)
-		if method != "tools/call" || !ok {
+		ctr, isCall := req.(*mcp.CallToolRequest)
+		if !(method == "tools/call" && isCall) && !loggedMethods[method] {
 			return next(ctx, method, req)
 		}
 		start := t.now()
 		res, err := next(ctx, method, req)
 		rec := map[string]any{
-			"user":       userOf(ctr),
-			"tool":       ctr.Params.Name,
-			"arg_bytes":  len(ctr.Params.Arguments),
+			"user":       userOfExtra(req.GetExtra()),
+			"variant":    t.variant.Name,
 			"elapsed_ms": t.now().Sub(start).Milliseconds(),
+		}
+		if isCall {
+			rec["tool"] = ctr.Params.Name
+			rec["arg_bytes"] = len(ctr.Params.Arguments)
+			for k, v := range callFields(ctr.Params.Name, ctr.Params.Arguments) {
+				rec[k] = v
+			}
+		} else {
+			rec["rpc_method"] = method
+			if p, ok := req.GetParams().(*mcp.InitializeParams); ok && p != nil {
+				rec["protocol_version"] = p.ProtocolVersion
+				if p.ClientInfo != nil {
+					rec["client_info"] = truncate(p.ClientInfo.Name+" "+p.ClientInfo.Version, 100)
+				}
+			}
 		}
 		ctr2, _ := res.(*mcp.CallToolResult)
 		switch {
@@ -221,16 +261,54 @@ func (t *Tools) logCalls(next mcp.MethodHandler) mcp.MethodHandler {
 		default:
 			rec["outcome"] = "ok"
 		}
-		if ctr.Extra != nil && ctr.Extra.TokenInfo != nil {
-			rec["client_id"] = ctr.Extra.TokenInfo.Extra["client_id"]
-			rec["client_name"] = ctr.Extra.TokenInfo.Extra["client_name"]
-		}
-		if ctr.Extra != nil && ctr.Extra.Header != nil {
-			rec["user_agent"] = ctr.Extra.Header.Get("User-Agent")
+		if ex := req.GetExtra(); ex != nil {
+			if ex.TokenInfo != nil {
+				rec["client_id"] = ex.TokenInfo.Extra["client_id"]
+				rec["client_name"] = ex.TokenInfo.Extra["client_name"]
+			}
+			if ex.Header != nil {
+				rec["user_agent"] = ex.Header.Get("User-Agent")
+			}
 		}
 		t.calls.Write(rec)
 		return res, err
 	}
+}
+
+// callFields reads the logged fields from a tool call's raw arguments one by
+// one, so a call the schema rejects (a bad entry, a wrong type elsewhere)
+// still logs its share and conversation_key.
+func callFields(tool string, raw json.RawMessage) map[string]any {
+	var args map[string]json.RawMessage
+	if json.Unmarshal(raw, &args) != nil {
+		return nil
+	}
+	str := func(k string) (string, bool) {
+		var s string
+		if v, ok := args[k]; ok && json.Unmarshal(v, &s) == nil {
+			return s, true
+		}
+		return "", false
+	}
+	out := map[string]any{}
+	if k, ok := str("conversation_key"); ok {
+		out["conversation_key"] = truncate(k, 100)
+	}
+	switch tool {
+	case "sync_research":
+		if s, ok := str("share"); ok {
+			out["share"] = truncate(s, 20)
+		}
+		var entries []json.RawMessage
+		if v, ok := args["entries"]; ok && json.Unmarshal(v, &entries) == nil {
+			out["entries"] = len(entries)
+		}
+	case "search_brain":
+		if q, ok := str("query"); ok {
+			out["query"] = truncate(q, 300)
+		}
+	}
+	return out
 }
 
 func truncate(s string, n int) string {
@@ -256,7 +334,7 @@ func (s *Store) Related(author string, newEntries []Entry, n int) []Entry {
 	var out []Entry
 	for i := len(s.entries) - 1; i >= 0 && len(out) < n; i-- {
 		e := s.entries[i]
-		if e.Author == author || e.Status != "shared" {
+		if e.Author == author || e.Status != statusShared {
 			continue
 		}
 		text := strings.ToLower(e.Title + " " + e.Body)
