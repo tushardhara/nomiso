@@ -295,13 +295,16 @@ func gitTracked(ctx context.Context, root, rel string) (tracked, known bool) {
 }
 
 type hookOptions struct {
-	repo   string
-	tools  []string
-	review bool
+	repo  string
+	tools []string
+	// review is --review (true) or --share (false); nil keeps an opted-in
+	// repo's mode, so a repo in drafts mode never starts sharing because
+	// install ran again (to add a tool, or as doctor suggests).
+	review *bool
 }
 
 func parseHookArgs(args []string, install bool) (hookOptions, error) {
-	usage := "usage: nomiso hook install [--repo PATH] [--tool claude-code|codex|both] [--review]"
+	usage := "usage: nomiso hook install [--repo PATH] [--tool claude-code|codex|both] [--review | --share]"
 	if !install {
 		usage = "usage: nomiso hook uninstall [--repo PATH]"
 	}
@@ -333,8 +336,12 @@ func parseHookArgs(args []string, install bool) (hookOptions, error) {
 					err = errors.New("--tool takes claude-code, codex or both")
 				}
 			}
-		case name == "--review" && install && !hasVal:
-			o.review = true
+		case (name == "--review" || name == "--share") && install && !hasVal:
+			v := name == "--review"
+			if o.review != nil && *o.review != v {
+				err = errors.New("--review and --share do not go together")
+			}
+			o.review = &v
 		default:
 			err = errors.New(usage)
 		}
@@ -435,7 +442,10 @@ func hookInstall(ctx context.Context, env Env, o hookOptions) error {
 	} else {
 		entry = optInRepo{Root: root, Added: env.Now().UTC().Truncate(time.Second)}
 	}
-	entry.Review = o.review
+	wasReview, existed := entry.Review, idx >= 0
+	if o.review != nil {
+		entry.Review = *o.review
+	}
 
 	var notes []string
 	for _, tool := range o.tools {
@@ -462,10 +472,18 @@ func hookInstall(ctx context.Context, env Env, o hookOptions) error {
 		return err
 	}
 
-	if o.review {
-		fmt.Fprintf(out, "Opted in %s: what the hooks capture becomes drafts that only you see, until you share them on your page.\n", root)
+	if entry.Review {
+		fmt.Fprintf(out, "Opted in %s: what the hooks capture becomes drafts that only you see, until you share them\n"+
+			"on your page (--share switches to sharing at once).\n", root)
 	} else {
-		fmt.Fprintf(out, "Opted in %s: what the hooks capture is shared with the team at once (use --review for drafts).\n", root)
+		fmt.Fprintf(out, "Opted in %s: what the hooks capture is shared with the team at once (--review switches to drafts).\n", root)
+	}
+	if existed && wasReview != entry.Review {
+		from, to := "drafts", "shared at once"
+		if entry.Review {
+			from, to = to, from
+		}
+		fmt.Fprintf(out, "Changed from %s to %s; captures still waiting in the queue are summarised as %s too.\n", from, to, to)
 	}
 	for _, n := range notes {
 		fmt.Fprintln(out, n)

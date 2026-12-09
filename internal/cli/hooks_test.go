@@ -371,17 +371,36 @@ func TestHookUninstallGoneRepo(t *testing.T) {
 	}
 }
 
-// --review opts the repo in for drafts; installing again without it goes
+// --review opts the repo in for drafts. Installing again without a flag
+// (to add a tool, or as doctor suggests) keeps drafts; only --share goes
 // back to sharing at once, and says so.
 func TestHookInstallReview(t *testing.T) {
 	h := newHookEnv(t)
-	out := h.mustRun("hook", "install", "--repo", h.repo, "--review")
+	out := h.mustRun("hook", "install", "--repo", h.repo, "--review", "--tool", "claude-code")
 	if !strings.Contains(out, "drafts that only you see") || !h.repos().Repos[0].Review {
 		t.Fatalf("review install: %s %+v", out, h.repos())
 	}
-	out = h.mustRun("hook", "install", "--repo", h.repo)
-	if !strings.Contains(out, "shared with the team at once") || h.repos().Repos[0].Review {
-		t.Fatalf("plain install after review: %s %+v", out, h.repos())
+	out = h.mustRun("hook", "install", "--repo", h.repo, "--tool", "codex")
+	if !strings.Contains(out, "drafts that only you see") || strings.Contains(out, "Changed from") || !h.repos().Repos[0].Review {
+		t.Fatalf("install without a flag left drafts mode: %s %+v", out, h.repos())
+	}
+	out = h.mustRun("hook", "install", "--repo", h.repo, "--share")
+	if !strings.Contains(out, "shared with the team at once") || !strings.Contains(out, "Changed from drafts to shared at once") ||
+		h.repos().Repos[0].Review {
+		t.Fatalf("--share: %s %+v", out, h.repos())
+	}
+	out = h.mustRun("hook", "install", "--repo", h.repo, "--review")
+	if !strings.Contains(out, "Changed from shared at once to drafts") || !h.repos().Repos[0].Review {
+		t.Fatalf("--review again: %s %+v", out, h.repos())
+	}
+	if code := h.nomiso("hook", "install", "--repo", h.repo, "--review", "--share"); code != 1 {
+		t.Fatalf("--review --share: exit %d", code)
+	}
+	// A new repo with no flag shares at once (PRD 10.1, standing consent).
+	h.mustRun("hook", "uninstall", "--repo", h.repo)
+	h.mustRun("hook", "install", "--repo", h.repo)
+	if h.repos().Repos[0].Review {
+		t.Fatal("a new opt-in without --review is in drafts mode")
 	}
 }
 

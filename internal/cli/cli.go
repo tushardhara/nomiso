@@ -60,9 +60,10 @@ commands:
                          and upload the entries; --now skips the 30-minute idle rule
   pause [--for 2h]       stop hook capture on this computer
   resume                 start it again
-  hook install [--repo PATH] [--tool claude-code|codex|both] [--review]
+  hook install [--repo PATH] [--tool claude-code|codex|both] [--review | --share]
                          opt a repo in to capture and add the Claude Code and Codex
-                         hooks to its main checkout; --review makes entries drafts
+                         hooks to its main checkout; --review makes entries drafts,
+                         --share shares them at once (the default for a new repo)
   hook uninstall [--repo PATH]
                          remove exactly what hook install added, and the opt-in
   schedule install [--every 15m]

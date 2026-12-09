@@ -446,7 +446,7 @@ func (d *doctor) checkSpool() {
 		d.add("ok", "", "The queue is empty.")
 		return
 	}
-	age := d.env.Now().Sub(oldest).Round(time.Minute)
+	age := max(0, d.env.Now().Sub(oldest).Round(time.Minute))
 	msg := fmt.Sprintf("The queue holds %d %s (%d new %s, %d summarised and waiting to upload",
 		len(sessions), plural(len(sessions), "session", "sessions"), chunks, plural(chunks, "chunk", "chunks"), batches)
 	if retrying > 0 {

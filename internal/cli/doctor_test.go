@@ -87,6 +87,12 @@ func expect(t *testing.T, out string, want ...string) {
 
 func TestDoctorHealthy(t *testing.T) {
 	d := newDoctorEnv(t)
+	// A computer in use: a capture and a flush have written checkpoints,
+	// locks, the log and the spool, all of which doctor's permission check
+	// walks.
+	tr := d.transcript("h.jsonl", ccUser("hi"), ccAssistant("hello"))
+	d.run(claudeStop(sess, tr, d.repo, "hello"), "capture", "--source", "claude-code")
+	d.mustRun("flush")
 	code, out := d.doctor()
 	if code != 0 || strings.Contains(out, "FAIL") || strings.Contains(out, "warn ") {
 		t.Fatalf("exit %d:\n%s", code, out)
@@ -104,11 +110,14 @@ func TestDoctorHealthy(t *testing.T) {
 		"ok    The summariser claude is ",
 		"ok    The launchd job local.nomiso.flush is loaded",
 		"ok    The launchd job's PATH finds the summariser",
-		"ok    The queue is empty.",
+		"ok    The queue holds 1 session (1 new chunk, 0 summarised and waiting to upload)",
 		"ok    Nothing is parked.",
 		"ok    Every hook in the last 7 days found its transcript.",
 		"ok    Local files are private to you",
 		"Capture is set up and nothing is waiting on you.")
+	if strings.Contains(out, "Other users") {
+		t.Fatalf("a used setup has files others can read:\n%s", out)
+	}
 	if got := d.launchctl[len(d.launchctl)-1]; got[0] != "print" || got[1] != guiDomain()+"/"+scheduleLabel {
 		t.Errorf("launchctl %q", got)
 	}
