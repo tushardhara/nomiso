@@ -48,6 +48,7 @@ type env struct {
 	srv     *httptest.Server
 	people  map[string]store.Person
 	client  string // a DCR client with Claude's callback
+	placer  *fakePlacer
 
 	mu   sync.Mutex
 	now  time.Time
@@ -76,7 +77,8 @@ func newEnv(t *testing.T, mode string) *env {
 	}
 	e.signins.Describe = e.auth.Describe
 	e.signins.Complete = e.auth.Complete
-	h, err := NewHandler(Config{Store: st, Auth: e.auth, PublicURL: publicURL, Mode: mode, Now: clock, Logf: logf})
+	e.placer = &fakePlacer{}
+	h, err := NewHandler(Config{Store: st, Auth: e.auth, PublicURL: publicURL, Mode: mode, Now: clock, Logf: logf, Placer: e.placer})
 	if err != nil {
 		t.Fatal(err)
 	}

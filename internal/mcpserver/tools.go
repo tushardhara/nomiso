@@ -29,6 +29,7 @@ const (
 	defaultLimit       = 10
 	maxLimit           = 25
 	searchDetail       = 500 // characters of detail a search result carries
+	maxRelated         = 3   // related entries per saved entry (PRD 8)
 )
 
 // SyncInput is the sync_research argument object (PRD section 8). It has no
@@ -42,9 +43,9 @@ type SyncInput struct {
 	Entries         []EntryInput `json:"entries" jsonschema:"1 to 10 entries"`
 }
 
-// EntryInput is one submitted entry. ThreadHint and RelatesTo are accepted
-// so the tool's shape stays as PRD section 8 has it, but they are not used
-// until threads and links exist (PRs 14 and 15).
+// EntryInput is one submitted entry. ThreadHint goes to job place, which
+// passes it to the model as a hint (PR 15). RelatesTo is accepted so the
+// tool's shape stays as PRD section 8 has it, but it is not used yet.
 type EntryInput struct {
 	Kind       string          `json:"kind" jsonschema:"one of: finding, hypothesis, experiment, decision, question"`
 	Evidence   string          `json:"evidence" jsonschema:"ai_suggestion for an idea nobody checked, external_claim for what a source says, observation for what the user saw, tested only if the user ran or measured it"`
@@ -86,6 +87,28 @@ type SyncedEntry struct {
 	// this call, which shares now, shared it with the team.
 	SharedNow        bool `json:"shared_now,omitempty"`
 	ProposedDecision bool `json:"proposed_decision,omitempty"`
+	// Thread is the research thread a shared entry is in or, until Nōmiso
+	// files it (job place, within a minute), the one it was provisionally
+	// matched to (PRD 8).
+	Thread *ThreadRef `json:"thread,omitempty"`
+	// Related are up to 3 shared entries by teammates that match it, for the
+	// assistant to mention.
+	Related []RelatedEntry `json:"related,omitempty"`
+}
+
+// ThreadRef names a research thread.
+type ThreadRef struct {
+	ID          int64  `json:"id"`
+	Title       string `json:"title"`
+	Provisional bool   `json:"provisional,omitempty"`
+}
+
+// RelatedEntry is a teammate's shared entry.
+type RelatedEntry struct {
+	ID     int64  `json:"id"`
+	Author string `json:"author"`
+	Kind   string `json:"kind"`
+	Title  string `json:"title"`
 }
 
 // SearchInput is the search_brain argument object.
@@ -216,6 +239,7 @@ type tools struct {
 	zone                *time.Location
 	now                 func() time.Time
 	logf                func(string, ...any)
+	placer              Placer
 	resourceMetadataURL string
 }
 
@@ -337,7 +361,54 @@ func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 	if err != nil {
 		return nil, SyncOutput{}, t.failed("save", err)
 	}
-	return nil, syncOutput(g.Person.Name, share, res), nil
+	if share && !res.Repeated && t.placer != nil {
+		for i, se := range res.Entries {
+			if se.Duplicate || se.Status != store.StatusShared {
+				continue
+			}
+			// The save stands either way: nomisod's start-up sweep queues
+			// any shared entry still waiting.
+			if err := t.placer.Shared(ctx, se.ID, in.Entries[i].ThreadHint); err != nil {
+				t.logf("mcp: %v", err)
+			}
+		}
+	}
+	out := syncOutput(g.Person.Name, share, res)
+	t.suggest(ctx, &out, in.Entries)
+	return nil, out, nil
+}
+
+// suggest adds to each shared entry the thread it is in or provisionally
+// matched to, and up to maxRelated related entries by teammates (PRD 8), so
+// the assistant can mention them at once. It needs no model
+// (store.Suggest). A failure leaves them out; the save stands.
+func (t *tools) suggest(ctx context.Context, out *SyncOutput, in []EntryInput) {
+	provisional := false
+	for i := range out.Entries {
+		se := &out.Entries[i]
+		if se.Status != store.StatusShared {
+			continue
+		}
+		hint := ""
+		if i < len(in) {
+			hint = in[i].ThreadHint
+		}
+		sg, err := t.store.Suggest(ctx, se.ID, hint, maxRelated)
+		if err != nil {
+			t.logf("mcp: suggest for entry %d: %v", se.ID, err)
+			continue
+		}
+		if sg.Thread != nil {
+			se.Thread = &ThreadRef{ID: sg.Thread.ID, Title: sg.Thread.Title, Provisional: sg.Provisional}
+			provisional = provisional || sg.Provisional
+		}
+		for _, m := range sg.Related {
+			se.Related = append(se.Related, RelatedEntry{ID: m.ID, Author: m.Author, Kind: m.Kind, Title: m.Title})
+		}
+	}
+	if provisional {
+		out.Note += " A thread marked provisional is a first guess: Nōmiso files each entry in a thread within a minute."
+	}
 }
 
 // shareOf reads the share argument for the mode: whether the entries are

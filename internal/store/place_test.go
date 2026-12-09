@@ -310,3 +310,51 @@ func TestUnplacedEntries(t *testing.T) {
 		t.Fatalf("unplaced = %v, want [%d %d] (b %d has a queued job)", got, c, d, b)
 	}
 }
+
+func TestSuggest(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ps := addPeople(t, s, "ada", "bo")
+	ada, bo := ps[0], ps[1]
+	sqlite := mustThread(t, s, "Is SQLite enough")
+	pricing := mustThread(t, s, "Pricing page")
+	placed := saveOne(t, s, bo, "p", true, finding("200 SQLite writers, no lock errors", "WAL on."))
+	if err := s.SetEntryThread(ctx, job, placed, sqlite.ID); err != nil {
+		t.Fatal(err)
+	}
+	mine := saveOne(t, s, ada, "m", true, finding("SQLite restore drill", "Lock errors none."))
+	draft := saveOne(t, s, bo, "d", false, finding("SQLite lock errors draft", "Only bo."))
+	subject := saveOne(t, s, ada, "s", true, finding("SQLite lock errors at 50 writers", "database is locked"))
+
+	sg, err := s.Suggest(ctx, subject, "", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sg.Thread == nil || sg.Thread.ID != sqlite.ID || !sg.Provisional || len(sg.Related) != 1 || sg.Related[0].ID != placed {
+		t.Fatalf("suggestion = %+v (ada's own %d and bo's draft %d are never related)", sg, mine, draft)
+	}
+	// A hint naming a thread wins over the matches.
+	if sg, _ := s.Suggest(ctx, subject, "pricing PAGE", 3); sg.Thread == nil || sg.Thread.ID != pricing.ID || !sg.Provisional {
+		t.Fatalf("with hint: %+v", sg)
+	}
+	// Once placed, the entry's own thread, not provisional; once decided
+	// for no thread, none.
+	if _, err := s.ApplyPlacement(ctx, job, Placement{EntryID: subject, ThreadID: pricing.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if sg, _ := s.Suggest(ctx, subject, "", 3); sg.Thread == nil || sg.Thread.ID != pricing.ID || sg.Provisional {
+		t.Fatalf("placed: %+v", sg)
+	}
+	if _, err := s.ApplyPlacement(ctx, job, Placement{EntryID: mine}); err != nil {
+		t.Fatal(err)
+	}
+	if sg, _ := s.Suggest(ctx, mine, "Pricing page", 3); sg.Thread != nil {
+		t.Fatalf("decided for none: %+v", sg)
+	}
+	if sg, _ := s.Suggest(ctx, draft, "", 3); sg.Thread != nil || len(sg.Related) != 0 {
+		t.Fatalf("draft: %+v", sg)
+	}
+	if _, err := s.Suggest(ctx, 999, "", 3); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown entry: %v", err)
+	}
+}

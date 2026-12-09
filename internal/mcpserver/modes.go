@@ -46,6 +46,9 @@ const (
 	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
 		`Its title and text are removed and it no longer appears in search; the id stays, so earlier references show it as withdrawn. ` +
 		`Entries by other people cannot be withdrawn.`
+	// syncResult tells the assistant what the result holds (PRD 8).
+	syncResult = ` The result gives each saved entry's id and status, the research thread it was matched to (a first guess, marked provisional, until Nōmiso files it a minute later), ` +
+		`and up to 3 related entries by teammates, which you may mention to the user.`
 	conversationKeyDescription = `an id for this chat: make up a short one at the first save and send it unchanged with every later save from the same chat ` +
 		`(at most 128 characters). An entry already saved from this chat is not saved twice.`
 )
@@ -65,7 +68,8 @@ var modes = map[string]Mode{
 		Sync: `Save findings, hypotheses, experiment results, proposed decisions and open questions from this chat to the Playable team's shared Nōmiso memory. ` +
 			`Use it after the user said yes to sharing this chat, or typed "nomiso sync". Everything saved is shared with the whole team at once; there are no drafts. ` +
 			`Send 1 to 10 entries per call, with the same conversation_key on every call from this chat. ` +
-			`The author is always the signed-in user. A decision is stored as a proposal until a founder confirms it. Never include personal topics or credentials.`,
+			`The author is always the signed-in user. A decision is stored as a proposal until a founder confirms it. Never include personal topics or credentials.` +
+			syncResult,
 		Search:          searchDescription + ` Returns shared entries.`,
 		Delete:          deleteDescription,
 		ConversationKey: conversationKeyDescription,
@@ -82,7 +86,8 @@ var modes = map[string]Mode{
 			`Call it once per sync with all entries (1 to 10), so the user confirms at most once. ` +
 			`Use share "now" only when the user asked for the sync in this conversation (for example typed "nomiso sync"); otherwise "draft", which only the user can see. ` +
 			`Send the same conversation_key on every call from this conversation. ` +
-			`The author is always the signed-in user. A decision is stored as a proposal until a founder confirms it. Never include personal topics or credentials.`,
+			`The author is always the signed-in user. A decision is stored as a proposal until a founder confirms it. Never include personal topics or credentials.` +
+			syncResult,
 		Search:          searchDescription + ` Returns shared entries, and the user's own drafts marked as drafts.`,
 		Delete:          deleteDescription,
 		Share:           `"now" if the user asked for this sync in this conversation, otherwise "draft"`,

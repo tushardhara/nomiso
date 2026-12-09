@@ -24,7 +24,7 @@ const (
 	// active first (PRD 7.3: no job reads the whole database).
 	PlaceThreadLimit = 50
 	// PlaceMatchLimit is PRD 7.2's "top 8 FTS matches from other entries".
-	PlaceMatchLimit = 8
+	PlaceMatchLimit = store.PlaceMatchLimit
 	// PlaceLinkLimit is PRD 7.2's "up to 3 proposed links".
 	PlaceLinkLimit = 3
 	// PlaceMaxTokens caps one call's output, thinking included. The answer

@@ -20,6 +20,7 @@ import (
 // says, and whether it is still waiting to be placed.
 type PlaceSubject struct {
 	ID       int64
+	AuthorID int64
 	Author   string
 	Kind     string
 	Evidence string
@@ -43,10 +44,10 @@ func (e PlaceSubject) Waiting() bool {
 // its text goes anywhere.
 func (s *Store) PlaceSubject(ctx context.Context, entryID int64) (PlaceSubject, error) {
 	var e PlaceSubject
-	err := s.DB.QueryRowContext(ctx, `SELECT e.id, p.name, e.kind, e.evidence, e.status, e.title, e.body,
+	err := s.DB.QueryRowContext(ctx, `SELECT e.id, e.author_id, p.name, e.kind, e.evidence, e.status, e.title, e.body,
 			COALESCE(e.detail, ''), COALESCE(e.thread_id, 0), COALESCE(e.placed_at, '')
 		FROM entries e JOIN people p ON p.id = e.author_id WHERE e.id = ?`, entryID).
-		Scan(&e.ID, &e.Author, &e.Kind, &e.Evidence, &e.Status, &e.Title, &e.Body, &e.Detail, &e.ThreadID, &e.PlacedAt)
+		Scan(&e.ID, &e.AuthorID, &e.Author, &e.Kind, &e.Evidence, &e.Status, &e.Title, &e.Body, &e.Detail, &e.ThreadID, &e.PlacedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PlaceSubject{}, ErrNotFound
 	}
@@ -253,6 +254,77 @@ func (s *Store) ThreadByHint(ctx context.Context, hint string) (Thread, error) {
 	}
 	return t, nil
 }
+
+// Suggestion is what sync_research reports about an entry it saved (PRD 8:
+// "the thread each entry was provisionally matched to, and up to 3 related
+// entries from other people").
+type Suggestion struct {
+	// Thread is the entry's thread or, before job place has run, the one
+	// it probably belongs in; nil for none.
+	Thread *Thread
+	// Provisional: Thread is a guess, not yet the entry's thread.
+	Provisional bool
+	// Related are shared entries by other people that match the entry.
+	Related []Match
+}
+
+// Suggest answers for a shared entry, without a model and at once, since job
+// place runs a moment later: the entry's thread if it has one; otherwise the
+// thread a hint names, or else the thread of its best match that is in one,
+// marked provisional. Related are its best matches by people other than its
+// author, at most n. A draft or withdrawn entry gets an empty Suggestion,
+// since job place never places it. An unknown entry is ErrNotFound.
+func (s *Store) Suggest(ctx context.Context, entryID int64, hint string, n int) (Suggestion, error) {
+	var sg Suggestion
+	e, err := s.PlaceSubject(ctx, entryID)
+	if err != nil {
+		return sg, err
+	}
+	if e.Status != StatusShared {
+		return sg, nil
+	}
+	matches, err := s.EntryMatches(ctx, entryID, PlaceMatchLimit)
+	if err != nil {
+		return sg, err
+	}
+	var threadID int64
+	switch {
+	case e.ThreadID != 0:
+		threadID = e.ThreadID
+	case e.PlacedAt != "":
+		// Decided: in no thread.
+	default:
+		if t, err := s.ThreadByHint(ctx, hint); err == nil {
+			threadID = t.ID
+		} else if !errors.Is(err, ErrNotFound) {
+			return sg, err
+		}
+		for _, m := range matches {
+			if threadID == 0 && m.ThreadID != 0 {
+				threadID = m.ThreadID
+			}
+		}
+		sg.Provisional = threadID != 0
+	}
+	if threadID != 0 {
+		t, err := s.Thread(ctx, threadID)
+		if err != nil {
+			return Suggestion{}, err
+		}
+		sg.Thread = &t
+	}
+	for _, m := range matches {
+		if m.AuthorID != e.AuthorID && len(sg.Related) < n {
+			sg.Related = append(sg.Related, m)
+		}
+	}
+	return sg, nil
+}
+
+// PlaceMatchLimit is how many matches job place offers (PRD 7.2: "the top 8
+// FTS matches from other entries"); Suggest picks related entries from as
+// many.
+const PlaceMatchLimit = 8
 
 // Placement is job place's decision for one entry, already checked against
 // what the job offered the model.
