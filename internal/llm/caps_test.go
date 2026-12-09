@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	_ "time/tzdata" // tests load Asia/Kolkata whatever the host has
 
 	"github.com/tushardhara/nomiso/internal/store"
 )

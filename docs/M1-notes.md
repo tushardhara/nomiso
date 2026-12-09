@@ -409,7 +409,7 @@ Not in the 9 Dec notes:
 
 ### Re-checked 10 Dec 2026 (PR 20, `m3-caps`)
 
-Fetched through the Claude docs server on 10 Dec 2026: https://platform.claude.com/docs/en/about-claude/pricing, read in full. Only the pricing page was read for this PR. The token-counting and structured-outputs pages were not re-read; the token-counting notes above are from PR 6.
+Fetched through the Claude docs server on 10 Dec 2026: https://platform.claude.com/docs/en/about-claude/pricing. Sections read: "Model pricing", "Prompt caching" (the multiplier table), "Data residency pricing", "Long context pricing", "Tool use pricing", and "Additional pricing considerations" with the FAQ. The rest of the page (cloud platforms, batch, fast mode, specific tools, Managed Agents) was not read. The whole page was searched for "structured", with no match. Only the pricing page was fetched for this PR. The token-counting and structured-outputs pages were not re-read; the token-counting notes above are from PR 6.
 
 - **Prices:** unchanged from the PR 6 check.
   - Haiku 5.5: "for prompts up to 100,000 tokens" $0.10 input / $0.50 output per MTok, and "for prompts over 100,000 tokens" $0.50 / $2.50.

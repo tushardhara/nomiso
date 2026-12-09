@@ -41,8 +41,9 @@ const DefaultDailyTokens int64 = 300_000
 // structured-output machinery. The pricing page lists 286 tokens of system
 // prompt for tool use on the small and mid tier models
 // (https://platform.claude.com/docs/en/about-claude/pricing, "Tool use
-// pricing", checked 10 Dec 2026); the structured-output addition is not on
-// that page, so this allows several times the tool-use figure.
+// pricing", checked 10 Dec 2026). The page does not mention structured
+// outputs, and the size of their addition is not checked, so this allows
+// several times the tool-use figure.
 const RequestOverhead = 1000
 
 // ErrCapReached is matched by every CapError.
@@ -214,9 +215,10 @@ func Reservation(req Request) int64 {
 //
 //   - output never exceeds a call's MaxTokens, which is reserved in full;
 //   - input is estimated from the request's size, so a day can go over a cap
-//     only by what the estimates of the calls in flight fell short of their
-//     real input. The job queue runs one worker, so that is one call's
-//     shortfall at most;
+//     only by the sum, over the calls in flight together, of what each one's
+//     estimate fell short of its real input. With the queue's one worker as
+//     the only caller that is one call; callers outside the queue (paste
+//     extraction, prepare_meeting) add one call each while they overlap;
 //   - a call that timed out after the API billed it writes no llm_usage row
 //     (see Claude.AttemptTimeout), so the cap cannot count it.
 //
