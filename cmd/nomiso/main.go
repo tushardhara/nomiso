@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/cli"
@@ -22,7 +23,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "capture" {
 		time.AfterFunc(captureDeadline, func() { os.Exit(0) })
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// SIGTERM (launchd stopping the flush job, or kill) cancels like ^C, so
+	// a running summariser's process group is killed rather than left
+	// working after nomiso is gone.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := cli.Run(ctx, os.Args[1:], cli.Env{})
 	stop()
 	os.Exit(code)
