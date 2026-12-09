@@ -5,8 +5,11 @@
 // Every pattern is anchored and matches the shape of a whole credential,
 // not a bare prefix: a bare "sk-" would match ordinary words such as
 // "risk-free" (docs/M0-notes.md, PRD correction 10). Where a shape alone is
-// too loose (kebab-case words after "sk-", prose after "password:"), the
-// match must also look like a secret, for example by containing a digit.
+// too loose (hyphenated phrases after "sk-", prose after "password:",
+// numbers after "max_tokens="), the match must also look like a secret: a
+// digit, or a mix of letters and digits as random as a key's. A value that
+// reads as code (a call, an index, an attribute, or a bare name with no
+// digit, as in password = request.form['password']) is not a secret.
 //
 // Nothing here returns or logs the matched text: callers get the kind of
 // credential and its position only.
@@ -34,9 +37,11 @@ type pattern struct {
 }
 
 var patterns = []pattern{
-	// OpenAI and Anthropic keys: sk-, sk-proj-, sk-ant-api03-... A run of
-	// letters and hyphens with no digit is a word, not a key.
-	{"API key (sk-)", regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), hasDigit},
+	// OpenAI and Anthropic keys: sk-, sk-proj-, sk-ant-api03-... A
+	// hyphenated phrase (sk-learn-2024-benchmark-results) is not a key: a key
+	// is random, so it has a digit and changes between upper case, lower
+	// case and digits many times.
+	{"API key (sk-)", regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`), func(s string) bool { return hasDigit(s) && classChanges(s) >= 6 }},
 	{"Stripe secret key", regexp.MustCompile(`\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}`), nil},
 	{"GitHub token", regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`), nil},
 	{"AWS access key ID", regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), nil},
@@ -46,17 +51,79 @@ var patterns = []pattern{
 	{"JSON Web Token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), nil},
 	{"bearer token", regexp.MustCompile(`(?i)\bbearer\s+([A-Za-z0-9._~+/-]{20,}=*)`), hasDigit},
 	// password=value in code, config and URLs. A placeholder such as
-	// $DB_PASSWORD or <your-password> is not a secret.
-	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*=\s*["']?([^\s"'&,;]{3,})`), notPlaceholder},
+	// $DB_PASSWORD or <your-password> is not a secret, and neither is code.
+	// The group keeps the opening quote, so a quoted value reads as a
+	// literal.
+	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*=\s*(["']?[^\s"'&,;]{3,})`),
+		func(s string) bool { return notPlaceholder(s) && !looksLikeCode(s) }},
 	// password: value in YAML or JSON. Prose ("password: rotate it monthly")
 	// has the same shape, so the value must hold a digit or a symbol.
-	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*:\s*["']?([^\s"',;]{6,})`),
-		func(s string) bool { return notPlaceholder(s) && (hasDigit(s) || strings.ContainsAny(s, "!@#$%^&*")) }},
-	// scheme://user:secret@host
-	{"password in a URL", regexp.MustCompile(`\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@]+:([^\s/@]{3,})@`), notPlaceholder},
+	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*:\s*(["']?[^\s"',;]{6,})`),
+		func(s string) bool {
+			return notPlaceholder(s) && !looksLikeCode(s) && (hasDigit(s) || strings.ContainsAny(s, "!@#$%^&*"))
+		}},
+	// scheme://user:secret@host, or scheme://:secret@host with no user
+	// (redis://:secret@cache:6379).
+	{"password in a URL", regexp.MustCompile(`\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@]*:([^\s/@]{3,})@`), notPlaceholder},
+	// NAME=value or name: value where the name holds api_key, secret or
+	// token (RESEND_API_KEY=, AWS_SECRET_ACCESS_KEY=, client_secret:,
+	// ?token=, x-api-key:). Such names also hold numbers and words
+	// (max_tokens=4096, tokenizer: cl100k_base), so the value must be at
+	// least 8 characters with letters and digits mixed like a key's.
+	{"API key, secret or token", regexp.MustCompile(`(?i)\b[a-z0-9_-]*(?:api[_-]?key|secret|token)[a-z0-9_-]*["']?\s*[=:]\s*(["']?[^\s"'&,;]{8,})`),
+		func(s string) bool { return notPlaceholder(s) && !looksLikeCode(s) && looksRandom(s) }},
 }
 
 func hasDigit(s string) bool { return strings.ContainsAny(s, "0123456789") }
+
+// classChanges counts how often s changes between upper case, lower case and
+// digits within a run of them; any other character ends the run. A random
+// key changes often; words, numbers and hyphenated phrases hardly at all
+// ("learn-2024-v2" changes once, in "v2").
+func classChanges(s string) int {
+	n, prev := 0, 0
+	for _, r := range s {
+		c := 0
+		switch {
+		case r >= 'A' && r <= 'Z':
+			c = 1
+		case r >= 'a' && r <= 'z':
+			c = 2
+		case r >= '0' && r <= '9':
+			c = 3
+		}
+		if c != 0 && prev != 0 && c != prev {
+			n++
+		}
+		prev = c
+	}
+	return n
+}
+
+// looksRandom is true for a value with letters and digits mixed like a
+// generated key's, and false for a number, a word or a model name.
+func looksRandom(s string) bool {
+	s = strings.Trim(s, `"'`)
+	return len(s) >= 8 && hasDigit(s) && strings.IndexFunc(s, isLetter) >= 0 && classChanges(s) >= 3
+}
+
+func isLetter(r rune) bool { return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') }
+
+// codeName is a name or a dotted path of names with no digit: new_password,
+// None, os.environ, req.body.password.
+var codeName = regexp.MustCompile(`^[A-Za-z_]+(?:\.[A-Za-z_]+)*$`)
+
+// looksLikeCode is true for an unquoted value that reads as code rather than
+// as a literal secret: one with a call or an index (os.getcwd(),
+// request.form['password']), or a name or attribute path with no digit. A
+// quoted value is a string literal, so never code; "hunter2" and "hunter2."
+// at the end of a sentence are not names of this kind, so they still count.
+func looksLikeCode(s string) bool {
+	if s == "" || s[0] == '"' || s[0] == '\'' {
+		return false
+	}
+	return strings.ContainsAny(s, "([") || codeName.MatchString(s)
+}
 
 // notPlaceholder is false for values written in documentation in place of a
 // real secret.

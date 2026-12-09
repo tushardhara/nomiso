@@ -21,6 +21,11 @@ var (
 	fakeGoogle    = "AI" + "za" + strings.Repeat("Sy0_x-", 5) + "abcde"
 	fakeJWT       = "ey" + "JhbGciOiJIUzI1NiJ9." + "ey" + "JzdWIiOiIxMjM0NTY3ODkwIn0." + "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"
 	fakePEM       = "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIVATE KEY-----"
+	fakeResend    = fake("re"+"_", "Xk29fqLm", 4)
+	fakeAWSSecret = fake("", "wJal9XUtn/K7MD+bPx", 2)
+	fakeClient    = fake("", "q8Zt3Lw", 4)
+	fakeToken     = fake("", "9fK2mQ7x", 3)
+	fakeHexKey    = fake("sk"+"-", "3f9a1c7e", 4) // sk- and 32 hex digits, as some providers issue
 )
 
 func TestFindsCredentials(t *testing.T) {
@@ -44,6 +49,18 @@ func TestFindsCredentials(t *testing.T) {
 		{"password: yaml", "password: s3cretValue", "password"},
 		{"password: json", `{"password": "Tr0ub4dor&3"}`, "password"},
 		{"url credentials", "postgres://app:Xk29fq@db.example.com/brain", "password in a URL"},
+		{"url credentials, empty user", "redis://:p4ssw0rd@cache:6379", "password in a URL"},
+		{"sk- hex key", "key " + fakeHexKey, "API key (sk-)"},
+		{"RESEND_API_KEY=", "RESEND_API_KEY=" + fakeResend, "API key, secret or token"},
+		{"AWS_SECRET_ACCESS_KEY=", "AWS_SECRET_ACCESS_KEY=" + fakeAWSSecret, "API key, secret or token"},
+		{"client_secret=", "client_secret=" + fakeClient, "API key, secret or token"},
+		{"token=", "https://api.example.com/v1?token=" + fakeToken + "&page=2", "API key, secret or token"},
+		{"api key header", "curl -H 'x-api-key: " + fakeToken + "'", "API key, secret or token"},
+		{"api_key: yaml", "api_key: " + fakeClient, "API key, secret or token"},
+		{"secret, quoted json", `{"client_secret": "` + fakeClient + `"}`, "API key, secret or token"},
+		{"password=, unquoted with a digit", "pwd = hunter22", "password"},
+		{"password=, quoted word", `password = "letmein"`, "password"},
+		{"password=, sentence end", "connect with password=hunter2.", "password"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := Kinds(c.text)
@@ -78,6 +95,26 @@ func TestIgnoresOrdinaryText(t *testing.T) {
 		"-----BEGIN CERTIFICATE-----",
 		"eyJ is how a JWT starts.",
 		"https://nomiso.example.com/mcp?x=1",
+		// Code that reads a password or key is not one (PRD 10.3): a call, an
+		// index, an attribute, or a bare name without a digit.
+		"pwd = os.getcwd()",
+		"password = request.form['password']",
+		"password = new_password",
+		"api_key = os.environ['OPENAI_API_KEY']",
+		"token = get_token()",
+		"csrf_token = request.form['csrf_token']",
+		"password: process.env.DB_PASSWORD",
+		// A hyphenated phrase after sk- is not a key, digits or not.
+		"sk-learn-2024-benchmark-results-q4-final",
+		"See sk-learn-2024-benchmark-results-v2 for the numbers.",
+		// Numbers and names next to "token" or "secret" in research notes.
+		"max_tokens=4096",
+		"out_tokens: 1500, in_tokens: 2048",
+		"tokenizer: cl100k_base",
+		"secret: the sauce is retention",
+		"client_secret: ${CLIENT_SECRET}",
+		"api_key: YOUR_API_KEY_HERE",
+		"RESEND_API_KEY=$RESEND_API_KEY",
 	} {
 		if got := Find(text); len(got) != 0 {
 			t.Errorf("Find(%q) = %v, want none", text, got)
