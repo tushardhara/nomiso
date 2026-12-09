@@ -27,7 +27,8 @@ import (
 )
 
 // Paths are the patterns the root router mounts this handler at.
-var Paths = []string{"/{$}", "/about", "/paste", "/paste/", "/entries/", "/threads", "/threads/", "/links/", "/signout"}
+var Paths = []string{"/{$}", "/about", "/paste", "/paste/", "/entries/", "/threads", "/threads/", "/links/", "/signout",
+	"/insights", "/insights/"}
 
 // DefaultExtractTimeout bounds one extraction, which runs while the person
 // waits for the preview. Cloudflare, in front of the server, answers 524 when
@@ -102,6 +103,10 @@ func New(cfg Config) *Handler {
 	h.mux.Handle("POST /links/{id}/confirm", h.post(smallBodyLimit, h.setLink(store.LinkConfirmed)))
 	h.mux.Handle("POST /links/{id}/dismiss", h.post(smallBodyLimit, h.setLink(store.LinkDismissed)))
 	h.mux.Handle("POST /signout", h.post(smallBodyLimit, h.signOut))
+	h.mux.Handle("GET /insights", h.page(h.insights))
+	for _, action := range []string{"useful", "not-useful", "dismiss"} {
+		h.mux.Handle("POST /insights/{id}/"+action, h.post(smallBodyLimit, h.insightAction(action)))
+	}
 	return h
 }
 
