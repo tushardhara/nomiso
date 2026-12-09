@@ -23,22 +23,18 @@ When you're done, tell the agent **"tests done"**. It runs `go run ./m0/summariz
 
 Codex skipped the repo's hooks because this project isn't trusted yet. See `m0-results/hooks.md`.
 
-1. In a new terminal:
-   ```sh
-   cd /Users/tushar.dhara/orca/workspaces/nomiso/pyrosome
-   codex
-   ```
+1. In a new terminal, go to the repo root (the checkout on branch `m0-stub`) and run `codex`.
 2. If Codex asks whether to trust this folder, choose **trust**.
 3. Type `/hooks`.
    - If two hooks from `.codex/hooks.json` are listed (`Stop` and `SessionEnd`, both running `scripts/hook-probe.sh`), trust both.
-   - If they aren't listed, write that in the checklist. This repo is a linked git worktree, and Codex may read hooks from the main checkout at `~/promos/nomiso` instead. That is a finding in itself.
+   - If they aren't listed, write that in the checklist. If this checkout is a linked git worktree, Codex may read hooks from the main checkout instead. That is a finding in itself.
 4. Type `say hi in five words` and wait for the reply.
 5. Type `/exit`.
 6. In the checklist, record what `/hooks` showed.
 
 ### 0.2 Claude Code interactive exit (1 minute)
 
-1. In the same folder, run `claude`.
+1. At the repo root, run `claude`.
 2. Type `say hi in five words`.
 3. After the reply, type `/exit`. This records the `SessionEnd` reason for an interactive exit.
 
@@ -61,9 +57,25 @@ The full steps are in `m0/stub/README.md`. In short:
 
 Keep both terminals running until everyone has finished. A restart changes the URL, and every connector would then need to be removed and added again.
 
+**Sign-ins expire after an hour.** Access tokens last one hour, and the assistant should refresh them silently. If a connector shows as disconnected or asks you to sign in again in the middle of a run:
+1. Reconnect.
+2. Write the time and `reconnect` in the notes column.
+3. Carry on.
+
+That is useful evidence about how refresh behaves.
+
 ### 0.4 Plans
 
 In the checklist, fill in each founder's exact Claude plan and ChatGPT plan.
+
+### 0.5 Pilot it alone first
+
+Before you send the URL to Akshay and Akhil, do these yourself:
+- Step 1 (Claude connector).
+- Step 2 (ChatGPT connector).
+- **One** sync attempt from step 3.
+
+If Claude sign-in or the sync fails, stop there and tell the agent. It can read the server logs and fix the stub, and nobody else's time is spent.
 
 ---
 

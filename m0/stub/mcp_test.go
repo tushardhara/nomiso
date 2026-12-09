@@ -227,6 +227,9 @@ func TestToolsListAnnotations(t *testing.T) {
 	got := map[string]*mcp.ToolAnnotations{}
 	for _, tool := range res.Tools {
 		got[tool.Name] = tool.Annotations
+		if _, ok := tool.Meta["securitySchemes"]; !ok {
+			t.Errorf("%s has no _meta.securitySchemes", tool.Name)
+		}
 	}
 	if a := got["search_brain"]; a == nil || !a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint {
 		t.Fatalf("search_brain annotations = %+v, want readOnly and not destructive", a)

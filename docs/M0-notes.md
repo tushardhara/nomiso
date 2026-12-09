@@ -143,6 +143,11 @@ Sources:
 - The choice can be remembered "for a given tool for a conversation". "New conversations will prompt for confirmation again." (A)
 - So every fresh-chat "nomiso sync" will show a confirmation, and that counts against the 30-second target.
 
+**Sign-in prompt**
+- "Triggering the tool-level OAuth flow requires both metadata (`securitySchemes` and the resource metadata document) **and** runtime errors that carry `_meta["mcp/www_authenticate"]`." (C)
+- That rule is for tool-level, or mixed, auth. The stub uses whole-server OAuth: every request without a token gets a 401 with `resource_metadata`, which is the server-level path C also documents.
+- C also says to "stick to per-tool declarations even if the entire server uses the same policy". So the stub declares `securitySchemes` on each tool, in `_meta`, because the Go SDK has no top-level field for it.
+
 **Mobile**
 - "Can I connect custom MCP servers on mobile? No - web only." (B)
 

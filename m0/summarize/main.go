@@ -76,6 +76,8 @@ func run(w io.Writer, dir string) error {
 	fmt.Fprintln(w, "|---|---|---|---|---|")
 	type key struct{ person, tool string }
 	best := map[string][]string{}
+	incomplete := map[string][]string{}
+	hasData := map[string]bool{}
 	for _, p := range people {
 		for _, tool := range []string{"claude", "chatgpt"} {
 			var secs []float64
@@ -94,9 +96,12 @@ func run(w io.Writer, dir string) error {
 			}
 			s := server[key{p, tool}]
 			med := median(secs)
+			hasData[p] = hasData[p] || total > 0
 			fmt.Fprintf(w, "| %s | %s | %s | %s | %d / %d |\n", title(p), toolName(tool), frac(correct, total), fmtSecs(med, len(secs)), s.ok, s.rejected)
-			if passes(correct, total, med, len(secs)) {
+			if passes(correct, total, syncAttempts, med, len(secs)) {
 				best[p] = append(best[p], "route A ("+toolName(tool)+")")
+			} else if total > 0 && total < syncAttempts {
+				incomplete[p] = append(incomplete[p], fmt.Sprintf("%s %d/%d attempts", toolName(tool), total, syncAttempts))
 			}
 		}
 	}
@@ -127,24 +132,32 @@ func run(w io.Writer, dir string) error {
 			}
 		}
 		med := median(secs)
+		hasData[p] = hasData[p] || tried > 0
 		fmt.Fprintf(w, "| %s | %d | %d | %d | %s |\n", title(p), tried, useful, wrong, fmtSecs(med, len(secs)))
-		if passes(worked, tried, med, len(secs)) {
+		if passes(worked, tried, pasteChats, med, len(secs)) {
 			best[p] = append(best[p], "route B (paste)")
+		} else if tried > 0 && tried < pasteChats {
+			incomplete[p] = append(incomplete[p], fmt.Sprintf("paste %d/%d chats", tried, pasteChats))
 		}
 	}
 
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "## Gate (PRD section 17)")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "A route passes when at least 80% of attempts worked (8 of 10) and the median time is under 30 seconds. A paste chat \"worked\" when it gave at least one useful entry and no wrong or personal item.")
+	fmt.Fprintln(w, "A route passes when all attempts were made (10 syncs, or 5 paste chats), at least 80% of them worked, and the median time is under 30 seconds. A paste chat \"worked\" when it gave at least one useful entry and no wrong or personal item.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "| Person | Passing routes | Passes? |")
 	fmt.Fprintln(w, "|---|---|---|")
 	for _, p := range people {
 		routes := best[p]
 		verdict := "No"
-		if len(routes) > 0 {
+		switch {
+		case len(routes) > 0:
 			verdict = "Yes"
+		case len(incomplete[p]) > 0:
+			verdict = "Incomplete: " + strings.Join(incomplete[p], ", ")
+		case !hasData[p]:
+			verdict = "Untested"
 		}
 		if len(routes) == 0 {
 			routes = []string{"none"}
@@ -154,10 +167,16 @@ func run(w io.Writer, dir string) error {
 	return nil
 }
 
-// passes applies the PRD gate: at least 80% worked and median under 30 s.
-// No attempts or no timings means not passed.
-func passes(worked, total int, med float64, timed int) bool {
-	return total > 0 && timed > 0 && worked*10 >= total*8 && med < 30
+// Attempts the runbook asks for (PRD section 17).
+const (
+	syncAttempts = 10
+	pasteChats   = 5
+)
+
+// passes applies the PRD gate: the full number of attempts was made, at least
+// 80% worked, and the median time is under 30 s. Partial data never passes.
+func passes(worked, total, required int, med float64, timed int) bool {
+	return total >= required && timed > 0 && worked*10 >= total*8 && med < 30
 }
 
 func median(v []float64) float64 {
@@ -253,6 +272,9 @@ func readSync(path string) ([]syncRow, error) {
 	var out []syncRow
 	for i, m := range rows {
 		r := syncRow{Person: strings.ToLower(m["person"]), Tool: strings.ToLower(m["tool"]), Correct: yes(m["correct"])}
+		if !knownPerson(r.Person) {
+			return nil, fmt.Errorf("%s row %d: person %q must be one of %v", path, i+2, m["person"], people)
+		}
 		if r.Tool != "claude" && r.Tool != "chatgpt" {
 			return nil, fmt.Errorf("%s row %d: tool %q must be claude or chatgpt", path, i+2, m["tool"])
 		}
@@ -276,6 +298,9 @@ func readPaste(path string) ([]pasteRow, error) {
 	var out []pasteRow
 	for i, m := range rows {
 		r := pasteRow{Person: strings.ToLower(m["person"])}
+		if !knownPerson(r.Person) {
+			return nil, fmt.Errorf("%s row %d: person %q must be one of %v", path, i+2, m["person"], people)
+		}
 		var err error
 		if r.Useful, err = atoi0(m["useful_entries"]); err != nil {
 			return nil, fmt.Errorf("%s row %d: useful_entries: %w", path, i+2, err)
@@ -293,6 +318,15 @@ func readPaste(path string) ([]pasteRow, error) {
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+func knownPerson(p string) bool {
+	for _, q := range people {
+		if p == q {
+			return true
+		}
+	}
+	return false
 }
 
 func atoi0(s string) (int, error) {

@@ -90,6 +90,15 @@ func syncSchema() (*jsonschema.Schema, error) {
 
 func intPtr(i int) *int { return &i }
 
+// oauthScheme declares per-tool OAuth for ChatGPT, which says to "stick to
+// per-tool declarations even if the entire server uses the same policy"
+// (developers.openai.com/plugins/build/auth). The Go SDK has no top-level
+// securitySchemes field, so it goes in _meta. The whole server already
+// answers 401 with resource_metadata without a token.
+func oauthScheme(scopes ...string) mcp.Meta {
+	return mcp.Meta{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": scopes}}}
+}
+
 // Tools wires the two M0 tools to a store and the call log.
 type Tools struct {
 	store *Store
@@ -107,6 +116,7 @@ func NewMCPServer(t *Tools) (*mcp.Server, error) {
 		return nil, err
 	}
 	mcp.AddTool(s, &mcp.Tool{
+		Meta:  oauthScheme("read", "write"),
 		Name:  "sync_research",
 		Title: "Sync research to Nōmiso",
 		Description: `Save findings, hypotheses, experiment results, proposed decisions and open questions from this conversation to the team's shared Nōmiso memory. ` +
@@ -123,6 +133,7 @@ func NewMCPServer(t *Tools) (*mcp.Server, error) {
 	}, t.sync)
 
 	mcp.AddTool(s, &mcp.Tool{
+		Meta:        oauthScheme("read"),
 		Name:        "search_brain",
 		Title:       "Search Nōmiso",
 		Description: `Search the team's shared Nōmiso research memory: findings, hypotheses, experiments, decisions and open questions. Returns shared entries and the caller's own drafts.`,

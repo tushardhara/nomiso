@@ -282,8 +282,6 @@ func (a *AuthServer) parseAuthRequest(v url.Values) (authRequest, *client, strin
 		return ar, c, "invalid_request", "code_challenge is required (PKCE)"
 	case v.Get("code_challenge_method") != "S256":
 		return ar, c, "invalid_request", "code_challenge_method must be S256"
-	case ar.Resource != "" && !a.resourceOK(ar.Resource):
-		return ar, c, "invalid_target", "resource is not this server"
 	}
 	ar.Scope = normalizeScope(ar.Scope)
 	return ar, c, "", ""
@@ -374,6 +372,7 @@ func (a *AuthServer) renderOrRedirect(w http.ResponseWriter, r *http.Request, v 
 		"redirect_uri": ar.RedirectURI, "scope": v.Get("scope"), "resource": ar.Resource,
 		"has_state": ar.State != "", "has_challenge": ar.Challenge != "",
 		"challenge_method": v.Get("code_challenge_method"), "error": code, "user_agent": r.UserAgent(),
+		"resource_matches": ar.Resource == "" || a.resourceOK(ar.Resource),
 	})
 	if c == nil {
 		http.Error(w, "Sign-in cannot continue: "+desc, http.StatusBadRequest)
@@ -559,12 +558,10 @@ func (a *AuthServer) exchangeCode(w http.ResponseWriter, r *http.Request, c *cli
 		fail("PKCE verification failed")
 		return
 	}
+	// M0 exists to learn what clients send, so an unexpected resource is
+	// logged (issue event, resource_matches) rather than refused.
 	resource := ac.Resource
 	if res := v.Get("resource"); res != "" {
-		if !a.resourceOK(res) {
-			a.oauthError(w, r, http.StatusBadRequest, "invalid_target", "resource is not this server")
-			return
-		}
 		resource = res
 	}
 	a.issue(w, r, c, ac.User, ac.Scope, resource, "authorization_code")
@@ -594,7 +591,8 @@ func (a *AuthServer) issue(w http.ResponseWriter, r *http.Request, c *client, us
 	a.tokens[hashToken(access)] = &token{User: user, ClientID: c.ID, Kind: "access", Scope: scope, Resource: resource, Expires: now.Add(accessTTL)}
 	a.tokens[hashToken(refresh)] = &token{User: user, ClientID: c.ID, Kind: "refresh", Scope: scope, Resource: resource, Expires: now.Add(refreshTTL)}
 	a.mu.Unlock()
-	a.log.Write(map[string]any{"event": "token", "grant_type": grant, "client_id": c.ID, "user": user, "scope": scope, "resource": resource, "ok": true})
+	a.log.Write(map[string]any{"event": "token", "grant_type": grant, "client_id": c.ID, "user": user, "scope": scope,
+		"resource": resource, "resource_matches": resource == "" || a.resourceOK(resource), "ok": true})
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -627,9 +625,6 @@ func (a *AuthServer) VerifyAccess(plain string) (TokenInfo, error) {
 	t := a.tokens[hashToken(plain)]
 	a.mu.Unlock()
 	if t == nil || t.Kind != "access" || !a.now().Before(t.Expires) {
-		return TokenInfo{}, ErrInvalidToken
-	}
-	if t.Resource != "" && !a.resourceOK(t.Resource) {
 		return TokenInfo{}, ErrInvalidToken
 	}
 	info := TokenInfo{User: t.User, Scopes: strings.Fields(t.Scope), Expires: t.Expires, ClientID: t.ClientID}

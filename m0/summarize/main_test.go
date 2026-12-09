@@ -60,7 +60,7 @@ func TestSummarize(t *testing.T) {
 		"| Akshay | 5 | 9 | 1 | 25 |",
 		"| Tushar | route A (Claude) | Yes |",
 		"| Akshay | route B (paste) | Yes |", // 4 of 5 worked = 80%, median 25 s
-		"| Akhil | none | No |",
+		"| Akhil | none | Untested |",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q\n%s", want, got)
@@ -75,6 +75,28 @@ func TestMissingFilesAreUntested(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "| Tushar | Claude | untested | untested | 0 / 0 |") {
 		t.Fatalf("unexpected output:\n%s", out.String())
+	}
+}
+
+func TestPartialDataNeverPasses(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "sync-timings.csv"),
+		"person,tool,attempt,seconds,correct\nakhil,claude,1,10,y\nakhil,claude,2,10,y\nakhil,claude,3,10,y\n")
+	var out strings.Builder
+	if err := run(&out, dir); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "| Akhil | none | Incomplete: Claude 3/10 attempts |") {
+		t.Fatalf("3 of 3 counted as a pass:\n%s", out.String())
+	}
+}
+
+func TestUnknownPersonRejected(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "sync-timings.csv"), "person,tool,seconds,correct\ntushr,claude,10,y\n")
+	var out strings.Builder
+	if err := run(&out, dir); err == nil {
+		t.Fatal("misspelled person accepted")
 	}
 }
 

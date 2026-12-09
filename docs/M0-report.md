@@ -78,9 +78,16 @@ Found while building and testing:
 15. **"5 real chats" (PRD §17) conflicts with "no real research data in M0" (AGENTS.md).** The runbook uses the made-up chats from step 3 by default. Real chats are optional, and only counts are recorded.
 16. **Claude Code's transcript already held the final reply at `Stop`**, and the payload also carries `last_assistant_message`. PRD §11.2's design holds, and `last_assistant_message` gives a cheap fallback.
 
-## Recommendation (provisional)
+## Recommendation
 
-**Provisional: go for M1, using Claude route A plus route B (paste) for ChatGPT.** This becomes final only if the founder run shows route A in Claude passing for all three. If it doesn't, follow the PRD and evaluate route E before M1.
+**Decision pending the founder run.** There is no gate evidence yet.
+
+The planned decision depends on the result:
+
+| If the founder run shows | Then |
+|---|---|
+| Route A in Claude passes 8/10 in under 30 s for all three | **Go** for M1, with route B as the ChatGPT route if ChatGPT can't write |
+| It fails for anyone, and the paste route also fails for them | Follow PRD section 17 and evaluate route E before M1 |
 
 Changes to the M1 plan, whatever the run shows:
 
