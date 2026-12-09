@@ -1,0 +1,5 @@
+User: We ran the onboarding test on the made-up cohort last week. Version B, with the tutorial skipped, kept 41% of new players to day 7; version A kept 33%. Both groups had about 2,000 players.
+Assistant: That is a real lift. With about 2,000 players in each group, an 8-point difference in day-7 retention is well outside normal noise. It suggests the forced tutorial is costing you players early.
+User: Should we just drop the tutorial?
+Assistant: I would propose making the tutorial optional for new players, kept in settings, and watching day-30 retention before deciding for good. One thing nobody has checked yet: whether players who skip the tutorial spend less in their first week.
+User: Good point. Let's write that up.

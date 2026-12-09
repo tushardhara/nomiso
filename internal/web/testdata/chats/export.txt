@@ -1,0 +1,2 @@
+User: The level editor export takes 40 seconds on the made-up test project, because every asset is re-encoded on each export, even unchanged ones.
+Assistant: Caching encoded assets by content hash would skip the unchanged ones. On a project where most assets are unchanged, that should cut the export to a few seconds.
