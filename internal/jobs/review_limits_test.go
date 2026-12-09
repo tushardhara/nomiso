@@ -107,3 +107,55 @@ func TestReviewKeepsEight(t *testing.T) {
 		t.Fatalf("reviewed = %s", rv)
 	}
 }
+
+// A thread's understanding goes to review cleaned as job refresh cleans a
+// previous understanding: a sentence citing an entry withdrawn since, a
+// draft, or an entry of another thread goes whole, as does an uncited line;
+// and a long one is cut in whole lines, each still ending in its citations.
+func TestReviewCleansUnderstanding(t *testing.T) {
+	e := newReviewEnv(t, func(reviewInput) any { return observations() })
+	ctx := context.Background()
+	job := store.Actor{Via: "job"}
+	sqlite := fmt.Sprintf("## What the load tests show\n- Ada's test found no lock errors. [#%d]\n"+
+		"- Bo found lock errors at 50 writers. [#%d, #%d]\n- The withdrawn note said WITHDRAWN-TEXT. [#%d, #%d]\n"+
+		"- A draft says DRAFT-TEXT. [#%d]\n- Cy's OTHER-THREAD note. [#%d]\n\n## Only withdrawn\n- GONE-ONLY. [#%d]\n"+
+		"UNCITED-LINE without a citation\n- Unknown entry UNKNOWN-TEXT. [#9999]\n",
+		e.adaOld, e.adaOld, e.boNew, e.adaOld, e.gone, e.draft, e.cyMail, e.gone)
+	if _, err := e.st.SetUnderstanding(ctx, job, e.sqlite, sqlite); err != nil {
+		t.Fatal(err)
+	}
+	var long strings.Builder
+	long.WriteString("## Spam\n")
+	for i := 0; i < 30; i++ {
+		fmt.Fprintf(&long, "- Outlook.com sent mail %d to the junk folder again today. [#%d]\n", i, e.cyMail)
+	}
+	if _, err := e.st.SetUnderstanding(ctx, job, e.mail, long.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.r.Review(ctx); err != nil {
+		t.Fatal(err)
+	}
+	in := e.s.input(0)
+	if len(in.Threads) != 2 {
+		t.Fatalf("threads = %+v", in.Threads)
+	}
+	want := fmt.Sprintf("## What the load tests show\n- Ada's test found no lock errors. [#%d]\n- Bo found lock errors at 50 writers. [#%d, #%d]\n",
+		e.adaOld, e.adaOld, e.boNew)
+	if got := in.Threads[0].Understanding; got != want {
+		t.Fatalf("sqlite understanding sent =\n%s\nwant\n%s", got, want)
+	}
+	for _, not := range []string{"WITHDRAWN-TEXT", "DRAFT-TEXT", "OTHER-THREAD", "GONE-ONLY", "UNCITED-LINE", "UNKNOWN-TEXT"} {
+		if strings.Contains(string(e.s.calls()[0].Input), not) {
+			t.Errorf("the input holds %q", not)
+		}
+	}
+	mail := in.Threads[1].Understanding
+	if n := len([]rune(mail)); n > ReviewUnderstandingRunes || n < ReviewUnderstandingRunes/2 {
+		t.Fatalf("mail understanding is %d runes", n)
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(mail, "\n"), "\n") {
+		if _, ok := parseSentence(line); !ok && line != "## Spam" {
+			t.Fatalf("a cut line: %q", line)
+		}
+	}
+}

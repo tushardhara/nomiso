@@ -25,9 +25,10 @@ const KindReview = "review"
 // When review runs and what one run reads (PRD 7.2, 7.3, 15).
 const (
 	// ReviewHour and ReviewMinute: 02:00 India time, after the token caps'
-	// midnight reset (PRD 15), and late enough that a nightly refresh
-	// scheduled after midnight has normally run first. Review does not
-	// depend on it: it reads whatever understanding a thread has.
+	// midnight reset (PRD 15), and after the nightly refresh at 00:30
+	// (RefreshSchedule) has normally run. Review does not depend on it: it
+	// reads whatever understanding a thread has, cleaned
+	// (cleanUnderstandings).
 	ReviewHour   = 2
 	ReviewMinute = 0
 	// ReviewWindow is PRD 7.2's "entry titles from the last 7 days".
@@ -42,8 +43,11 @@ const (
 	// never sent.
 	ReviewBodyRunes = 300
 	// ReviewUnderstandingRunes is how much of each thread's understanding
-	// is sent.
+	// is sent, in whole lines, after cleanUnderstandings.
 	ReviewUnderstandingRunes = 1000
+	// reviewUnderstandingReadRunes is how much is read to clean it: all of
+	// it, in practice.
+	reviewUnderstandingReadRunes = 100_000
 	// ReviewInsightLimit is PRD 7.2's "up to 8 insights".
 	ReviewInsightLimit = 8
 	// ReviewOpenLimit and ReviewNotUsefulLimit cap the open insights sent
@@ -314,8 +318,11 @@ func (r *Reviewer) input(ctx context.Context) (reviewInput, int, error) {
 		ids = append(ids, e.ThreadID)
 	}
 	slices.Sort(ids)
-	threads, err := r.Store.ReviewThreads(ctx, ReviewUnderstandingRunes, slices.Compact(ids)...)
+	threads, err := r.Store.ReviewThreads(ctx, reviewUnderstandingReadRunes, slices.Compact(ids)...)
 	if err != nil {
+		return in, 0, err
+	}
+	if err := r.cleanUnderstandings(ctx, threads); err != nil {
 		return in, 0, err
 	}
 	// Open insights, so they are not raised again, and those marked not
@@ -350,6 +357,58 @@ func (r *Reviewer) input(ctx context.Context) (reviewInput, int, error) {
 		}
 		entries = dropOldest(entries)
 	}
+}
+
+// cleanUnderstandings prepares each thread's understanding for the model
+// the way job refresh prepares a previous understanding
+// (scrubUnderstanding): a sentence citing an entry that is not a shared
+// entry of that thread now (withdrawn since, a draft, moved to another
+// thread, or unknown) goes whole, since its words may come from that entry,
+// and so does any line that is neither a heading nor a cited sentence. The
+// rest is cut to ReviewUnderstandingRunes in whole lines.
+func (r *Reviewer) cleanUnderstandings(ctx context.Context, threads []store.PlaceThread) error {
+	var cited []int64
+	for _, t := range threads {
+		for _, s := range parseUnderstanding(t.Understanding) {
+			cited = append(cited, s.cites...)
+		}
+	}
+	heads, err := r.Store.SharedEntryHeads(ctx, cited)
+	if err != nil {
+		return err
+	}
+	for i, t := range threads {
+		keep := map[int64]bool{}
+		for id, h := range heads {
+			keep[id] = h.ThreadID == t.ID
+		}
+		threads[i].Understanding = cutLines(scrubUnderstanding(t.Understanding, keep), ReviewUnderstandingRunes)
+	}
+	return nil
+}
+
+// cutLines keeps the first lines of s that fit in n runes, so no sentence
+// loses its citations; a heading left with nothing under it goes too.
+func cutLines(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	var out []string
+	used := 0
+	for _, line := range strings.Split(s, "\n") {
+		if used+utf8.RuneCountInString(line)+1 > n {
+			break
+		}
+		out = append(out, line)
+		used += utf8.RuneCountInString(line) + 1
+	}
+	for len(out) > 0 && (strings.HasPrefix(out[len(out)-1], "## ") || strings.TrimSpace(out[len(out)-1]) == "") {
+		out = out[:len(out)-1]
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, "\n") + "\n"
 }
 
 func (r *Reviewer) reviewEntries(entries []store.ReviewEntry) []reviewEntry {
