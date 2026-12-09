@@ -33,15 +33,17 @@ func TestParseCIMDURL(t *testing.T) {
 		"https:///client.json":                                false,
 		"https://example.com/" + strings.Repeat("a", 1100):    false,
 		// Hosts must be plain ASCII: no IDN, no homographs.
-		"https://127.0.0.1:8443/client.json":                         true,
-		"https://[2001:db8::1]/client.json":                          true,
-		"https://Example.COM/client.json":                            true,
-		"https://exämple.com/client.json":                            false,
-		"https://ex%C3%A4mple.com/client.json":                       false, // url.Parse decodes it to exämple.com
-		"https://chatgpt.c" + string(rune(0x043E)) + "m/client.json": false, // Cyrillic o
-		"https://xn--exmple-cua.com/client.json":                     false,
-		"https://a.XN--p1ai/client.json":                             false,
-		"https://ex_ample.com/client.json":                           false,
+		"https://127.0.0.1:8443/client.json":                           true,
+		"https://[2001:db8::1]/client.json":                            true,
+		"https://Example.COM/client.json":                              true,
+		"https://exämple.com/client.json":                              false,
+		"https://ex%C3%A4mple.com/client.json":                         false, // url.Parse decodes it to exämple.com
+		"https://chatgpt.c" + string(rune(0x043E)) + "m/client.json":   false, // Cyrillic o
+		"https://xn--exmple-cua.com/client.json":                       false,
+		"https://a.XN--p1ai/client.json":                               false,
+		"https://ex_ample.com/client.json":                             false,
+		"https://[fe80::1%25eth0]/client.json":                         false, // zoned IPv6
+		"https://[fe80::1%25" + string(rune(0x0430)) + "]/client.json": false, // zone in Cyrillic
 	}
 	for raw, ok := range cases {
 		if _, err := ParseCIMDURL(raw); (err == nil) != ok {

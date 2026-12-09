@@ -108,12 +108,12 @@ func ParseCIMDURL(raw string) (*url.URL, error) {
 }
 
 // plainHost reports whether h (a URL's Hostname, so already %-decoded) is an
-// IP address, or a DNS name made only of ASCII letters, digits, hyphens and
+// IP address without a zone, or a DNS name made only of ASCII letters, digits, hyphens and
 // dots with no "xn--" (IDN) label. Anything else could be a homograph of
 // another host on the sign-in page, such as Cyrillic U+0430 in place of Latin "a".
 func plainHost(h string) bool {
-	if _, err := netip.ParseAddr(h); err == nil {
-		return true
+	if a, err := netip.ParseAddr(h); err == nil {
+		return a.Zone() == "" // a zone is free text and names no public host
 	}
 	for label := range strings.SplitSeq(h, ".") {
 		if len(label) >= 4 && strings.EqualFold(label[:4], "xn--") {
