@@ -2,19 +2,21 @@
 
 Nōmiso (脳みそ, "brains") is the shared research memory of the three Playable founders. It records what each person is investigating with AI, what the team has learned, where work overlaps or disagrees, and why decisions were made. It works inside Claude, ChatGPT, Claude Code and Codex, and sends a daily digest and a brief before each meeting.
 
-**Status:** milestone M0 (capture feasibility) in progress. The test stub and test kit are built, and the founder tests are pending. Nothing here is usable yet.
+**Status:** M0 (capture feasibility) closed on 9 Dec 2026, with the founder tests deferred. Building M1 to M3 (`docs/prompts/M1-M3.md`). Nothing here is usable yet.
 
 ## Documents
 
 | File | What it is |
 |---|---|
-| [docs/PRD.md](docs/PRD.md) | Product requirements, v0.2. The source of truth |
+| [docs/PRD.md](docs/PRD.md) | Product requirements, v0.3. The source of truth |
 | [docs/M0-matrix.md](docs/M0-matrix.md) | Provider compatibility matrix, filled in during M0 |
 | [docs/M0-notes.md](docs/M0-notes.md) | M0 doc checks with sources, and PRD corrections |
 | [docs/M0-runbook.md](docs/M0-runbook.md) | Every manual M0 test, in one pass |
 | [docs/M0-report.md](docs/M0-report.md) | M0 results and the go/no-go for M1 |
 | [docs/HOSTING.md](docs/HOSTING.md) | Hosting the M0 stub on a shared host behind its existing Caddy |
+| [docs/M1-notes.md](docs/M1-notes.md) | M1 doc checks with sources: CIMD, Claude and ChatGPT clients, Resend, Litestream with R2, Claude API |
 | [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
+| [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan for M1 to M3, with its status table |
 | [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents working in this repo |
 
