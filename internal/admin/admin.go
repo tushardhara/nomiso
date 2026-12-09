@@ -1,6 +1,6 @@
-// Package admin implements `nomisod admin`, the only way to manage people.
-// It runs on the server shell against the database file; there is no admin
-// API over the network (PRD section 9).
+// Package admin implements `nomisod admin`, the only way to manage people
+// and to read LLM usage and cost. It runs on the server shell against the
+// database file; there is no admin API over the network (PRD section 9).
 package admin
 
 import (
@@ -11,17 +11,22 @@ import (
 	"io"
 	"os"
 	"text/tabwriter"
+	"time"
 
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
 const usage = `usage: nomisod admin [-db FILE] person <command>
+       nomisod admin [-db FILE] usage [-days N]
 
 commands:
   person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
   person list             list everyone
   person disable NAME     stop sign-in and revoke every token and session they hold
   person enable NAME      allow sign-in again (revoked tokens stay revoked)
+  usage [-days N]         LLM tokens and estimated cost by job kind and model, and per day
+                          against the daily cap, for today and the N-1 days before
+                          (India time; N from 1 to 180, default 7)
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -37,6 +42,12 @@ func DefaultDB() string {
 // Run executes one admin command and returns the process exit code:
 // 0 on success, 1 on failure, 2 on bad usage.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return runWith(ctx, args, stdout, stderr, time.Now, os.Getenv)
+}
+
+// runWith is Run with the clock and the environment (for the caps and
+// prices of `usage`) passed in, for tests.
+func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now func() time.Time, getenv func(string) string) int {
 	fs := flag.NewFlagSet("nomisod admin", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
@@ -45,6 +56,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	rest := fs.Args()
+	if len(rest) >= 1 && rest[0] == "usage" {
+		return usageCmd(ctx, *dbPath, rest[1:], stdout, stderr, now, getenv)
+	}
 	if len(rest) < 2 || rest[0] != "person" {
 		fs.Usage()
 		return 2

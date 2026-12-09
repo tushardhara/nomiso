@@ -152,21 +152,8 @@ func (s *Store) CreateDigest(ctx context.Context, nd NewDigest) (d Digest, creat
 			return ErrDigestCovered
 		}
 
-		in := DigestInput{Kind: nd.Kind, End: nd.End.UTC(), Start: nd.End.Add(-nd.FirstPeriod).UTC()}
-		var prev sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(period_end) FROM digests WHERE kind = ? AND period_end < ?`,
-			nd.Kind, end).Scan(&prev); err != nil {
-			return err
-		}
-		if prev.Valid {
-			if in.Start, err = time.Parse(TimeLayout, prev.String); err != nil {
-				return fmt.Errorf("previous period_end: %w", err)
-			}
-		}
-		if in.Entries, err = digestEntries(ctx, tx, in.Start, in.End); err != nil {
-			return err
-		}
-		if in.Captures, err = captureStatus(ctx, tx, in.End); err != nil {
+		in, err := digestInput(ctx, tx, nd)
+		if err != nil {
 			return err
 		}
 		body, err := nd.Render(in)
@@ -207,7 +194,69 @@ func (s *Store) CreateDigest(ctx context.Context, nd NewDigest) (d Digest, creat
 	return d, created, nil
 }
 
-func digestEntries(ctx context.Context, tx *sql.Tx, start, end time.Time) ([]DigestEntry, error) {
+// queryer is what the digest reads need: a *sql.Tx inside CreateDigest, the
+// *sql.DB in PeekDigest.
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// digestInput reads what the digest of nd.Kind ending at nd.End covers: its
+// period, which starts at the previous digest's end (or nd.FirstPeriod
+// before nd.End for the first), its entries and the capture status.
+func digestInput(ctx context.Context, q queryer, nd NewDigest) (DigestInput, error) {
+	in := DigestInput{Kind: nd.Kind, End: nd.End.UTC(), Start: nd.End.Add(-nd.FirstPeriod).UTC()}
+	var prev sql.NullString
+	if err := q.QueryRowContext(ctx, `SELECT MAX(period_end) FROM digests WHERE kind = ? AND period_end < ?`,
+		nd.Kind, fmtTime(nd.End)).Scan(&prev); err != nil {
+		return DigestInput{}, err
+	}
+	var err error
+	if prev.Valid {
+		if in.Start, err = time.Parse(TimeLayout, prev.String); err != nil {
+			return DigestInput{}, fmt.Errorf("previous period_end: %w", err)
+		}
+	}
+	if in.Entries, err = digestEntries(ctx, q, in.Start, in.End); err != nil {
+		return DigestInput{}, err
+	}
+	if in.Captures, err = captureStatus(ctx, q, in.End); err != nil {
+		return DigestInput{}, err
+	}
+	return in, nil
+}
+
+// PeekDigest reads, and writes nothing, the input a new digest of nd.Kind
+// ending at nd.End would be rendered from. The LLM digest (PR 21) is written
+// from it outside CreateDigest's write transaction, because a model call
+// takes minutes and records its own llm_usage row, which would wait on that
+// transaction's lock. CreateDigest reads the input again inside its
+// transaction; a Render that finds it changed returns an error, and the
+// caller falls back to the template.
+//
+// It returns ErrDigestCovered if a later digest of the kind exists. It does
+// not look for a digest ending at nd.End: check DigestByEnd first.
+func (s *Store) PeekDigest(ctx context.Context, nd NewDigest) (DigestInput, error) {
+	if nd.FirstPeriod <= 0 {
+		return DigestInput{}, fmt.Errorf("store: peek digest: FirstPeriod is required")
+	}
+	end := fmtTime(nd.End)
+	var later int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM digests WHERE kind = ? AND period_end > ?`,
+		nd.Kind, end).Scan(&later); err != nil {
+		return DigestInput{}, fmt.Errorf("store: peek %s digest %s: %w", nd.Kind, end, err)
+	}
+	if later > 0 {
+		return DigestInput{}, fmt.Errorf("store: peek %s digest %s: %w", nd.Kind, end, ErrDigestCovered)
+	}
+	in, err := digestInput(ctx, s.DB, nd)
+	if err != nil {
+		return DigestInput{}, fmt.Errorf("store: peek %s digest %s: %w", nd.Kind, end, err)
+	}
+	return in, nil
+}
+
+func digestEntries(ctx context.Context, tx queryer, start, end time.Time) ([]DigestEntry, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT e.id, p.name, e.kind, e.evidence, e.title, e.body,
 			e.confirmed_by IS NOT NULL, e.resolved, e.shared_at
 		FROM entries e JOIN people p ON p.id = e.author_id
@@ -237,7 +286,7 @@ func digestEntries(ctx context.Context, tx *sql.Tx, start, end time.Time) ([]Dig
 // Captures with consent 'none' (things an assistant saved unasked, which
 // become drafts) are not counted: the digest goes to everyone, and their
 // time would tell the team a draft exists (PRD 10.1).
-func captureStatus(ctx context.Context, tx *sql.Tx, end time.Time) ([]CaptureStatus, error) {
+func captureStatus(ctx context.Context, tx queryer, end time.Time) ([]CaptureStatus, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT p.name, c.source, MAX(c.created)
 		FROM people p LEFT JOIN captures c ON c.person_id = p.id AND c.created < ? AND c.consent != 'none'
 		WHERE p.disabled = 0

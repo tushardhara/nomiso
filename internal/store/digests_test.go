@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -75,5 +76,42 @@ func TestCreateDigest(t *testing.T) {
 	}
 	if rows := auditRows(t, s, "digest.create"); len(rows) != 2 {
 		t.Fatalf("create audit = %q", rows)
+	}
+}
+
+// PeekDigest reads what CreateDigest would render, and writes nothing.
+func TestPeekDigest(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	if _, err := s.AddPerson(ctx, "ada", "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	nd := NewDigest{Kind: DigestDaily, End: testNow, FirstPeriod: 24 * time.Hour, Synthesis: "template"}
+	peeked, err := s.PeekDigest(ctx, nd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !peeked.Start.Equal(testNow.Add(-24*time.Hour)) || !peeked.End.Equal(testNow) || len(peeked.Captures) != 1 {
+		t.Fatalf("peeked = %+v", peeked)
+	}
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM digests`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("peek wrote %d digests (%v)", n, err)
+	}
+	var rendered DigestInput
+	nd.Render = func(in DigestInput) (string, error) { rendered = in; return "body", nil }
+	if _, _, err := s.CreateDigest(ctx, nd); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(peeked, rendered) {
+		t.Fatalf("peeked %+v, rendered from %+v", peeked, rendered)
+	}
+	// An earlier period is covered by the digest just made.
+	nd.End = testNow.Add(-time.Hour)
+	if _, err := s.PeekDigest(ctx, nd); !errors.Is(err, ErrDigestCovered) {
+		t.Fatalf("covered peek = %v", err)
+	}
+	if _, err := s.PeekDigest(ctx, NewDigest{Kind: DigestDaily, End: testNow}); err == nil {
+		t.Fatal("no FirstPeriod accepted")
 	}
 }

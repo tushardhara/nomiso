@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -33,9 +35,12 @@ const (
 // later one starts where the previous one ended.
 const DigestFirstPeriod = 24 * time.Hour
 
-// DigestSynthesis marks the digest this job writes: the template version,
-// with no LLM (PRD 14; the LLM digest is M3).
-const DigestSynthesis = "template"
+// digests.synthesis values (PRD 6): the template digest, and the one the LLM
+// writes (PRD 14; the writer comes in PR 21 as Digester.Write).
+const (
+	DigestSynthesis    = "template"
+	DigestSynthesisLLM = "llm"
+)
 
 // digestBodyRunes caps how much of an entry's body the digest quotes.
 const digestBodyRunes = 200
@@ -67,12 +72,28 @@ func DigestSchedule(loc *time.Location) Schedule {
 // (https://resend.com/docs/api-reference/emails/send-email, checked
 // 10 Dec 2026), but one message per person gives each its own idempotency
 // key, and a failure for one address does not hold up the others.
+//
+// Template fallback (PRD 14: "If the LLM is unavailable or over budget, the
+// template version ... is sent and labelled as such"). With Write set, a new
+// digest is first written by it from the period's input, read outside the
+// write transaction (store.PeekDigest), because a model call takes minutes
+// and records its own llm_usage row. If Write fails for any reason (the
+// token cap, no LLM configured, a rejected output, an API error) or the
+// period's entries changed while it ran, the template is stored instead,
+// with a line that says why, and the job goes on to send it: the fallback is
+// not a job failure. The choice is stored with the body (digests.synthesis),
+// so a retry resends what was stored and never calls Write again.
 type Digester struct {
 	Store  *store.Store
 	Mailer mail.Mailer
 	Zone   *time.Location   // TeamZone
 	Now    func() time.Time // default time.Now
 	Logf   func(format string, args ...any)
+
+	// Write writes the LLM digest from the period's input. Nil: the
+	// template digest only (M1). Its error goes to the log, so like every
+	// llm error it must not quote the input or the output.
+	Write func(ctx context.Context, in store.DigestInput) (string, error)
 }
 
 func (d *Digester) now() time.Time {
@@ -170,16 +191,83 @@ func (d *Digester) Run(ctx context.Context, end time.Time) (DigestResult, error)
 	return res, nil
 }
 
+// errDigestInputChanged is a Render's refusal when the period's entries or
+// capture status changed between PeekDigest and CreateDigest, for example an
+// entry withdrawn while the LLM wrote about it.
+var errDigestInputChanged = errors.New("digest: the period's entries changed while the digest was written")
+
 // create returns the stored digest for the period ending at end, making it
 // if needed. It is the step before any mail goes out.
 func (d *Digester) create(ctx context.Context, end time.Time) (store.Digest, bool, error) {
-	return d.Store.CreateDigest(ctx, store.NewDigest{
+	nd := store.NewDigest{
 		Kind:        store.DigestDaily,
 		End:         end,
 		FirstPeriod: DigestFirstPeriod,
 		Synthesis:   DigestSynthesis,
 		Render:      func(in store.DigestInput) (string, error) { return RenderDigest(in, d.Zone), nil },
-	})
+	}
+	if d.Write == nil {
+		return d.Store.CreateDigest(ctx, nd)
+	}
+
+	// A stored digest is sent as stored, LLM or template: never written
+	// again, so a retry spends nothing and sends the same text.
+	dg, err := d.Store.DigestByEnd(ctx, nd.Kind, end)
+	if err == nil {
+		return dg, false, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return store.Digest{}, false, err
+	}
+	in, err := d.Store.PeekDigest(ctx, nd)
+	if err != nil {
+		return store.Digest{}, false, err
+	}
+	body, werr := d.Write(ctx, in)
+	if ctx.Err() != nil {
+		// Shutdown or the job's timeout: store nothing, and let the queue
+		// release or retry the job.
+		return store.Digest{}, false, fmt.Errorf("digest: write: %w", ctx.Err())
+	}
+	if werr == nil && strings.TrimSpace(body) == "" {
+		werr = errors.New("digest: the LLM digest is empty")
+	}
+	if werr == nil {
+		written := nd
+		written.Synthesis = DigestSynthesisLLM
+		written.Render = func(now store.DigestInput) (string, error) {
+			if !reflect.DeepEqual(now, in) {
+				return "", errDigestInputChanged
+			}
+			return body, nil
+		}
+		dg, created, err := d.Store.CreateDigest(ctx, written)
+		if !errors.Is(err, errDigestInputChanged) {
+			return dg, created, err
+		}
+		werr = errDigestInputChanged
+	}
+
+	reason := fallbackReason(werr)
+	d.logf("digest: period ending %s: sending the template, labelled, instead of the LLM digest: %v",
+		end.UTC().Format(store.TimeLayout), werr)
+	nd.Render = func(in store.DigestInput) (string, error) { return RenderFallbackDigest(in, d.Zone, reason), nil }
+	return d.Store.CreateDigest(ctx, nd)
+}
+
+// fallbackReason says, in the digest itself, why the template was sent. It is
+// fixed text: the digest goes to everyone, and an error's detail is for the
+// log.
+func fallbackReason(err error) string {
+	switch {
+	case errors.Is(err, llm.ErrCapReached):
+		return "the daily LLM token cap was reached"
+	case errors.Is(err, llm.ErrNotConfigured), errors.Is(err, llm.ErrNoModel):
+		return "no LLM is configured for it"
+	case errors.Is(err, errDigestInputChanged):
+		return "entries changed while it was being written"
+	}
+	return "the LLM call failed"
 }
 
 // DigestKey is the Idempotency-Key for one recipient's copy of a digest:
@@ -247,12 +335,26 @@ var evidenceLabel = map[string]string{
 // shows an entry's title and the start of its body, never its detail, and
 // nothing from a capture but its source and time.
 func RenderDigest(in store.DigestInput, loc *time.Location) string {
+	return renderTemplate(in, loc, "")
+}
+
+// RenderFallbackDigest is the template digest sent in place of the LLM
+// digest, with a line that says so and why (PRD 14: "labelled as such").
+func RenderFallbackDigest(in store.DigestInput, loc *time.Location, reason string) string {
+	return renderTemplate(in, loc, reason)
+}
+
+func renderTemplate(in store.DigestInput, loc *time.Location, fallback string) string {
 	var b strings.Builder
 	end := in.End.In(loc)
 	fmt.Fprintf(&b, "Nōmiso daily digest for %s\n", end.Format("Mon 2 Jan 2006"))
 	fmt.Fprintf(&b, "Entries shared from %s to %s, India time.\n",
 		in.Start.In(loc).Format("Mon 2 Jan 15:04"), end.Format("Mon 2 Jan 15:04"))
-	b.WriteString("This is the template digest: a plain list of what was shared, with no summary.\n\n")
+	b.WriteString("This is the template digest: a plain list of what was shared, with no summary.\n")
+	if fallback != "" {
+		fmt.Fprintf(&b, "It replaces today's written digest, which was not made: %s.\n", fallback)
+	}
+	b.WriteString("\n")
 
 	if len(in.Entries) == 0 {
 		b.WriteString("Nothing new was shared in this period.\n")

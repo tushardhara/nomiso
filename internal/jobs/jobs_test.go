@@ -14,6 +14,7 @@ import (
 
 	_ "time/tzdata" // tests load Asia/Kolkata whatever the host has
 
+	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -214,6 +215,41 @@ func TestPermanentErrorFailsAtOnce(t *testing.T) {
 	e.runOnce()
 	if j := e.job(id); j.State != "failed" || j.Attempts != 1 || j.LastError != "payload names no entry" {
 		t.Fatalf("job = %+v", j)
+	}
+}
+
+// A job refused by a token cap is not retried: the cap holds until the day
+// ends, and backing off 1, 4 and 16 minutes would only be refused again.
+// The handler need not wrap the error in Permanent.
+func TestCapReachedFailsAtOnce(t *testing.T) {
+	e := newEnv(t)
+	zone, err := time.LoadLocation(TeamZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brain := &llm.Capped{Next: llm.Disabled{}, Usage: e.st, Now: e.clock.Now, Caps: llm.Caps{Daily: 1000, Zone: zone}}
+	calls := 0
+	e.q.Handle("think", func(ctx context.Context, _ Job) error {
+		calls++
+		_, _, err := brain.Complete(ctx, llm.Request{JobKind: llm.Place, System: "Place it.",
+			Input: json.RawMessage(`{"entry": 1}`), Schema: llm.MustSchema(`{"type": "object"}`)})
+		return fmt.Errorf("place entry 1: %w", err)
+	})
+	id, _ := e.q.Enqueue(context.Background(), "think", nil, start)
+	e.runOnce()
+	j := e.job(id)
+	if j.State != "failed" || j.Attempts != 1 || !strings.Contains(j.LastError, "daily token cap reached") ||
+		!strings.Contains(j.LastError, "resets 2026-12-10 00:00 IST") {
+		t.Fatalf("job = %+v", j)
+	}
+	if !strings.Contains(e.logs.String(), "skipped, not retried") {
+		t.Fatalf("logs = %s", e.logs)
+	}
+	// Nothing is due again: no retry later in the day.
+	e.clock.Advance(6 * time.Hour)
+	e.runOnce()
+	if calls != 1 {
+		t.Fatalf("handler ran %d times", calls)
 	}
 }
 
