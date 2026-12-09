@@ -29,6 +29,9 @@ var migrationFiles embed.FS
 type Store struct {
 	DB  *sql.DB
 	now func() time.Time
+	// upTo stops migration at that version (0: apply all), so tests can
+	// build a database as an older binary left it.
+	upTo int
 }
 
 // Option changes how Open sets up a Store.
@@ -73,6 +76,15 @@ func Open(ctx context.Context, dbPath string, opts ...Option) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Clocked returns a Store on the same database whose clock is now. Writes
+// through it are stamped with that clock's times; the seeder (internal/seed)
+// uses it to write a dataset at fixed times. Close the original, not the copy.
+func (s *Store) Clocked(now func() time.Time) *Store {
+	c := *s
+	c.now = now
+	return &c
 }
 
 // Close closes the database.
@@ -134,7 +146,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		return fmt.Errorf("store: database schema version %d is newer than this binary (%d)", current, ms[n-1].version)
 	}
 	for _, m := range ms {
-		if m.version <= current {
+		if m.version <= current || (s.upTo > 0 && m.version > s.upTo) {
 			continue
 		}
 		if err := s.inTx(ctx, func(tx *sql.Tx) error {
