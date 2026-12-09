@@ -310,6 +310,7 @@ All three receive data and return JSON only. They have no tools. The server vali
 - Provider: the Claude API. Extraction and `place` use a small model. `refresh` and `review` use a stronger one. Model names are set in config, not in code. Which model writes the digest and meeting brief is open (section 19). Usage is written to `llm_usage`.
 - AI-proposed links and insights are labelled as proposals everywhere they appear. A founder can confirm or dismiss them.
 - Inferred statements are worded as inference ("may conflict with") and are visually distinct from cited findings.
+- Built in M1 (choices this section left open): the key comes from `ANTHROPIC_API_KEY` and each kind's model from `NOMISO_LLM_MODEL_<KIND>` (`EXTRACT`, `PLACE`, `REFRESH`, `REVIEW`, `DIGEST`), with no defaults: a kind without a model fails when called, and without a key nothing is sent (`NOMISO_DEV_LLM_REPLAY` replays recorded outputs, in development only); one call's output is capped at 16,000 tokens unless the job sets its own cap, and thinking counts toward it; output is validated against the job's full schema on the server, while the API gets a copy without the constraints it rejects (such as `maxItems`, noted in the description instead); `llm_usage.in_tokens` counts all input tokens, cache reads and writes included, and every billed response writes a row even when its output is rejected, while a failed call writes none; the client retries 429, 5xx and 529 twice (waiting at most 60 seconds) and leaves longer waits to the job queue (11.3).
 
 ## 8. MCP tools
 

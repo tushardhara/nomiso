@@ -17,6 +17,7 @@ import (
 
 	"github.com/tushardhara/nomiso/internal/admin"
 	"github.com/tushardhara/nomiso/internal/jobs"
+	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/server"
@@ -56,6 +57,11 @@ func main() {
 	}
 	signins.Describe = auth.Describe
 	signins.Complete = auth.Complete
+
+	// LLM jobs (PRD 7.2) arrive from PR 7 on; for now the client is only
+	// built, so start-up says whether it is configured.
+	brain := chooseLLM(os.Getenv, st, log.Printf)
+	_ = brain
 
 	// The digest runs on Asia/Kolkata time; fail now, not at 20:00.
 	team, err := time.LoadLocation(jobs.TeamZone)
@@ -154,4 +160,31 @@ func chooseMailer() mail.Mailer {
 	}
 	log.Printf("mail: RESEND_API_KEY and NOMISO_MAIL_FROM not set; sign-in emails and digests will not be sent")
 	return mail.Disabled{}
+}
+
+// chooseLLM picks how LLM jobs reach a model (PRD 7.3):
+//   - ANTHROPIC_API_KEY set: the Claude API, with the model for each job kind
+//     from NOMISO_LLM_MODEL_<KIND>; a kind without one fails when called;
+//   - else NOMISO_DEV_LLM_REPLAY set: replay recorded outputs from that
+//     directory (development only; an input with no recording fails);
+//   - else nothing is sent, and every LLM job fails.
+//
+// Usage of every call goes to llm_usage. The key is never logged.
+func chooseLLM(getenv func(string) string, usage llm.UsageRecorder, logf func(string, ...any)) llm.LLM {
+	cfg := llm.ConfigFromEnv(getenv)
+	if cfg.APIKey != "" {
+		c, err := llm.NewClaude(cfg, usage, "nomisod/"+version.Version)
+		if err == nil {
+			logf("llm: Claude API configured; %s", cfg.Describe())
+			return c
+		}
+		logf("llm: %v; LLM jobs will fail", err)
+		return llm.Disabled{}
+	}
+	if dir := getenv(llm.EnvDevReplay); dir != "" {
+		logf("llm: development mode, replaying recorded outputs from %s; nothing is sent to a model", dir)
+		return &llm.Fake{Dir: dir, Usage: usage}
+	}
+	logf("llm: %s not set; nothing is sent to a model and LLM jobs will fail", llm.EnvAPIKey)
+	return llm.Disabled{}
 }

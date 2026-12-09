@@ -1,0 +1,17 @@
+{
+  "job_kind": "place",
+  "input_sha256": "df6f2d1f672e127c66ee395505c09963c9ea1a7a65629dcbe696816213f2f727",
+  "model": "test-model-small",
+  "in_tokens": 812,
+  "out_tokens": 64,
+  "output": {
+    "thread_id": 7,
+    "links": [
+      {
+        "entry_id": 398,
+        "relation": "supports",
+        "note": "Same CDN change, measured a day earlier."
+      }
+    ]
+  }
+}

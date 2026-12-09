@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/tushardhara/nomiso/internal/llm"
 )
 
 // Without NOMISO_CLIENT_IP_HEADER, the per-IP limits key on the TCP peer,
@@ -30,5 +34,54 @@ func TestChooseClientIP(t *testing.T) {
 	}
 	if len(logs) != 0 {
 		t.Fatalf("warned with the header set: %q", logs)
+	}
+}
+
+type noUsage struct{}
+
+func (noUsage) RecordLLMUsage(context.Context, string, string, int64, int64) error { return nil }
+
+// The key decides; the replaying fake only on its explicit flag; otherwise
+// nothing is sent. The log says which, and never shows the key.
+func TestChooseLLM(t *testing.T) {
+	const key = "nomiso-test-api-key-8d27"
+	for name, c := range map[string]struct {
+		env  map[string]string
+		want string // type of the result
+		log  string
+	}{
+		"key": {map[string]string{"ANTHROPIC_API_KEY": key, "NOMISO_LLM_MODEL_PLACE": "test-model-small",
+			"NOMISO_DEV_LLM_REPLAY": "/tmp/recordings"}, "*llm.Claude",
+			"llm: Claude API configured; models place=test-model-small; no model for extract, refresh, review, digest"},
+		"dev flag": {map[string]string{"NOMISO_DEV_LLM_REPLAY": "/tmp/recordings"}, "*llm.Fake",
+			"llm: development mode, replaying recorded outputs from /tmp/recordings"},
+		"nothing": {map[string]string{"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
+			"llm: ANTHROPIC_API_KEY not set"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs []string
+			logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+			got := chooseLLM(func(k string) string { return c.env[k] }, noUsage{}, logf)
+			if typ := fmt.Sprintf("%T", got); typ != c.want {
+				t.Fatalf("chose %s, want %s", typ, c.want)
+			}
+			if len(logs) != 1 || !strings.HasPrefix(logs[0], c.log) {
+				t.Fatalf("log = %q, want it to start %q", logs, c.log)
+			}
+			for _, l := range logs {
+				if strings.Contains(l, key) {
+					t.Fatalf("key logged: %s", l)
+				}
+			}
+			if strings.Contains(fmt.Sprintf("%v %+v %#v", got, got, got), key) {
+				t.Fatal("key printed with the client")
+			}
+		})
+	}
+
+	// Disabled sends nothing.
+	d := chooseLLM(func(string) string { return "" }, noUsage{}, func(string, ...any) {})
+	if _, _, err := d.Complete(context.Background(), llm.Request{}); !errors.Is(err, llm.ErrNotConfigured) {
+		t.Fatalf("Disabled: err = %v", err)
 	}
 }
