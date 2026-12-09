@@ -1,0 +1,38 @@
+Nōmiso meeting brief for the meeting on Thu 10 Dec 2026, 10:00 India time
+Entries shared from Thu 3 Dec 09:30 to Thu 10 Dec 09:30, India time.
+Written by an LLM from the entries shared in the period, their threads and the nightly review; each point ends with the entries it rests on. Contradictions, duplicates and insights are proposals until someone confirms them.
+
+## Progress by person
+
+- Ada proposed keeping everything in one SQLite file and measured 1,200 reads a second. [#2, #3]
+- Bo hit lock errors at 50 writers and asked whether Postgres is needed. [#4, #5]
+- Cy found Safari now stores 1 GB offline. [#6]
+
+## Assumptions that changed
+
+- The 1 GB result replaces the earlier 500 MB one. [#1, #6]
+
+## Contradictions and duplicate work
+
+- The lock errors may contradict the read numbers; the AI proposed the link. [#3, #4]
+
+## Blocked threads
+
+- Offline mode is blocked. [#6]
+
+## Decisions needed
+
+- One SQLite file is a proposed decision nobody has confirmed. [#2]
+
+## Proposed agenda
+
+- Settle storage given the write limits. [#2, #4]
+- Unblock offline mode. [#6]
+
+## Capture status
+
+- ada: captures received; last per source: claude-chat 10 Dec 05:30, web-paste 10 Dec 08:30
+- bo: captures received; last per source: claude-chat 9 Dec 23:30
+- cy: captures received; last per source: claude-chat 10 Dec 06:30
+
+[#n] is a Nōmiso entry id. Only shared entries are cited; drafts never are.

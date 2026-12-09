@@ -224,7 +224,8 @@ func TestDigestRetrySendsStoredFallback(t *testing.T) {
 // digest again instead of sending a template the LLM could still replace.
 func TestDigestWriteCancelledStoresNothing(t *testing.T) {
 	e := newEnv(t)
-	addPeople(e, "ada")
+	p := addPeople(e, "ada")
+	p.share("ada", "a finding", e1.Add(-time.Hour))
 	ctx, cancel := context.WithCancel(context.Background())
 	d := e.digester(&resendLike{})
 	d.Write = func(ctx context.Context, _ store.DigestInput) (string, error) {

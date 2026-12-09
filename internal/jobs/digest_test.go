@@ -455,7 +455,7 @@ func TestDigestCrashAfterInsertBeforeSend(t *testing.T) {
 	if _, err := e.st.ClaimJob(ctx, e.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, created, err := e.digester(fake).create(ctx, e1); err != nil || !created {
+	if _, created, err := e.digester(fake).create(ctx, dailySpec, e1); err != nil || !created {
 		t.Fatalf("create = %v, %v", created, err)
 	}
 
@@ -581,7 +581,7 @@ func TestDigestTwoDaysNoGapsNoDuplicates(t *testing.T) {
 			if _, err := e.st.ClaimJob(ctx, now); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := e.digester(fake).create(ctx, now); err != nil {
+			if _, _, err := e.digester(fake).create(ctx, dailySpec, now); err != nil {
 				t.Fatal(err)
 			}
 			e.restart()
