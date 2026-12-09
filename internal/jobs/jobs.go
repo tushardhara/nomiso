@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -46,7 +47,8 @@ type permanentError struct{ err error }
 func (e permanentError) Error() string { return e.err.Error() }
 func (e permanentError) Unwrap() error { return e.err }
 
-// Permanent wraps err so the job fails at once instead of being retried.
+// Permanent wraps err so the job fails at once instead of being retried. An
+// error matching llm.ErrCapReached is treated the same without wrapping.
 func Permanent(err error) error { return permanentError{err} }
 
 // Backoff is the default wait before retry number n (n = 1 after the first
@@ -215,6 +217,15 @@ func (q *Queue) RunOnce(ctx context.Context) (bool, error) {
 		// The server is stopping: not the job's fault.
 		q.logf("jobs: job %d (%s) stopped by shutdown; requeued", j.ID, j.Kind)
 		return true, q.Store.ReleaseJob(wctx, j.ID, q.now())
+	}
+	// A token cap (PRD 7.3) holds until the day ends, so a retry within
+	// the hour would be refused again: the run ends here, like a permanent
+	// error. Work that can wait is picked up by the job's next scheduled
+	// run; *llm.CapError carries the reset time for a job that reschedules
+	// itself.
+	if errors.Is(runErr, llm.ErrCapReached) {
+		q.logf("jobs: job %d (%s) skipped, not retried: %v", j.ID, j.Kind, runErr)
+		return true, q.Store.FailJob(wctx, j.ID, runErr.Error())
 	}
 	var perm permanentError
 	if errors.As(runErr, &perm) || j.Attempts >= q.maxAttempts() {
