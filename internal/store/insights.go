@@ -189,6 +189,12 @@ type InsightQuery struct {
 	Limit      int
 }
 
+// insightOnlyShared is InsightQuery.OnlyShared as SQL, for insights aliased
+// i: every entry the insight cites exists and is shared. The digest's input
+// (digestContext) uses it too.
+const insightOnlyShared = `NOT EXISTS (SELECT 1 FROM json_each(i.entry_ids) j LEFT JOIN entries e ON e.id = j.value
+	WHERE e.id IS NULL OR e.status != 'shared')`
+
 // Insights lists insights, newest first: open ones only unless
 // IncludeDismissed.
 func (s *Store) Insights(ctx context.Context, q InsightQuery) ([]Insight, error) {
@@ -206,8 +212,7 @@ func (s *Store) Insights(ctx context.Context, q InsightQuery) ([]Insight, error)
 		where, args = append(where, `i.feedback = ?`), append(args, q.Feedback)
 	}
 	if q.OnlyShared {
-		where = append(where, `NOT EXISTS (SELECT 1 FROM json_each(i.entry_ids) j LEFT JOIN entries e ON e.id = j.value
-			WHERE e.id IS NULL OR e.status != 'shared')`)
+		where = append(where, insightOnlyShared)
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, i.kind, i.body, i.entry_ids, i.thread_ids, COALESCE(i.feedback, ''), i.dismissed, i.created
 		FROM insights i WHERE `+strings.Join(where, " AND ")+` ORDER BY i.created DESC, i.id DESC LIMIT ?`, append(args, q.Limit)...)
