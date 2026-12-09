@@ -495,6 +495,8 @@ Emails already delivered cannot be recalled. The document says so plainly to use
 
 Entries and threads: kept until deleted. Raw pasted text: 24 hours at most. Drafts: 14 days. Audit and LLM usage rows: 180 days. Backups: 30 days.
 
+Built in M1 (choices this section left open): the retention job runs at the top of every hour, and on start if that run was missed (a daily run cannot keep pasted text under 24 hours); raw text is cleared after 22 hours, so with the hourly run none is older than about 23 hours, and the capture row stays; a draft's 14 days count from its creation, and an entry marked as superseded by a deleted draft is no longer marked; sign-ins are deleted 25 hours after creation (the daily wrong-code cap in 9.1 reads 24 hours), credentials and OAuth codes a day after they expire (a revoked credential waits for its expiry, or 90 days from creation if it has none); each rule writes its count to `audit` with `via = 'job'`.
+
 ## 11. Capture reliability
 
 ### 11.1 Hooks and the local queue
@@ -533,6 +535,8 @@ Entries and threads: kept until deleted. Raw pasted text: 24 hours at most. Draf
 | Recursion (`claude -p` triggering the hook) | `nomiso flush` sets `NOMISO_INTERNAL=1` and runs in a temp directory. `nomiso capture` exits when it sees the variable |
 | Server restart | Jobs are rows in `jobs`. Running jobs are requeued on start |
 | Missed scheduled digest | On start, the scheduler creates any missing digest for the last period. `UNIQUE (kind, period_end)` and `delivered_at` prevent duplicates |
+
+Built in M1 (server jobs): one `nomisod` serves a database, with one worker that polls the queue every 5 seconds and gives each job 10 minutes; a failed job is retried after 1, 4, 16, 64 and 256 minutes and marked `failed` after 6 attempts; an attempt counts when the job is claimed, so a job that keeps being cut off by restarts also ends as `failed`; a job stopped by a clean shutdown is requeued without counting the attempt; the scheduler checks every minute and enqueues each period once (job kind plus the period's due time), so a restart neither repeats nor misses it.
 
 ### 11.4 Summariser
 

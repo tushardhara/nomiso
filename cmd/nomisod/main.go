@@ -10,10 +10,13 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+	_ "time/tzdata" // load Asia/Kolkata without the host's zone files (see jobs.TeamZone)
 
 	"github.com/tushardhara/nomiso/internal/admin"
+	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/server"
 	"github.com/tushardhara/nomiso/internal/signin"
@@ -43,6 +46,20 @@ func main() {
 
 	signins := &signin.Handler{Store: st, Mailer: chooseMailer(), PublicURL: *publicURL}
 
+	// The digest (PR 11) runs on Asia/Kolkata time; fail now, not at 20:00.
+	if _, err := time.LoadLocation(jobs.TeamZone); err != nil {
+		log.Fatal(err)
+	}
+	queue := &jobs.Queue{Store: st}
+	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
+	// Jobs a stopped server left running go back in the queue (PRD 11.3)
+	// before any worker starts.
+	if err := queue.Recover(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+	// PR 11 adds the 20:00 digest schedule here, with its handler.
+	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule()}}
+
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           server.New(server.Config{Signin: signins}),
@@ -52,8 +69,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Shutdown stops new requests, waits for in-flight ones and for queued
-	// sign-in emails, and only then does main return and close the database.
+	// One job worker and the scheduler run until ctx ends. A job still
+	// running then has its context cancelled and goes back in the queue.
+	var background sync.WaitGroup
+	background.Go(func() { queue.Run(ctx) })
+	background.Go(func() { sched.Run(ctx) })
+
+	// Shutdown stops new requests, waits for in-flight ones, for queued
+	// sign-in emails and for the job worker and scheduler, and only then does
+	// main return and close the database.
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -64,6 +88,7 @@ func main() {
 			log.Printf("shutdown: %v", err)
 		}
 		signins.Wait()
+		background.Wait()
 	}()
 
 	log.Printf("nomisod %s listening on %s", version.Version, *listen)
