@@ -73,12 +73,13 @@ var variants = map[string]Variant{
 			keyRule +
 			`For personal topics such as travel, health, money or family, never ask the question, search or save. Never include credentials. ` + honesty,
 		SyncDesc: `Share findings, hypotheses, experiment results, proposed decisions and open questions about Playable work to the team's shared Nōmiso memory. ` +
-			`Call it only after the user answered yes to "Share this chat with Nōmiso? (yes / no)" in this conversation, or typed "nomiso sync". ` +
+			`In a conversation about Playable work, end your first reply with this question on its own line: "Share this chat with Nōmiso? (yes / no)". Ask it once per conversation, never again, and never for personal topics. ` +
+			`Call this tool only after the user answered yes, or typed "nomiso sync". ` +
 			`Then call it with share "now" in the same turn as any reply that holds something new. At most one call per reply, with only what is new since the last call (1 to 10 entries). ` +
 			`Never call it after the user answered no. Pass the same conversation_key on every call in a conversation. ` +
 			`The author is always the signed-in user. Never include personal topics or credentials.`,
 		SearchDesc: searchBase +
-			`Call it only after the user answered yes to sharing this chat, or asked you to search Nōmiso. Pass the conversation_key used in this conversation.`,
+			`Call it only after the user answered yes to sharing this chat, or asked you to search Nōmiso. Pass the conversation_key used in this conversation. Never search for personal topics.`,
 		ShareDesc: `now once the user answered yes to sharing this chat or typed "nomiso sync"`,
 	},
 	"click": {
@@ -95,7 +96,7 @@ var variants = map[string]Variant{
 			`If the user declined a Nōmiso call in this conversation, never call it again. At most one call per reply, with only what is new since the last call (1 to 10 entries). ` +
 			`Pass the same conversation_key on every call in a conversation. The author is always the signed-in user. Never include personal topics or credentials.`,
 		SearchDesc: searchBase +
-			`Call it only after the user approved a sync_research call in this conversation, or asked you to search Nōmiso. Pass the conversation_key used in this conversation.`,
+			`Call it only after the user approved a sync_research call in this conversation, or asked you to search Nōmiso. Pass the conversation_key used in this conversation. Never search for personal topics.`,
 		ShareDesc: `now; the app's approval prompt is the user's consent`,
 	},
 }

@@ -218,15 +218,34 @@ func TestVariantsSayTheRules(t *testing.T) {
 	if _, err := lookupVariant("nagging"); err == nil {
 		t.Fatal("unknown variant accepted")
 	}
-	for name, want := range map[string][]string{
-		"asked":    {"Do not sync without being asked"},
-		"auto":     {`share set to "draft" in the same turn, without being asked`, "conversation_key", "personal topics"},
-		"ask-once": {"Share this chat with Nōmiso? (yes / no)", "not even search_brain", `share set to "now"`, "never call any Nōmiso tool", "conversation_key", "personal topics"},
-		"click":    {"Do not ask the user whether to share", "declines", "Do not call search_brain before", "conversation_key", "personal topics"},
+	type rules struct{ instr, sync, search []string }
+	for name, want := range map[string]rules{
+		"asked": {instr: []string{"Do not sync without being asked"}},
+		"auto": {
+			instr:  []string{`share set to "draft" in the same turn, without being asked`, "conversation_key", "personal topics"},
+			sync:   []string{"without being asked", `share "draft"`, "replaces", "conversation_key", "personal topics"},
+			search: []string{"at the start of every conversation", "conversation_key", "personal topics"},
+		},
+		"ask-once": {
+			instr:  []string{"Share this chat with Nōmiso? (yes / no)", "not even search_brain", `share set to "now"`, "never call any Nōmiso tool", "conversation_key", "personal topics"},
+			sync:   []string{"Share this chat with Nōmiso? (yes / no)", "Ask it once", "only after the user answered yes", `share "now"`, "Never call it after the user answered no", "conversation_key", "personal topics"},
+			search: []string{"only after the user answered yes", "conversation_key", "personal topics"},
+		},
+		"click": {
+			instr:  []string{"Do not ask the user whether to share", "declines", "Do not call search_brain before", "conversation_key", "personal topics"},
+			sync:   []string{"without asking first", "approval prompt", "declined", "conversation_key", "personal topics"},
+			search: []string{"only after the user approved", "conversation_key", "personal topics"},
+		},
 	} {
-		for _, w := range want {
-			if !strings.Contains(variants[name].Instructions, w) {
-				t.Errorf("%s instructions lack %q", name, w)
+		v := variants[name]
+		for _, c := range []struct {
+			what, text string
+			want       []string
+		}{{"instructions", v.Instructions, want.instr}, {"sync_research description", v.SyncDesc, want.sync}, {"search_brain description", v.SearchDesc, want.search}} {
+			for _, w := range c.want {
+				if !strings.Contains(c.text, w) {
+					t.Errorf("%s %s lacks %q", name, c.what, w)
+				}
 			}
 		}
 	}
