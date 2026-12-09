@@ -151,8 +151,11 @@ func (s *Server) check(ctx context.Context, ar *authRequest, repeated string) (c
 	}
 	c, err := s.resolveClient(ctx, ar.ClientID)
 	if err != nil {
+		// The reason goes to the log only: echoing fetch errors (refused,
+		// timed out, address not allowed) would make the page a probe of
+		// what the server can reach.
 		s.logf("oauth: client %q refused: %v", ar.ClientID, err)
-		return client{}, pageError("invalid_client", "this app is not recognised: "+err.Error())
+		return client{}, pageError("invalid_client", "this app is not recognised")
 	}
 	if ar.RedirectURI == "" && len(c.redirectURIs) == 1 {
 		ar.RedirectURI = c.redirectURIs[0]

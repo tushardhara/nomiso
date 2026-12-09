@@ -243,3 +243,13 @@ func TestFetcherInServer(t *testing.T) {
 		t.Fatalf("mismatched document: %d %q", w.Code, w.Header().Get("Location"))
 	}
 }
+
+// Why a fetch failed goes to the log, never to the page.
+func TestFetchErrorNotShown(t *testing.T) {
+	e := newEnv(t)
+	e.fetcher.err = errors.New("dial tcp 10.0.0.5:443: address not allowed: 10.0.0.5")
+	w := e.browser().do("GET", "/authorize?"+authorizeQuery("https://internal.example/c.json", claudeCB, verifier, nil).Encode(), nil)
+	if w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "10.0.0.5") || !strings.Contains(e.logText(), "10.0.0.5") {
+		t.Fatalf("status %d body %s", w.Code, w.Body)
+	}
+}
