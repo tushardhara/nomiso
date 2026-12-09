@@ -47,9 +47,15 @@ server_part() {
 set -eu
 ids=$(docker ps -q)
 test -n "$ids"
-docker inspect -f 'container {{.Name}} id={{slice .Id 0 12}} started={{.State.StartedAt}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' $ids | sort
+# index, not .State.Health: some Docker versions error on containers without
+# a healthcheck, which would silently drop their line (the proxy has none).
+# Captured first so a failing inspect stops the script instead of a pipe.
+lines=$(docker inspect -f 'container {{.Name}} id={{slice .Id 0 12}} started={{.State.StartedAt}} restarts={{.RestartCount}} health={{with index .State "Health"}}{{.Status}}{{else}}none{{end}}' $ids)
+printf '%s\n' "$lines" | sort
 proxy=$(docker ps -q --filter "label=com.docker.compose.project=$PROXY_PROJECT" --filter "label=com.docker.compose.service=$PROXY_SERVICE")
 test -n "$proxy" || { echo 'no running proxy container'; exit 1; }
+printf '%s\n' "$lines" | grep -q "id=$proxy " || { echo 'proxy container line missing'; exit 1; }
+test "$(printf '%s\n' "$lines" | wc -l)" -eq "$(printf '%s\n' "$ids" | wc -l)" || { echo 'a container line is missing'; exit 1; }
 docker inspect -f 'proxy-networks {{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$proxy"
 EOF
 }
