@@ -427,6 +427,13 @@ Fetched through the Claude docs server on 10 Dec 2026: https://platform.claude.c
 - **Data residency:** "specifying US-only inference through the `inference_geo` parameter incurs a 1.1x multiplier on all token pricing categories". `internal/llm` does not set `inference_geo`, so global (standard) pricing applies.
 - **Not used:** `count_tokens`. Admitting a call would then need a network call, it does not work with the replaying fake, and its count is also "an estimate". The caps estimate the input from the request's size instead.
 
+### Re-checked 10 Dec 2026 (PR 19, `m3-review`)
+
+Fetched through the Claude docs server on 10 Dec 2026: https://platform.claude.com/docs/en/build-with-claude/structured-outputs, sections "JSON Schema limitations" and "Schema complexity limits" only.
+
+- Unchanged from the PR 6 notes: `minItems` "only values 0 and 1 supported"; `minLength`, `maxLength` and array constraints beyond `minItems` of 0 or 1 are not supported; `additionalProperties` must be `false`.
+- **Nesting:** no depth limit is named. The explicit limits are 20 strict tools, 24 optional parameters and 16 parameters with union types per request; beyond them, "additional internal limits on the compiled grammar size" answer 400 "Schema is too complex for compilation", and "Deeply nested objects with optional fields compound the complexity". Review's schema nests three levels (insights, sentences, entry ids) with every field required and no unions, so it uses none of the counted budget.
+
 ## 6. MCP endpoint (PR 4)
 
 Checked 10 Dec 2026. The Go MCP SDK stays at v1.9.1; nothing new was needed, so its release notes were not re-read. SDK behaviour below was read from the v1.9.1 source in the module cache.
