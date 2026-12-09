@@ -23,6 +23,7 @@ const usage = `usage: nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] usage [-days N]
        nomisod admin [-db FILE] seed [-dataset m2] [-unplaced] [-force]
        nomisod admin [-db FILE] place --all
+       nomisod admin [-db FILE] refresh (--all | -thread ID)
 
 commands:
   person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
@@ -41,6 +42,11 @@ commands:
                           that has no place job queued or running (for example after its
                           answer was rejected six times). A running nomisod places them
                           within a minute; nomisod also does this at every start.
+  refresh --all           queue job refresh for every stale thread that has none queued or
+                          running, as the nightly run at 00:30 India time does
+  refresh -thread ID      queue job refresh for one thread now, unless it is up to date
+                          (not stale) or a refresh is already queued. A running nomisod
+                          refreshes it within a minute, on the stronger model and its caps.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -78,6 +84,9 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	}
 	if len(rest) >= 1 && rest[0] == "place" {
 		return runPlace(ctx, *dbPath, rest[1:], stdout, stderr, now)
+	}
+	if len(rest) >= 1 && rest[0] == "refresh" {
+		return runRefresh(ctx, *dbPath, rest[1:], stdout, stderr, now)
 	}
 	if len(rest) < 2 || rest[0] != "person" {
 		fs.Usage()
@@ -229,5 +238,56 @@ func runPlace(ctx context.Context, dbPath string, args []string, stdout, stderr 
 		return 1
 	}
 	fmt.Fprintf(stdout, "queued %d shared entries for job place; a running nomisod places them within a minute, or nomisod does at its next start\n", n)
+	return 0
+}
+
+// runRefresh is `nomisod admin refresh`: job refresh on demand (PRD 7.2),
+// for every stale thread (--all) or one (-thread ID). Like place --all, it
+// only queues: the running nomisod makes the calls, through its caps.
+func runRefresh(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer, now func() time.Time) int {
+	fs := flag.NewFlagSet("nomisod admin refresh", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, usage) }
+	all := fs.Bool("all", false, "every stale thread")
+	thread := fs.Int64("thread", 0, "one thread, by id")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *all == (*thread > 0) || *thread < 0 || fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	s, err := store.Open(ctx, dbPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer s.Close()
+	if *all {
+		n, err := jobs.EnqueueStale(ctx, s, now())
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "queued job refresh for %d stale threads; a running nomisod refreshes them within a minute each\n", n)
+		return 0
+	}
+	got, err := jobs.EnqueueRefresh(ctx, s, *thread, now())
+	if errors.Is(err, store.ErrNotFound) {
+		fmt.Fprintf(stderr, "error: no thread %d\n", *thread)
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	switch got {
+	case jobs.RefreshQueued:
+		fmt.Fprintf(stdout, "queued job refresh for thread %d; a running nomisod refreshes it within a minute\n", *thread)
+	case jobs.RefreshPending:
+		fmt.Fprintf(stdout, "thread %d already has a refresh queued or running; nothing queued\n", *thread)
+	default:
+		fmt.Fprintf(stdout, "thread %d is up to date: nothing changed since its understanding was written; nothing queued\n", *thread)
+	}
 	return 0
 }

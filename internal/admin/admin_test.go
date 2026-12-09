@@ -58,6 +58,10 @@ func TestUsageErrors(t *testing.T) {
 		{"place"},
 		{"place", "--all", "extra"},
 		{"place", "-bogus"},
+		{"refresh"},
+		{"refresh", "--all", "-thread", "1"},
+		{"refresh", "-thread", "-3"},
+		{"refresh", "--all", "extra"},
 	} {
 		if code, _, errOut := run(t, db, args...); code != 2 || !strings.Contains(errOut, "usage:") {
 			t.Errorf("%v: code=%d err=%q", args, code, errOut)
@@ -128,5 +132,38 @@ func TestPlaceAll(t *testing.T) {
 	}
 	if code, out, _ := run(t, db, "place", "-all"); code != 0 || !strings.Contains(out, "queued 0 ") {
 		t.Fatalf("second place --all: code=%d out=%q", code, out)
+	}
+}
+
+// refresh queues job refresh: --all for every stale thread with none queued
+// or running (a placed load leaves all 8 stale), -thread for one, unless it
+// is up to date or already queued.
+func TestRefresh(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "scratch.db")
+	if code, _, errOut := run(t, db, "seed"); code != 0 {
+		t.Fatalf("seed: %s", errOut)
+	}
+	if code, out, errOut := run(t, db, "refresh", "-thread", "3"); code != 0 || !strings.Contains(out, "queued job refresh for thread 3") {
+		t.Fatalf("refresh -thread 3: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, out, _ := run(t, db, "refresh", "-thread", "3"); code != 0 || !strings.Contains(out, "already has a refresh queued") {
+		t.Fatalf("second refresh -thread 3: code=%d out=%q", code, out)
+	}
+	if code, out, errOut := run(t, db, "refresh", "--all"); code != 0 || !strings.Contains(out, "for 7 stale threads") {
+		t.Fatalf("refresh --all: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, _, errOut := run(t, db, "refresh", "-thread", "99"); code != 1 || !strings.Contains(errOut, "no thread 99") {
+		t.Fatalf("unknown thread: code=%d err=%q", code, errOut)
+	}
+	s, err := store.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE threads SET stale = 0 WHERE id = 5`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if code, out, _ := run(t, db, "refresh", "-thread", "5"); code != 0 || !strings.Contains(out, "up to date") {
+		t.Fatalf("fresh thread: code=%d out=%q", code, out)
 	}
 }

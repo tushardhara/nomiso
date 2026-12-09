@@ -69,9 +69,9 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// LLM jobs (PRD 7.2): paste extraction (job kind extract) and job place
-	// use it. Start-up says whether it is configured and what its caps are.
-	// Every job reaches the model through the caps.
+	// LLM jobs (PRD 7.2): paste extraction (job kind extract), job place
+	// and job refresh use it. Start-up says whether it is configured and
+	// what its caps are. Every job reaches the model through the caps.
 	brain, err := capLLM(os.Getenv, chooseLLM(os.Getenv, st, log.Printf), st, team, log.Printf)
 	if err != nil {
 		st.Close()
@@ -102,6 +102,13 @@ func main() {
 	// placement to the cap's reset.
 	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
 	queue.Handle(jobs.KindPlace, placer.Handle)
+	// Job refresh (PRD 7.2), one job per stale thread, on the stronger
+	// model (NOMISO_LLM_MODEL_REFRESH) through the same caps: a token cap
+	// postpones a thread's refresh to the cap's reset. The nightly job
+	// queues every stale thread; `nomisod admin refresh` does on demand.
+	refresher := &jobs.Refresher{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
+	queue.Handle(jobs.KindRefresh, refresher.Handle)
+	queue.Handle(jobs.KindRefreshNightly, refresher.HandleNightly)
 	// Jobs a stopped server left running go back in the queue (PRD 11.3)
 	// before any worker starts.
 	if err := queue.Recover(context.Background()); err != nil {
@@ -115,9 +122,12 @@ func main() {
 	} else if n > 0 {
 		log.Printf("place: %d shared entries waiting to be placed were queued", n)
 	}
-	// Retention every hour; the digest daily at 20:00 India time (PRD 14).
-	// A period missed while the server was down is caught up on start.
-	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team)}}
+	// Retention every hour; the digest daily at 20:00 India time (PRD 14);
+	// the refresh of stale threads nightly at 00:30 India time, after the
+	// caps' day starts (PRD 7.2, 15). A period missed while the server was
+	// down is caught up on start.
+	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team),
+		jobs.RefreshSchedule(team)}}
 
 	srv := &http.Server{
 		Addr: *listen,
