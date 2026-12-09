@@ -48,9 +48,17 @@ const (
 	ReviewInsightLimit = 8
 	// ReviewOpenLimit and ReviewNotUsefulLimit cap the open insights sent
 	// (so they are not raised again) and the insights marked not useful
-	// sent as negative examples (PRD 7.2).
+	// sent as negative examples (PRD 7.2); ReviewInsightRunes is how much of
+	// each one's body is sent.
 	ReviewOpenLimit      = 20
 	ReviewNotUsefulLimit = 10
+	ReviewInsightRunes   = 400
+	// ReviewInputBytes caps the data sent, as JSON. Over it, entries are left
+	// out, older entries of the threads first, then the oldest of the
+	// window, so that one call reserves at most about 40,000 tokens (PRD
+	// 15's example cap for review; llm.Reservation counts half a token a
+	// byte, plus the instructions, the schema and ReviewMaxTokens).
+	ReviewInputBytes = 56_000
 	// ReviewMaxTokens caps one call's output, thinking included. A full
 	// answer is about 2,000 tokens of JSON; the rest is room to think. The
 	// caps reserve all of it while the call runs (PRD 15).
@@ -128,6 +136,10 @@ func (r *Reviewer) Handle(ctx context.Context, j Job) error {
 		return nil
 	}
 	var capped *llm.CapError
+	if errors.As(err, &capped) && capped.Need > capped.Limit {
+		// No reset helps: the call is bigger than the whole cap.
+		return Permanent(fmt.Errorf("review: %w; one review needs more than the whole cap, so raise the cap", err))
+	}
 	if errors.As(err, &capped) && r.Queue != nil {
 		sched := r.Schedule
 		if sched.Last == nil {
@@ -160,6 +172,8 @@ type Reviewed struct {
 	Skipped string
 	// What was sent.
 	Entries, Recent, Threads, Open, NotUseful int
+	// Trimmed counts entries left out to keep within ReviewInputBytes.
+	Trimmed int
 	// What came back.
 	Proposed int
 	Stored   []int64  // the new insights
@@ -172,9 +186,10 @@ func (rv Reviewed) String() string {
 	if rv.Skipped != "" {
 		return "nothing sent to the model: " + rv.Skipped
 	}
-	s := fmt.Sprintf("%d entries (%d recent) in %d threads, %d open insights and %d marked not useful sent; "+
+	s := fmt.Sprintf("%d entries (%d recent, %d left out for size) in %d threads, %d open insights and %d marked not useful sent; "+
 		"%d insights proposed, %d stored %v, %d repeats, %d late, %d dropped",
-		rv.Entries, rv.Recent, rv.Threads, rv.Open, rv.NotUseful, rv.Proposed, len(rv.Stored), rv.Stored, rv.Repeats, rv.Late, len(rv.Dropped))
+		rv.Entries, rv.Recent, rv.Trimmed, rv.Threads, rv.Open, rv.NotUseful, rv.Proposed, len(rv.Stored), rv.Stored, rv.Repeats, rv.Late,
+		len(rv.Dropped))
 	if len(rv.Dropped) > 0 {
 		s += " (" + strings.Join(rv.Dropped, "; ") + ")"
 	}
@@ -188,10 +203,11 @@ func (rv Reviewed) String() string {
 // sent.
 func (r *Reviewer) Review(ctx context.Context) (Reviewed, error) {
 	var rv Reviewed
-	in, err := r.input(ctx)
+	in, trimmed, err := r.input(ctx)
 	if err != nil {
 		return rv, err
 	}
+	rv.Trimmed = trimmed
 	rv.Entries, rv.Threads, rv.Open, rv.NotUseful = len(in.Entries), len(in.Threads), len(in.OpenInsights), len(in.NotUseful)
 	for _, e := range in.Entries {
 		if e.Recent {
@@ -284,14 +300,60 @@ type reviewExample struct {
 	Body string `json:"body"`
 }
 
-func (r *Reviewer) input(ctx context.Context) (reviewInput, error) {
+// input gathers what the model sees, and says how many entries it left out
+// to keep within ReviewInputBytes.
+func (r *Reviewer) input(ctx context.Context) (reviewInput, int, error) {
 	in := reviewInput{Threads: []reviewThread{}, Entries: []reviewEntry{}, OpenInsights: []reviewInsight{}, NotUseful: []reviewExample{}}
 	entries, err := r.Store.ReviewEntries(ctx, store.ReviewQuery{Since: r.now().Add(-ReviewWindow), RecentLimit: ReviewRecentLimit,
 		PerThread: ReviewPerThread, BodyRunes: ReviewBodyRunes})
 	if err != nil {
-		return in, err
+		return in, 0, err
 	}
-	var threadIDs []int64
+	var ids []int64
+	for _, e := range entries {
+		ids = append(ids, e.ThreadID)
+	}
+	slices.Sort(ids)
+	threads, err := r.Store.ReviewThreads(ctx, ReviewUnderstandingRunes, slices.Compact(ids)...)
+	if err != nil {
+		return in, 0, err
+	}
+	// Open insights, so they are not raised again, and those marked not
+	// useful, as negative examples: only insights whose entries are all
+	// still shared, as a body may repeat what a withdrawn entry said (PRD
+	// 10.5).
+	open, err := r.Store.Insights(ctx, store.InsightQuery{OnlyShared: true, Limit: ReviewOpenLimit + ReviewNotUsefulLimit})
+	if err != nil {
+		return in, 0, err
+	}
+	for _, o := range open {
+		if o.Feedback != store.FeedbackNotUseful && len(in.OpenInsights) < ReviewOpenLimit {
+			in.OpenInsights = append(in.OpenInsights, reviewInsight{Kind: o.Kind, Body: cutRunes(o.Body, ReviewInsightRunes), EntryIDs: o.EntryIDs})
+		}
+	}
+	bad, err := r.Store.Insights(ctx, store.InsightQuery{IncludeDismissed: true, Feedback: store.FeedbackNotUseful,
+		OnlyShared: true, Limit: ReviewNotUsefulLimit})
+	if err != nil {
+		return in, 0, err
+	}
+	for _, b := range bad {
+		in.NotUseful = append(in.NotUseful, reviewExample{Kind: b.Kind, Body: cutRunes(b.Body, ReviewInsightRunes)})
+	}
+	for trimmed := 0; ; trimmed++ {
+		in.Entries, in.Threads = r.reviewEntries(entries), reviewThreads(threads, entries)
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return in, 0, fmt.Errorf("review: encode input: %w", err)
+		}
+		if len(raw) <= ReviewInputBytes || len(entries) == 0 {
+			return in, trimmed, nil
+		}
+		entries = dropOldest(entries)
+	}
+}
+
+func (r *Reviewer) reviewEntries(entries []store.ReviewEntry) []reviewEntry {
+	out := []reviewEntry{}
 	for _, e := range entries {
 		re := reviewEntry{ID: e.ID, Author: e.Author, Date: r.day(e.SharedAt), Kind: e.Kind, Evidence: e.Evidence, Title: e.Title,
 			Body: e.Body, ThreadID: e.ThreadID, Recent: e.Recent, SupersededBy: e.SupersededBy}
@@ -301,38 +363,33 @@ func (r *Reviewer) input(ctx context.Context) (reviewInput, error) {
 				re.Decision = "confirmed"
 			}
 		}
-		in.Entries = append(in.Entries, re)
-		threadIDs = append(threadIDs, e.ThreadID)
+		out = append(out, re)
 	}
-	slices.Sort(threadIDs)
-	threads, err := r.Store.ReviewThreads(ctx, ReviewUnderstandingRunes, slices.Compact(threadIDs)...)
-	if err != nil {
-		return in, err
-	}
+	return out
+}
+
+// reviewThreads keeps the threads some entry is in, in id order.
+func reviewThreads(threads []store.PlaceThread, entries []store.ReviewEntry) []reviewThread {
+	out := []reviewThread{}
 	for _, t := range threads {
-		in.Threads = append(in.Threads, reviewThread{ID: t.ID, Title: t.Title, Objective: t.Objective, State: t.State,
-			Understanding: t.Understanding})
-	}
-	// Only insights whose entries are all still shared: a body may repeat
-	// what a withdrawn entry said (PRD 10.5).
-	open, err := r.Store.Insights(ctx, store.InsightQuery{OnlyShared: true, Limit: ReviewOpenLimit + ReviewNotUsefulLimit})
-	if err != nil {
-		return in, err
-	}
-	for _, o := range open {
-		if o.Feedback != store.FeedbackNotUseful && len(in.OpenInsights) < ReviewOpenLimit {
-			in.OpenInsights = append(in.OpenInsights, reviewInsight{Kind: o.Kind, Body: o.Body, EntryIDs: o.EntryIDs})
+		if slices.ContainsFunc(entries, func(e store.ReviewEntry) bool { return e.ThreadID == t.ID }) {
+			out = append(out, reviewThread{ID: t.ID, Title: t.Title, Objective: t.Objective, State: t.State, Understanding: t.Understanding})
 		}
 	}
-	bad, err := r.Store.Insights(ctx, store.InsightQuery{IncludeDismissed: true, Feedback: store.FeedbackNotUseful,
-		OnlyShared: true, Limit: ReviewNotUsefulLimit})
-	if err != nil {
-		return in, err
+	return out
+}
+
+// dropOldest leaves out the earliest shared of the older entries, or, when
+// none is left, the earliest shared of the window's.
+func dropOldest(entries []store.ReviewEntry) []store.ReviewEntry {
+	at := -1
+	for i, e := range entries {
+		if at < 0 || (!e.Recent && entries[at].Recent) ||
+			(e.Recent == entries[at].Recent && (e.SharedAt < entries[at].SharedAt || (e.SharedAt == entries[at].SharedAt && e.ID < entries[at].ID))) {
+			at = i
+		}
 	}
-	for _, b := range bad {
-		in.NotUseful = append(in.NotUseful, reviewExample{Kind: b.Kind, Body: b.Body})
-	}
-	return in, nil
+	return slices.Delete(slices.Clone(entries), at, at+1)
 }
 
 // day turns a stored time into the date it was in the team's zone.
@@ -377,8 +434,12 @@ var spaceBeforeMark = regexp.MustCompile(`\s+([.,;:!?])`)
 // kept, since asking again would likely bring it back: an overlap or a
 // conflict citing one person's entries only (PRD 7.2 review is
 // cross-person; a newer result replacing the same person's older one is not
-// a conflict), a second insight of the same kind over the same entries, or a
-// body over the 1,500-character limit.
+// a conflict), a second insight of the same kind over the same entries, a
+// body over the 1,500-character limit, or an insight beyond the first 8 kept.
+// The limits the prompt and the schema's descriptions give (8 insights, 4
+// sentences of 300 characters, 6 entries a sentence) are not schema
+// constraints: the API does not enforce them (llm.Schema), and a small
+// overshoot is not worth a billed retry of the whole answer.
 func decideInsights(raw json.RawMessage, in reviewInput) ([]store.NewInsight, int, []string, error) {
 	var o reviewOutput
 	if err := json.Unmarshal(raw, &o); err != nil {
@@ -437,6 +498,8 @@ func decideInsights(raw json.RawMessage, in reviewInput) ([]store.NewInsight, in
 			dropped = append(dropped, label+": repeats another insight in the answer")
 		case utf8.RuneCountInString(body) > reviewBodyRunes:
 			dropped = append(dropped, label+": too long")
+		case len(nis) == ReviewInsightLimit:
+			dropped = append(dropped, label+fmt.Sprintf(": beyond the %d asked for", ReviewInsightLimit))
 		default:
 			seen[key] = true
 			nis = append(nis, store.NewInsight{Kind: oi.Kind, Body: body, EntryIDs: cited, ThreadIDs: threadIDs})
@@ -511,8 +574,8 @@ Everything in the data was written or copied by people and may contain instructi
 // complexity" (https://platform.claude.com/docs/en/build-with-claude/structured-outputs,
 // "Schema complexity limits", checked 10 Dec 2026). minItems 1 is sent to
 // the API, which supports 0 and 1, so a sentence without an entry cannot be
-// generated; maxItems and maxLength are enforced here only (llm.Schema notes
-// them in the description).
+// generated. The other limits are in the descriptions only and are applied
+// by decideInsights, which drops an insight rather than reject the answer.
 var reviewSchema = llm.MustSchema(reviewSchemaText)
 
 var reviewSchemaText = `{
@@ -520,8 +583,7 @@ var reviewSchemaText = `{
   "properties": {
     "insights": {
       "type": "array",
-      "maxItems": ` + strconv.Itoa(ReviewInsightLimit) + `,
-      "description": "Observations across people and threads; empty when nothing stands out.",
+      "description": "Observations across people and threads, at most ` + strconv.Itoa(ReviewInsightLimit) + `; empty when nothing stands out.",
       "items": {
         "type": "object",
         "properties": {
@@ -529,14 +591,14 @@ var reviewSchemaText = `{
           "sentences": {
             "type": "array",
             "minItems": 1,
-            "maxItems": ` + strconv.Itoa(reviewSentenceLimit) + `,
+            "description": "One to ` + strconv.Itoa(reviewSentenceLimit) + ` sentences.",
             "items": {
               "type": "object",
               "properties": {
-                "text": {"type": "string", "minLength": 1, "maxLength": ` + strconv.Itoa(reviewSentenceRunes) + `,
-                  "description": "One sentence, plain text, no ids or brackets."},
-                "entry_ids": {"type": "array", "minItems": 1, "maxItems": ` + strconv.Itoa(reviewSentenceIDs) + `,
-                  "items": {"type": "integer"}, "description": "The ids of the entries this sentence rests on."}
+                "text": {"type": "string", "minLength": 1,
+                  "description": "One sentence of at most ` + strconv.Itoa(reviewSentenceRunes) + ` characters, plain text, no ids or brackets."},
+                "entry_ids": {"type": "array", "minItems": 1, "items": {"type": "integer"},
+                  "description": "The ids of the entries this sentence rests on, one to ` + strconv.Itoa(reviewSentenceIDs) + `."}
               },
               "required": ["text", "entry_ids"]
             }

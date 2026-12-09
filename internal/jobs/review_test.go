@@ -328,7 +328,7 @@ func TestReviewStoresCitedInsights(t *testing.T) {
 // that is only a citation, is rejected whole: nothing is stored, and the
 // queue retries the job.
 func TestReviewRejectsInvalidCitations(t *testing.T) {
-	for _, name := range []string{"draft", "withdrawn", "no thread", "unknown entry", "thread not sent", "no text"} {
+	for _, name := range []string{"draft", "withdrawn", "no thread", "unknown entry", "thread not sent", "no text", "uncited"} {
 		t.Run(name, func(t *testing.T) {
 			var e *reviewEnv
 			e = newReviewEnv(t, func(reviewInput) any {
@@ -347,13 +347,17 @@ func TestReviewRejectsInvalidCitations(t *testing.T) {
 					bad = observe("gap", []int64{e.quiet}, say("The quiet thread is stuck", e.boNew))
 				case "no text":
 					bad = observe("gap", nil, say(fmt.Sprintf(" [#%d]. ", e.boNew), e.boNew))
+				case "uncited":
+					// A sentence resting on no entry: the schema's minItems
+					// 1, which the API enforces too.
+					bad = observe("gap", nil, say("Gmail is untested", e.cyMail), say("Nobody cares"))
 				}
 				return observations(good, bad)
 			})
 			_, err := e.r.Review(context.Background())
 			var oe *llm.OutputError
 			want := map[string]string{"thread not sent": "cites a thread that was not in the data",
-				"no text": "a sentence has no text"}[name]
+				"no text": "a sentence has no text", "uncited": "does not match the schema"}[name]
 			if want == "" {
 				want = "cites an entry that was not in the data"
 			}
