@@ -158,11 +158,14 @@ say "== 5. one last write, then stop the service"
 stop_service "$tmp/replicate.log"
 say "litestream passed SIGTERM to nomisod; both stopped cleanly"
 
-say "== 6. restore to a new path, timed"
+say "== 6. restore to a new path, timed, with Litestream's own integrity check"
 TIMEFORMAT='restore took %R s'
-time litestream restore -config "$tmp/litestream.yml" -o "$restored" "$db" >"$tmp/restore.log" 2>&1 ||
+time litestream restore -config "$tmp/litestream.yml" -integrity-check full -o "$restored" "$db" >"$tmp/restore.log" 2>&1 ||
 	{ cat "$tmp/restore.log" >&2; fail "restore failed"; }
 [ -s "$restored" ] || fail "restore wrote no file"
+grep -q "post-restore integrity check passed" "$tmp/restore.log" ||
+	{ cat "$tmp/restore.log" >&2; fail "litestream did not report its integrity check"; }
+say "litestream: post-restore integrity check passed"
 
 say "== 7. check the restored copy"
 [ "$(sqlite3 "$restored" 'PRAGMA integrity_check;')" = ok ] || fail "PRAGMA integrity_check is not ok"
