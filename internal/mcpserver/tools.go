@@ -266,6 +266,10 @@ func (t *tools) register(s *mcp.Server) error {
 	if err != nil {
 		return err
 	}
+	correct, err := correctSchema()
+	if err != nil {
+		return err
+	}
 	mcp.AddTool(s, &mcp.Tool{
 		Meta: securitySchemes("read", "write"), Name: "sync_research", Title: "Save research to Nōmiso",
 		Description: t.mode.Sync, InputSchema: sync,
@@ -292,6 +296,19 @@ func (t *tools) register(s *mcp.Server) error {
 		Annotations: &mcp.ToolAnnotations{Title: "Read a Nōmiso thread", ReadOnlyHint: true,
 			DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
 	}, t.thread)
+	// Correcting overwrites the author's own text, so it is destructive: PRD
+	// 8 sets destructiveHint true for correct_entry and delete_entry, and the
+	// MCP schema defines false as "the tool performs only additive updates"
+	// (modelcontextprotocol.io/specification/2026-07-28/schema,
+	// ToolAnnotations, checked 10 Dec 2026). The same correction twice
+	// changes nothing more ("no additional effect on its environment"), so
+	// it is idempotent.
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read", "write"), Name: "correct_entry", Title: "Correct a Nōmiso entry",
+		Description: t.mode.Correct, InputSchema: correct,
+		Annotations: &mcp.ToolAnnotations{Title: "Correct a Nōmiso entry", ReadOnlyHint: false,
+			DestructiveHint: boolPtr(true), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.correct)
 	return nil
 }
 

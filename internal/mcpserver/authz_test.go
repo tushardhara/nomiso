@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -21,12 +19,16 @@ import (
 type entryRow struct {
 	Status, Title, Body string
 	Detail              *string
+	Kind, Evidence      string
+	ConfirmedBy         *int64
+	AuthorID            int64
 }
 
 func (e *env) row(id int64) entryRow {
 	e.t.Helper()
 	var r entryRow
-	if err := e.st.DB.QueryRow(`SELECT status, title, body, detail FROM entries WHERE id = ?`, id).Scan(&r.Status, &r.Title, &r.Body, &r.Detail); err != nil {
+	if err := e.st.DB.QueryRow(`SELECT status, title, body, detail, kind, evidence, confirmed_by, author_id FROM entries WHERE id = ?`, id).
+		Scan(&r.Status, &r.Title, &r.Body, &r.Detail, &r.Kind, &r.Evidence, &r.ConfirmedBy, &r.AuthorID); err != nil {
 		e.t.Fatal(err)
 	}
 	return r
@@ -39,7 +41,14 @@ func (r entryRow) same(o entryRow) bool {
 		}
 		return *p
 	}
-	return r.Status == o.Status && r.Title == o.Title && r.Body == o.Body && str(r.Detail) == str(o.Detail)
+	num := func(p *int64) int64 {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+	return r.Status == o.Status && r.Title == o.Title && r.Body == o.Body && str(r.Detail) == str(o.Detail) &&
+		r.Kind == o.Kind && r.Evidence == o.Evidence && num(r.ConfirmedBy) == num(o.ConfirmedBy) && r.AuthorID == o.AuthorID
 }
 
 // 9.2: Person A's token cannot read B's drafts.
@@ -117,45 +126,69 @@ func TestAuthzCannotDeleteOthersEntries(t *testing.T) {
 	}
 }
 
-// 9.2: Person A cannot edit B's entries. There is no edit tool before
-// correct_entry (PR 16); the write paths that exist cannot reach B's rows:
-// a repeat of B's exact request is A's own new capture, not B's result.
+// 9.2: Person A's token cannot edit B's entries, draft or shared, by any
+// field, and the refusal is the same as for an id that does not exist. B's
+// rows, the search index and the thread are unchanged, and nothing is
+// audited. The other write path cannot reach B's rows either: a repeat of
+// B's exact request is A's own new capture, not B's result.
 func TestAuthzCannotEditOthersEntries(t *testing.T) {
-	e := newEnv(t, ModeAsk)
+	e := newEnv(t, ModeAsked)
 	ada := e.session(e.connect("ada", "read write"), "")
 	bo := e.session(e.connect("bo", "read write"), "")
+	shared := ok[SyncOutput](t, bo, "sync_research", with(syncArgs(entry("decision", "tested", "Bo's shared decision", "Ship offline mode.")), "share", "now"))
+	draft := ok[SyncOutput](t, bo, "sync_research", with(syncArgs(entry("finding", "observation", "Bo's draft finding", "Body.")), "share", "draft"))
+	th := e.thread("Offline mode")
+	e.inThread(shared.Entries[0].ID, th.ID)
+	if _, err := e.st.SetUnderstanding(context.Background(), placer, th.ID, "Ship it."); err != nil { // clears stale
+		t.Fatal(err)
+	}
+	if _, err := e.st.ConfirmDecision(context.Background(), store.Actor{PersonID: e.people["cy"].ID, Via: "web"}, shared.Entries[0].ID); err != nil {
+		t.Fatal(err)
+	}
+
+	missing := refused(t, ada, "correct_entry", map[string]any{"entry_id": 9999, "title": "Taken over"})
+	for _, id := range []int64{shared.Entries[0].ID, draft.Entries[0].ID} {
+		for _, field := range []map[string]any{
+			{"title": "Taken over"}, {"body": "Rewritten by ada."}, {"detail": ""}, {"kind": "question"}, {"evidence": "ai_suggestion"},
+			{"title": "Taken over", "author": "bo"},
+		} {
+			before := e.row(id)
+			msg := refused(t, ada, "correct_entry", with(field, "entry_id", id))
+			if strings.ReplaceAll(msg, strconv.FormatInt(id, 10), "N") != strings.ReplaceAll(missing, "9999", "N") {
+				t.Fatalf("refusal for bo's entry differs from a missing one:\n%s\n%s", msg, missing)
+			}
+			if after := e.row(id); !after.same(before) {
+				t.Fatalf("bo's entry %d changed: %+v -> %+v", id, before, after)
+			}
+		}
+	}
+	if n := e.count(`SELECT COUNT(*) FROM audit WHERE action = 'entry.correct'`); n != 0 {
+		t.Fatalf("correction audited %d times", n)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM entries WHERE id = ? AND kind = 'decision' AND evidence = 'tested' AND confirmed_by IS NOT NULL`,
+		shared.Entries[0].ID); n != 1 {
+		t.Fatal("bo's confirmed decision changed")
+	}
+	if got, _ := e.st.Thread(context.Background(), th.ID); got.Stale {
+		t.Fatal("bo's thread marked stale by a refused correction")
+	}
+	if got := ok[SearchOutput](t, ada, "search_brain", map[string]any{"query": "taken over rewritten"}); len(got.Results) != 0 {
+		t.Fatalf("search finds ada's words: %+v", got)
+	}
+
+	// The repeat of bo's exact request is ada's own capture.
 	args := syncArgs(entry("finding", "observation", "Same words, two people", "Identical body."))
 	args["conversation_key"] = "same-chat-key"
+	args["share"] = "now"
 	b := ok[SyncOutput](t, bo, "sync_research", args)
 	a := ok[SyncOutput](t, ada, "sync_research", args)
 	if a.Repeated || a.Entries[0].AlreadySaved || a.Entries[0].ID == b.Entries[0].ID || a.Author != "ada" {
 		t.Fatalf("ada's identical request answered with bo's: %+v vs %+v", a, b)
 	}
-	if r := e.row(b.Entries[0].ID); r.Body != "Identical body." || r.Status != store.StatusShared {
-		t.Fatalf("bo's entry changed: %+v", r)
-	}
 	var author string
 	if err := e.st.DB.QueryRow(`SELECT p.name FROM entries e JOIN people p ON p.id = e.author_id WHERE e.id = ?`, b.Entries[0].ID).Scan(&author); err != nil || author != "bo" {
 		t.Fatalf("bo's entry now by %q (%v)", author, err)
 	}
-	if _, ok := mcpTools(t, ada)["correct_entry"]; ok {
-		t.Fatal("correct_entry exists: add its own-entries test (PR 16)")
-	}
-}
-
-func mcpTools(t *testing.T, cs *mcp.ClientSession) map[string]*mcp.Tool {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	res, err := cs.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]*mcp.Tool{}
-	for _, tool := range res.Tools {
-		out[tool.Name] = tool
-	}
-	return out
 }
 
 // 9.2: A token with only read cannot call a write tool. The refusal is a
@@ -174,6 +207,7 @@ func TestAuthzReadTokenCannotWrite(t *testing.T) {
 	}{
 		{"sync_research", syncArgs(entry("finding", "observation", "Read token write attempt", "b"))},
 		{"delete_entry", map[string]any{"entry_id": saved.Entries[0].ID}},
+		{"correct_entry", map[string]any{"entry_id": saved.Entries[0].ID, "title": "Changed with a read token"}},
 	} {
 		res := call(t, ro, c.tool, c.args)
 		if !res.IsError || !strings.Contains(text(res), "read access only") {
@@ -189,8 +223,11 @@ func TestAuthzReadTokenCannotWrite(t *testing.T) {
 	if n := e.count(`SELECT COUNT(*) FROM entries`); n != 1 {
 		t.Fatalf("entries = %d, want 1", n)
 	}
-	if r := e.row(saved.Entries[0].ID); r.Status != store.StatusShared {
-		t.Fatalf("entry withdrawn with a read token: %+v", r)
+	if r := e.row(saved.Entries[0].ID); r.Status != store.StatusShared || r.Title != "Written with write scope" {
+		t.Fatalf("entry withdrawn or corrected with a read token: %+v", r)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM audit WHERE action IN ('entry.correct', 'entry.withdraw')`); n != 0 {
+		t.Fatalf("%d writes audited for a read token", n)
 	}
 	// Reading works.
 	if got := ok[SearchOutput](t, ro, "search_brain", map[string]any{"query": "written"}); len(got.Results) != 1 {

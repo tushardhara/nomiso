@@ -48,6 +48,10 @@ const (
 		`its current understanding (each claim cites entries like [#412]), the entries in time order with author, kind and evidence, ` +
 		`links between entries (a link marked proposed is a suggestion nobody has confirmed), open questions and contributors. ` +
 		`search_brain and sync_research results name each entry's thread.`
+	correctDescription = `Correct one of the signed-in user's own Nōmiso entries, by id, when the user asks to fix or update it: a typo, a clarification, the wrong kind or evidence. ` +
+		`Send entry_id and only the fields that change (title, body, detail, kind, evidence); an empty detail removes it. ` +
+		`The entry keeps its id, so earlier references still lead to it. A corrected decision is a proposed decision until a founder confirms it again. ` +
+		`Entries by other people cannot be corrected. To remove an entry, use delete_entry.`
 	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
 		`Its title and text are removed and it no longer appears in search; the id stays, so earlier references show it as withdrawn. ` +
 		`Entries by other people cannot be withdrawn.`
@@ -78,6 +82,7 @@ var modes = map[string]Mode{
 		Search:          searchDescription + ` Returns shared entries.`,
 		Delete:          deleteDescription,
 		Thread:          threadDescription,
+		Correct:         correctDescription,
 		ConversationKey: conversationKeyDescription,
 	},
 	ModeAsked: {
@@ -97,6 +102,7 @@ var modes = map[string]Mode{
 		Search:          searchDescription + ` Returns shared entries, and the user's own drafts marked as drafts.`,
 		Delete:          deleteDescription,
 		Thread:          threadDescription + ` The user's own drafts in it are marked as drafts.`,
+		Correct:         correctDescription + ` A draft stays a draft.`,
 		Share:           `"now" if the user asked for this sync in this conversation, otherwise "draft"`,
 		ConversationKey: conversationKeyDescription,
 	},
