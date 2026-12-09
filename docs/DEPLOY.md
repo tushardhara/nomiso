@@ -61,8 +61,8 @@ The options, using only our own site block:
 |---|---|---|---|
 | A | `X-Forwarded-For`, as the plan first said | **Cloudflare's edge address.** Caddy does not trust Cloudflare, so it replaces the header with its peer | No. But every visitor who arrives through the same edge address shares one allowance, so someone near a founder can use up that founder's `/token` allowance for up to a minute |
 | B | `CF-Connecting-IP`, passed through as is | The visitor's address | **Yes, trivially.** Anyone who connects to the origin directly (its address is public) can send any value, and Caddy passes it on unchanged |
-| **C** | **`Nomiso-Client-IP`**, set in our site block: the TCP peer, replaced by `CF-Connecting-IP` only when the peer is in Cloudflare's published ranges | The visitor's address | **Not from a direct connection.** Still possible for someone who can reach the origin from inside Cloudflare's network with a header of their choosing (Cloudflare's warning above). Not tested |
-| D | Global `trusted_proxies` for Cloudflare's ranges | The visitor's address | As C | Not allowed: it changes the neighbour's global options |
+| **C** | **`Nomiso-Client-IP`**, set in our site block: the TCP peer, replaced by `CF-Connecting-IP` only when the peer is in Cloudflare's published ranges | The visitor's address | **Not from a direct connection** (tested locally). Through our own zone, only if Cloudflare passed on a `CF-Connecting-IP` the visitor sent, which its docs do not say either way: `ipcheck.sh` step 3 checks it live. Still possible for someone who can reach the origin from inside Cloudflare's network with a header of their choosing (Cloudflare's warning above); not tested |
+| D | Global `trusted_proxies` for Cloudflare's ranges | The visitor's address | As C. **Not allowed:** it changes the neighbour's global options |
 
 **What a spoofed address buys.** Only the per-IP limits above: an attacker can avoid them, as they could with many addresses, or aim them at a founder's address and block that founder's `/register`, `/authorize` or `/token` calls for up to a minute. It does not touch the sign-in limits (5 emails an hour per address, wrong codes per request and per day), the per-person limit of 60 requests a minute, or the server-wide cap of 100 registrations an hour. None of these is keyed by IP.
 
@@ -75,9 +75,10 @@ The options, using only our own site block:
 **The check.** [`deploy/nomisod/ipcheck.sh`](../deploy/nomisod/ipcheck.sh) proves what `nomisod` sees, from the outside, with `POST /register` and an empty body (counted, then refused with 400, nothing stored):
 1. 11 requests straight to the origin, each forging a different address in every client-IP header: expect ten 400s, then 429. All were keyed by the Mac's real address.
 2. One request through Cloudflare from the same Mac: expect 429. It was keyed by the Mac's address, not the edge's.
-3. One request through Cloudflare from the server: expect 400. Another client has its own allowance.
+3. One request through Cloudflare from the same Mac, forging `CF-Connecting-IP` and the other client-IP headers: expect 429 (or 403 if Cloudflare refuses it). The forged value did not reach `nomisod`.
+4. One request through Cloudflare from the server: expect 400. Another client has its own allowance.
 
-Under option A, step 2 gives 400; under option B, step 1 gives eleven 400s.
+Step 0 compares the block's Cloudflare ranges with the live lists. Under option A, step 2 gives 400; under option B, step 1 gives eleven 400s; if Cloudflare passed a visitor's own `CF-Connecting-IP` on, step 3 gives 400.
 
 ## Files and server layout
 
@@ -355,7 +356,7 @@ Expect:
 - `databases`: `/var/lib/nomiso/nomiso.db` with replica `s3`, and **no** "unrecognized or duplicate key" warning;
 - `ltx`: only its header line (`level min_txid max_txid size created`). This proves the endpoint, bucket and token can be read, and that the bucket's `nomiso/` prefix is empty.
 
-If `ltx` lists files, the bucket already holds a backup: **stop**. Either the bucket is wrong, or this is a recovery, and [Real recovery](BACKUP.md#real-recovery-the-live-server-is-lost) applies. If it errors (access denied, no such bucket, a DNS or TLS error), fix `config.env` or the token before step 8.
+If `ltx` lists files, the bucket already holds a backup: **stop**. Either the bucket is wrong, or this is a recovery, and [Real recovery](BACKUP.md#real-recovery-the-live-server-is-lost) applies. One exception: if you are repeating this step after rolling back step 8, the files are that first start's backup, from before any founder was added. Then either go on (step 8 restores it, which is harmless), or have the user delete the `nomiso/` prefix in the R2 dashboard first to start empty. If it errors (access denied, no such bucket, a DNS or TLS error), fix `config.env` or the token before step 8.
 
 `docker compose run` creates the project's `nomisod_egress` network here. No container stays.
 
@@ -380,6 +381,7 @@ Expect:
 - `no backup found, starting fresh`, then `replicating to` with `type=s3`, and no `sync error`;
 - `nomisod <rev> listening on :8080`, and **no** `NOMISO_CLIENT_IP_HEADER is not set` warning;
 - `llm: ANTHROPIC_API_KEY not set` (expected for now), and a `mail:` line only if Resend is not set yet;
+- a few seconds later, `digest: … delivered to 0 people`: the start-up catch-up of the last digest period (PRD 11.3), with nobody added yet. Expected. The digests that count for the M1 exit are the ones after step 13;
 - `{"status":"ok","version":"<rev>"}`;
 - files in `data` owned by `10101`;
 - one new container line in the diff, `/nomisod-nomisod-1`.
@@ -592,7 +594,7 @@ Expect:
 - `"issuer":"https://<NOMISOD_HOST>"`, `"code_challenge_methods_supported":["S256"]` and `"client_id_metadata_document_supported":true`;
 - `200` for the sign-in page;
 - in the diff, only the expected lines: the `nomisod` line now `200`, the new container, `nomisod_access` in `proxy-networks`;
-- `ipcheck PASS`. Record the result for the client-IP decision.
+- `ipcheck PASS`, with step 3 at 429 or 403. Record the result for the client-IP decision.
 
 `/mcp` itself answers 404 until PR 4 (the MCP endpoint) is merged and deployed.
 
@@ -862,7 +864,7 @@ Found and fixed during the runs:
 - `COPY --chmod=0444` gave the directory it created mode 0444 too, so Litestream could not read its config. The Dockerfile now creates `/etc/nomiso` first.
 - Inside a `remote` script, `docker compose run` and `exec` swallowed the rest of the script from standard input, so later lines silently did not run. Each now ends with `</dev/null` (see the rules above). The M0 stub's runbook has one such line (`deploy/vps/README.md`, step 5: the `exec … wget` followed by `ls -l data`); it was not changed here.
 
-**Not tested:** anything on the real server; R2, Resend and Cloudflare for real; `remote.sh`, `check.sh` and `ipcheck.sh` against a real host (they only passed `sh -n`); the 60 s stop grace under load; Docker or Compose versions older than the ones above.
+**Not tested:** anything on the real server; R2, Resend and Cloudflare for real, including whether Cloudflare replaces a `CF-Connecting-IP` that a visitor sends (`ipcheck.sh` step 3 is the first real test); `remote.sh`, `check.sh` and `ipcheck.sh` against a real host (they only passed `sh -n`, under macOS `sh` and Ubuntu's `dash`); the 60 s stop grace under load; the server's own Caddy version (the local test used the 2.11.9 image); Docker or Compose versions older than the ones above.
 
 ## What waits on the user
 

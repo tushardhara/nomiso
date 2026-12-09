@@ -18,9 +18,14 @@
 #   2. Through Cloudflare, from the same Mac. Expect 429: the key is the Mac's
 #      address (from CF-Connecting-IP), the one step 1 used up. A 400 means
 #      the key is something else, such as Cloudflare's edge address.
-#   3. Through Cloudflare, from the server (another client). Expect 400: a
+#   3. Through Cloudflare, from the same Mac, forging CF-Connecting-IP and
+#      the other client-IP headers. Expect 429: the forged value was not
+#      used, because Cloudflare set CF-Connecting-IP itself. 403 means
+#      Cloudflare refused the request, which is also safe. 400 means a
+#      visitor can choose its address through the front door.
+#   4. Through Cloudflare, from the server (another client). Expect 400: a
 #      different client has its own allowance.
-# Steps 1 to 3 must run within one minute, so the script runs them back to
+# Steps 1 to 4 must run within one minute, so the script runs them back to
 # back. Wait a minute after any earlier run, or step 1 starts part-used.
 # All requests use IPv4 (curl -4), so the Mac shows Cloudflare and the origin
 # the same address. A VPN that splits traffic would break that.
@@ -82,17 +87,31 @@ if [ "$code" != 429 ]; then
 	fail=1
 fi
 
-# 3. Through Cloudflare, from the server.
+# 3. Through Cloudflare, same Mac, forged headers.
+forged=198.51.100.200
+code=$(post -H "CF-Connecting-IP: $forged" -H "Nomiso-Client-IP: $forged" \
+	-H "X-Forwarded-For: $forged" -H "X-Real-IP: $forged" -H "True-Client-IP: $forged" "$url")
+echo "step 3 via-cloudflare-forged $code"
+case $code in
+429) ;;
+403) echo 'step 3 note: Cloudflare refused the forged header (403); the value did not reach nomisod' ;;
+*)
+	echo 'step 3 FAIL: expected 429. 400 means a forged CF-Connecting-IP sent through Cloudflare reached nomisod as the client address.'
+	fail=1
+	;;
+esac
+
+# 4. Through Cloudflare, from the server.
 code=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$SERVER" \
 	"curl -4 -sS -o /dev/null -m 20 -A '$UA' -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' 'https://$NOMISOD_HOST/register'" 2>/dev/null || printf 'ssh-or-curl-error')
-echo "step 3 via-cloudflare-other-client $code"
+echo "step 4 via-cloudflare-other-client $code"
 if [ "$code" != 400 ]; then
-	echo 'step 3 FAIL: expected 400. 429 means clients share one key; 403 is a Cloudflare challenge.'
+	echo 'step 4 FAIL: expected 400. 429 means clients share one key; 403 is a Cloudflare challenge.'
 	fail=1
 fi
 
 if [ "$fail" -eq 0 ]; then
-	echo 'ipcheck PASS: nomisod keys requests by the visitor address Cloudflare saw, and ignores forged headers on direct connections'
+	echo 'ipcheck PASS: nomisod keys requests by the visitor address Cloudflare saw, and ignores forged client-IP headers, direct or through Cloudflare'
 else
 	echo 'ipcheck FAIL'
 	exit 1
