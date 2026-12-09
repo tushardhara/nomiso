@@ -68,6 +68,7 @@ Already covered in `docs/M0-notes.md` and not repeated here: Claude discovery ru
 **Caching**
 - -00 §4.4: "SHOULD respect HTTP cache headers [RFC9111] … but MAY define its own upper and/or lower bounds on an acceptable cache lifetime".
 - -00 §4.4: "MUST NOT cache error responses … also MUST NOT cache documents which are invalid or malformed."
+  - How nomisod applies it (M1): no error response or invalid document is ever cached. A client_id whose fetch failed is only not *refetched* for 1 minute (a throttle with no stored response), so one bad URL can't be used to make the server fetch in a loop.
 - -03 §6.2: "SHOULD enforce a maximum effective cache duration regardless of the cache directives" and "SHOULD also enforce a minimum effective cache duration when none is otherwise indicated."
 - -03 §6.2: "The Expires HTTP header need not be honored".
 - Numeric cache lifetimes are not documented.

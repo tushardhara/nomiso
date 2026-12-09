@@ -176,6 +176,7 @@ CREATE TABLE credentials (              -- CLI tokens, OAuth access and refresh 
   client_id TEXT, scope TEXT NOT NULL,  -- 'read', 'read write'
   resource TEXT,                        -- audience (RFC 8707): the MCP URL for connector tokens. Checked on every call
   family TEXT,                          -- OAuth tokens from one authorization code; reusing a rotated refresh token revokes them all (§9.2)
+  rotated_at TEXT,                      -- refresh tokens: when rotated. A retry by the same client within 60 s is refused without revoking the family
   expires TEXT, revoked INTEGER NOT NULL DEFAULT 0, last_used TEXT, created TEXT NOT NULL
 );
 
@@ -184,7 +185,8 @@ CREATE TABLE oauth_clients (client_id TEXT PRIMARY KEY,   -- a DCR id, or a CIMD
                             created TEXT NOT NULL);
 CREATE TABLE oauth_codes   (code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, person_id INTEGER NOT NULL,
                             code_challenge TEXT NOT NULL, redirect_uri TEXT NOT NULL, scope TEXT NOT NULL,
-                            resource TEXT NOT NULL, expires TEXT NOT NULL);
+                            resource TEXT NOT NULL, expires TEXT NOT NULL,
+                            used_at TEXT, family TEXT, reused INTEGER NOT NULL DEFAULT 0);   -- kept after use so a reused code revokes its tokens
 
 CREATE TABLE captures (                 -- one row per capture event (a sync, a paste, a hook chunk)
   id INTEGER PRIMARY KEY, person_id INTEGER NOT NULL REFERENCES people(id),
@@ -434,7 +436,7 @@ The Go MCP SDK has resource-server helpers only, so the server has its own minim
 - Every write and delete goes to `audit` with person, channel and target.
 - Authorisation is checked on the server for every call. A person can change or delete only their own entries.
 - Rate limit: 60 requests per minute per person. Sign-in has its own, stricter limits (9.1).
-- Built in M1 (choices left open): codes live 5 minutes; a refresh token is always issued and rotation keeps a 30-day sliding expiry; reusing a rotated refresh token returns `invalid_grant` and revokes every token from that authorization (`credentials.family`), except that the same client presenting it within 60 seconds of its rotation (a parallel refresh or a retry) gets `invalid_grant` and the family stays live; a missing `resource` means the MCP URL; DCR registers every client as public (`none`); a CIMD document is fetched only from public addresses, at most 5 KB, no redirects, cached 10 minutes to 1 hour, and only its allowlisted redirect URIs count; the sign-in page names the verified host next to the client's own name; rate limits are in memory, plus per IP on `/authorize`, `/token` and `/register`.
+- Built in M1 (choices left open): codes live 5 minutes; a refresh token is always issued and rotation keeps a 30-day sliding expiry; reusing a rotated refresh token returns `invalid_grant` and revokes every token from that authorization (`credentials.family`), except that the same client presenting it within 60 seconds of its rotation (a parallel refresh or a retry) gets `invalid_grant` and the family stays live; a missing `resource` means the MCP URL; DCR registers every client as public (`none`); a CIMD document is fetched only from public addresses, at most 5 KB, no redirects, cached 10 minutes to 1 hour, and only its allowlisted redirect URIs count; the sign-in page names the verified host next to the client's own name; rate limits are in memory, plus per IP on `/authorize`, `/token` and `/register`. Added after the M1 security review: per-IP limits key IPv6 by /64 and never refuse a new client when the table is full; behind a proxy the client IP comes from `NOMISO_CLIENT_IP_HEADER` (the server warns at start if it is unset); the sign-in form never fetches a CIMD document, and a client_id whose fetch failed is not refetched for a minute; the consent text shows both the client host and the host it returns to, without invisible characters, and CIMD hosts must be plain ASCII; a reused authorization code revokes the tokens issued from it.
 
 **Tests before real data is stored**
 
