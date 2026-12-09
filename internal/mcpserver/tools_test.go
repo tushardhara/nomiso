@@ -31,7 +31,6 @@ func TestEntryLimits(t *testing.T) {
 		"long title":    syncArgs(entry("finding", "observation", strings.Repeat("x", 141), "b")),
 		"long body":     syncArgs(entry("finding", "observation", "t", strings.Repeat("x", 1501))),
 		"long detail":   syncArgs(with(entry("finding", "observation", "t", "b"), "detail", strings.Repeat("x", 8001))),
-		"bad relation":  syncArgs(with(entry("finding", "observation", "t", "b"), "relates_to", []any{map[string]any{"entry_id": 1, "relation": "hates"}})),
 		"long chat key": with(syncArgs(entry("finding", "observation", "t", "b")), "conversation_key", strings.Repeat("k", 129)),
 	} {
 		if msg := refused(t, cs, "sync_research", args); msg == "" {
@@ -41,10 +40,10 @@ func TestEntryLimits(t *testing.T) {
 	if n := e.count(`SELECT COUNT(*) FROM entries`); n != 0 {
 		t.Fatalf("entries stored: %d", n)
 	}
-	// Ten is fine; thread_hint and relates_to are accepted (and not used
-	// until threads and links exist).
+	// Ten is fine; thread_hint and relates_to are accepted, unchecked and
+	// unused until threads and links exist.
 	ten := syncArgs(eleven[:10]...)
-	ten["entries"].([]any)[0] = with(eleven[0], "thread_hint", "pricing", "relates_to", []any{map[string]any{"entry_id": 1, "relation": "related"}})
+	ten["entries"].([]any)[0] = with(eleven[0], "thread_hint", "pricing", "relates_to", []any{map[string]any{"entry_id": 1, "relation": "hates"}})
 	if out := ok[SyncOutput](t, cs, "sync_research", ten); len(out.Entries) != 10 {
 		t.Fatalf("10 entries: %+v", out)
 	}
@@ -105,6 +104,9 @@ func TestAskModeSavesShared(t *testing.T) {
 	msg := refused(t, ada, "sync_research", with(syncArgs(entry("finding", "observation", "Unasked save", "b")), "share", "draft"))
 	if !strings.Contains(msg, "Share this chat with Nōmiso?") {
 		t.Fatalf("draft refusal = %q", msg)
+	}
+	for _, v := range []string{"Draft", "private", "later"} {
+		refused(t, ada, "sync_research", with(syncArgs(entry("finding", "observation", "Unasked save", "b")), "share", v))
 	}
 	if n := e.count(`SELECT COUNT(*) FROM entries WHERE status = 'draft' OR title = 'Unasked save'`); n != 0 {
 		t.Fatalf("draft stored in ask mode")
@@ -263,8 +265,12 @@ func TestSearchPersonSinceAndRecent(t *testing.T) {
 	if got := resultTitles(team); strings.Join(got, "|") != "Bo newest load test notes|Bo interview notes" {
 		t.Fatalf("team recent, limit 2 = %v", got)
 	}
-	words := ok[SearchOutput](t, ada, "search_brain", map[string]any{"query": "notes", "author": "bo"})
-	if len(words.Results) != 2 || words.Results[0].Match == "" {
+	// "work" is in one title by each; the PRD's author filter narrows it.
+	if all := ok[SearchOutput](t, bo, "search_brain", map[string]any{"query": "work"}); len(all.Results) != 2 {
+		t.Fatalf("work, anyone = %v", resultTitles(all))
+	}
+	words := ok[SearchOutput](t, bo, "search_brain", map[string]any{"query": "work", "author": "ada"})
+	if got := resultTitles(words); len(got) != 1 || got[0] != "Ada caching work" || words.Results[0].Match == "" {
 		t.Fatalf("author alias with words = %+v", words)
 	}
 	if msg := refused(t, ada, "search_brain", map[string]any{"query": "", "person": "zed"}); !strings.Contains(msg, "ada, bo, cy") {
@@ -304,6 +310,10 @@ func TestSourceFor(t *testing.T) {
 		{"dcr-789", "Codex", "", []string{"http://127.0.0.1/cb"}, "codex"},
 		{"dcr-790", "local tool", "codex_cli_rs/0.171.0", []string{"http://127.0.0.1/cb"}, "codex"},
 		{"dcr-791", "MCP Inspector", "", []string{"http://localhost:6274/cb"}, "cli"},
+		// What the server checked (hosts) wins over what the client says.
+		{"dcr-792", "Claude Code", "claude-code/2.1", []string{claudeCB}, "claude-chat"},
+		{"dcr-793", "Codex", "", []string{"https://chatgpt.com/connector_platform_oauth_redirect"}, "chatgpt"},
+		{"dcr-794", "Claude Code", "", []string{"http://localhost/callback"}, "claude-code"},
 		{"", "", "", nil, "cli"},
 	} {
 		got := sourceFor(c.id, store.OAuthClient{ID: c.id, Name: c.name, RedirectURIs: c.redirects}, c.ua)

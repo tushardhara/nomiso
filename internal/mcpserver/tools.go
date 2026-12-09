@@ -37,7 +37,6 @@ const (
 var (
 	kinds     = []string{"finding", "hypothesis", "experiment", "decision", "question"}
 	evidences = []string{"ai_suggestion", "external_claim", "observation", "tested"}
-	relations = []string{"supports", "contradicts", "duplicates", "supersedes", "related"}
 )
 
 // SyncInput is the sync_research argument object (PRD section 8). It has no
@@ -349,11 +348,15 @@ func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 func (t *tools) shareOf(share string) (bool, string, error) {
 	share = strings.TrimSpace(share)
 	if !t.mode.Drafts() {
-		if share == "draft" {
+		switch share {
+		case "", "now":
+			return true, store.ConsentExplicit, nil
+		case "draft":
 			return false, "", errors.New(`this Nōmiso server keeps no drafts, so nothing was saved. ` +
 				`Ask the user "Share this chat with Nōmiso? (yes / no)" and save only after yes; everything saved is shared with the team at once`)
 		}
-		return true, store.ConsentExplicit, nil
+		return false, "", errors.New(`leave share out: everything saved is shared with the team at once, ` +
+			`so save only after the user said yes to sharing this chat or typed "nomiso sync". Nothing was saved`)
 	}
 	switch share {
 	case "now":
@@ -391,11 +394,8 @@ func checkEntries(in []EntryInput) ([]store.NewEntry, error) {
 		case utf8.RuneCountInString(ne.Detail) > maxDetail:
 			problem = fmt.Sprintf("detail is longer than %d characters", maxDetail)
 		}
-		for _, r := range e.RelatesTo {
-			if problem == "" && r.Relation != "" && !slices.Contains(relations, r.Relation) {
-				problem = fmt.Sprintf("relation %q is not one of %s", r.Relation, strings.Join(relations, ", "))
-			}
-		}
+		// relates_to is not used before links exist (PR 15), so its values
+		// are not checked: an unused field must not cost the user the save.
 		if problem == "" {
 			if k := redact.Kinds(strings.Join([]string{ne.Title, ne.Body, ne.Detail, e.ThreadHint}, "\n")); len(k) > 0 {
 				problem = fmt.Sprintf("it looks like it contains a credential (%s); remove it and try again", strings.Join(k, ", "))
