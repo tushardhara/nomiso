@@ -1,0 +1,77 @@
+# /opt/nomisod/compose.yaml: nomisod on the shared host (docs/DEPLOY.md).
+# Its own Compose project, "nomisod", beside the M0 stub's "nomiso" project.
+#
+# The image is built on the Mac and loaded on the server (DEPLOY.md, step 3);
+# this file never builds or pulls. NOMISOD_IMAGE comes from /opt/nomisod/.env.
+# Needs Docker Compose 2.30+ (env_file format: raw).
+#
+# Two networks, and why:
+#   access  nomisod_access, external, created by hand with
+#           `docker network create --internal nomisod_access`. The host's
+#           Caddy joins it and reaches this container as nomisod:8080. It is
+#           internal, so it has no default route: joining it cannot change
+#           Caddy's default gateway, and Caddy's own traffic (ACME, the
+#           neighbour app's upstreams) keeps going out the way it does now.
+#   egress  nomisod_egress, an ordinary bridge network that this project
+#           creates and owns. nomisod must reach the internet (Resend, the
+#           Claude API, Cloudflare R2, client metadata documents at
+#           claude.ai and chatgpt.com), and an internal network cannot give it
+#           that. Only this container is on it; Caddy never joins it, so the
+#           route out never becomes a candidate gateway for the proxy.
+# The access network adds no route, so the container's default route is the
+# egress network's gateway without any gw_priority setting.
+# No host ports are published.
+name: nomisod
+services:
+  nomisod:
+    image: ${NOMISOD_IMAGE:?set NOMISOD_IMAGE in /opt/nomisod/.env}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    # Raw format: values are taken as written, with no quote handling and no
+    # $ interpolation (https://docs.docker.com/reference/compose-file/container-spec/,
+    # checked 10 Dec 2026). The variables are listed in config.env.example
+    # and secrets.env.example next to this file.
+    env_file:
+      - path: ./config.env
+        format: raw
+      - path: ./secrets.env
+        format: raw
+    environment:
+      # Caddyfile.fragment sets this header to the client address, from
+      # CF-Connecting-IP only when the peer is a Cloudflare address
+      # (docs/DEPLOY.md, "Client IP"). Keep the two in step.
+      NOMISO_CLIENT_IP_HEADER: Nomiso-Client-IP
+      # Soft limit for each Go process (Litestream and nomisod) inside the
+      # 512 MB container limit.
+      GOMEMLIMIT: 200MiB
+    # The database, its -wal and -shm files, and Litestream's
+    # .nomiso.db-litestream directory. Owner 10101, mode 0700.
+    volumes:
+      - ./data:/var/lib/nomiso
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    # Docker's default is 10 s, then SIGKILL. Litestream waits up to 30 s for
+    # nomisod (which allows 10 s for open requests, then its job worker) and
+    # then syncs the last writes to R2, so give it a full minute.
+    stop_grace_period: 60s
+    networks:
+      access:
+        aliases: [nomisod]
+      egress: {}
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "5"}
+networks:
+  access:
+    external: true
+    name: nomisod_access
+  egress:
+    name: nomisod_egress
+    driver: bridge

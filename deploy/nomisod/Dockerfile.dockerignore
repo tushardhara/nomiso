@@ -1,0 +1,12 @@
+# Used instead of a root .dockerignore when building deploy/nomisod/Dockerfile
+# (BuildKit reads <Dockerfile>.dockerignore next to the Dockerfile).
+# An allowlist: only what the image needs enters the build context, so no
+# env file, database, private note or result file can be copied in by mistake.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!deploy/litestream/litestream.yml
+**/*_test.go
+**/testdata/

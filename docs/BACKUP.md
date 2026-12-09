@@ -29,7 +29,7 @@ litestream replicate -config /etc/nomiso/litestream.yml -restore-if-db-not-exist
   -exec "nomisod -listen 127.0.0.1:8080 -db /var/lib/nomiso/nomiso.db"
 ```
 
-The paths are examples. PR 13 (the deploy kit) writes the service definition around this command, so `exec:` is left out of `litestream.yml` on purpose.
+The paths are examples. The deploy kit ([`docs/DEPLOY.md`](DEPLOY.md), PR 13) runs this command as the container's entrypoint, so `exec:` is left out of `litestream.yml` on purpose.
 
 Why this and not two separate services:
 
@@ -42,7 +42,7 @@ Why this and not two separate services:
   Without the flag, `nomisod` would create an empty database, and Litestream would upload that as the newest backup. This was tested locally: after that, a plain restore returns the empty database. The old data can then only be reached with `-timestamp` (see [Restore an earlier point](#restore-an-earlier-point)).
 
   **The flag only acts when the file is missing.** Anything that opens the database first creates an empty one, and then the flag does nothing. That includes `nomisod`, `nomisod admin` and even `nomisod admin person list`. Tested locally: after `person list` on an empty directory, the start command logged "database exists, skipping restore", and the newest backup became the empty database. **On a new server, restore before running anything else** ([Real recovery](#real-recovery-the-live-server-is-lost), step 3).
-- **If `nomisod` crashes**, Litestream exits too, with an error status (v0.5.20 source; not tested here), so a service manager set to restart on failure brings both back (PR 13).
+- **If `nomisod` crashes**, Litestream exits too, with an error status (v0.5.20 source; not tested here), so a service manager set to restart on failure brings both back (Compose `restart: unless-stopped` in `docs/DEPLOY.md`).
 
 Rules that follow from this:
 
@@ -96,7 +96,7 @@ Why 35 days:
 
 ### 4. Set the environment on the server
 
-`litestream.yml` reads these. They go in a root-only (mode 0600) environment file that the service manager loads; PR 13 decides which. Litestream replaces each `${VAR}` before it reads the file, and an unset variable becomes empty ([config](https://litestream.io/reference/config/)).
+`litestream.yml` reads these. They go in a root-only (mode 0600) environment file that the service manager loads: with the deploy kit, `/opt/nomisod/config.env` and `secrets.env`, read by Docker Compose (`docs/DEPLOY.md`). Litestream replaces each `${VAR}` before it reads the file, and an unset variable becomes empty ([config](https://litestream.io/reference/config/)).
 
 | Variable | Value | If it is unset or wrong |
 |---|---|---|
@@ -131,7 +131,7 @@ The messages are from Litestream v0.5.20, run locally.
 
 ## Check that replication is healthy
 
-Every `litestream` command here and below reads the step 4 variables. Run it in a root shell with the service's environment file loaded first, for example with `set -a; . <env file>; set +a`. PR 13 decides where that file lives.
+Every `litestream` command here and below reads the step 4 variables. Run it in a root shell with the service's environment file loaded first, for example with `set -a; . <env file>; set +a`. With the deploy kit, run it inside the container instead, which has the environment already: `docker compose exec -T nomisod litestream …` (`docs/DEPLOY.md`, step 15).
 
 | Check | Command or place | Healthy |
 |---|---|---|
