@@ -1,0 +1,60 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "29e18f56fa3e8823c36d60be2b8c5a2d27235818f9d35f953ce37d537cfebe77",
+  "model": "test-model-strong",
+  "in_tokens": 1438,
+  "out_tokens": 182,
+  "output": {
+    "links": [],
+    "open_questions": [
+      {
+        "citations": [
+          52
+        ],
+        "text": "Could embeddings run on the phone for offline search?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              9
+            ],
+            "text": "Tested: Keyword search put the right note in the top 5 for 68% of test queries."
+          },
+          {
+            "citations": [
+              18
+            ],
+            "text": "observation: A third of failed searches use a synonym of the note's words."
+          },
+          {
+            "citations": [
+              35
+            ],
+            "text": "Tested: Hosted embeddings put the right note in the top 5 for 86% of queries."
+          },
+          {
+            "citations": [
+              40
+            ],
+            "text": "Tested: Stemming plus 200 synonym pairs reached 78% top-5 hits."
+          }
+        ]
+      },
+      {
+        "heading": "Ideas not yet tested",
+        "sentences": [
+          {
+            "citations": [
+              28
+            ],
+            "text": "Untested: Stemming and a synonym list may close most of the search gap."
+          }
+        ]
+      }
+    ]
+  }
+}

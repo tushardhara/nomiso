@@ -1,0 +1,89 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "171c25fc22d6a9cf490e1bc4a6f1464da6a21868e1644fb196b4dfa15d51d75f",
+  "model": "test-model-strong",
+  "in_tokens": 1848,
+  "out_tokens": 283,
+  "output": {
+    "links": [],
+    "open_questions": [
+      {
+        "citations": [
+          2
+        ],
+        "text": "Does the annual toggle make people misread the monthly price?"
+      },
+      {
+        "citations": [
+          31
+        ],
+        "text": "Should the free plan keep unlimited notes?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              1
+            ],
+            "text": "observation: Five of eight trial users could not tell the Team plan from Business."
+          },
+          {
+            "citations": [
+              11
+            ],
+            "text": "Tested: 38% of trial users leave the pricing page within 10 seconds."
+          },
+          {
+            "citations": [
+              21
+            ],
+            "text": "Tested: Plan cards with a \"best for\" line beat the comparison table."
+          },
+          {
+            "citations": [
+              34
+            ],
+            "text": "Tested: Checkout abandonment doubled on days the pricing page defaulted to annual."
+          },
+          {
+            "citations": [
+              58
+            ],
+            "text": "Tested: Plan cards held at 3.0% conversion after the full rollout."
+          }
+        ]
+      },
+      {
+        "heading": "Decisions",
+        "sentences": [
+          {
+            "citations": [
+              26
+            ],
+            "text": "An AI suggested, and nobody has decided: Move from per-seat to usage-based pricing."
+          },
+          {
+            "citations": [
+              45
+            ],
+            "text": "Decided: Default the pricing page to monthly prices."
+          }
+        ]
+      },
+      {
+        "heading": "Ideas not yet tested",
+        "sentences": [
+          {
+            "citations": [
+              54
+            ],
+            "text": "Untested: A price for the whole team may reduce sticker shock."
+          }
+        ]
+      }
+    ]
+  }
+}
