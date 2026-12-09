@@ -8,14 +8,20 @@ import (
 )
 
 // setSecurityHeaders applies to every sign-in response. The pages run no
-// script.
-func setSecurityHeaders(w http.ResponseWriter) {
-	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Content-Type-Options", "nosniff")
+// script. form-action also lists h.FormAction: the code form's response
+// redirects an OAuth sign-in to the client's callback, and Chrome applies
+// form-action to that redirect too.
+func (h *Handler) setSecurityHeaders(w http.ResponseWriter) {
+	formAction := "'self'"
+	if h.FormAction != "" {
+		formAction += " " + h.FormAction
+	}
+	hd := w.Header()
+	hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
+	hd.Set("X-Frame-Options", "DENY")
+	hd.Set("Referrer-Policy", "no-referrer")
+	hd.Set("Cache-Control", "no-store")
+	hd.Set("X-Content-Type-Options", "nosniff")
 }
 
 var pages = template.Must(template.New("layout").Parse(`{{define "head"}}<!doctype html>

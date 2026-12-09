@@ -18,6 +18,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/admin"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/mail"
+	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/server"
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
@@ -44,7 +45,15 @@ func main() {
 	}
 	defer st.Close()
 
-	signins := &signin.Handler{Store: st, Mailer: chooseMailer(), PublicURL: *publicURL}
+	signins := &signin.Handler{Store: st, Mailer: chooseMailer(), PublicURL: *publicURL, FormAction: oauth.RedirectSources}
+	clientIP := chooseClientIP(os.Getenv("NOMISO_CLIENT_IP_HEADER"), log.Printf)
+	auth, err := oauth.New(oauth.Config{Store: st, PublicURL: *publicURL, SignIn: signins, ClientIP: clientIP})
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+	signins.Describe = auth.Describe
+	signins.Complete = auth.Complete
 
 	// The digest (PR 11) runs on Asia/Kolkata time; fail now, not at 20:00.
 	if _, err := time.LoadLocation(jobs.TeamZone); err != nil {
@@ -62,7 +71,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           server.New(server.Config{Signin: signins}),
+		Handler:           server.New(server.Config{Signin: signins, OAuth: auth}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -98,6 +107,20 @@ func main() {
 	}
 	<-done
 	log.Printf("nomisod stopped")
+}
+
+// chooseClientIP picks how the per-IP OAuth limits find the client address.
+// With header ($NOMISO_CLIENT_IP_HEADER) set, it is read from that header
+// when the peer is the local reverse proxy. Unset, the TCP peer is used, and
+// behind a proxy that is the proxy for every request, so it says so once.
+func chooseClientIP(header string, logf func(string, ...any)) func(*http.Request) string {
+	if header != "" {
+		return oauth.HeaderClientIP(header)
+	}
+	logf("oauth: NOMISO_CLIENT_IP_HEADER is not set, so per-IP rate limits use the TCP peer address; " +
+		"behind a reverse proxy every request shares the proxy's address and the per-IP limits act server-wide " +
+		"(behind Caddy, set NOMISO_CLIENT_IP_HEADER=X-Forwarded-For)")
+	return oauth.RemoteIP
 }
 
 func envOr(key, def string) string {

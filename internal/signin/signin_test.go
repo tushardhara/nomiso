@@ -508,3 +508,28 @@ func TestRandomCodeShape(t *testing.T) {
 		t.Fatalf("only %d distinct codes in 200", len(seen))
 	}
 }
+
+// A web sign-in never goes to Complete, even when OAuth is wired in.
+func TestWebSigninIgnoresComplete(t *testing.T) {
+	e := newEnv(t)
+	e.h.Complete = func(w http.ResponseWriter, r *http.Request, p store.Person, raw string) {
+		t.Fatalf("Complete called for a web sign-in (raw %q)", raw)
+	}
+	b := e.browser()
+	b.start("ada@example.com")
+	code, _ := e.lastMail()
+	wantSession(t, b, b.do("POST", "/signin/code", url.Values{"code": {code}}))
+}
+
+// The page with the code form must allow the OAuth redirect that follows it.
+func TestFormActionAllowsCallbacks(t *testing.T) {
+	e := newEnv(t)
+	if csp := e.browser().start("ada@example.com").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") {
+		t.Fatalf("default CSP = %q", csp)
+	}
+	e.h.FormAction = "https://claude.ai http://localhost:*"
+	csp := e.browser().start("ada@example.com").Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "form-action 'self' https://claude.ai http://localhost:*;") {
+		t.Fatalf("CSP = %q", csp)
+	}
+}

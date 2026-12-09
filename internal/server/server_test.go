@@ -41,3 +41,23 @@ func TestSigninMounted(t *testing.T) {
 		t.Fatalf("sign-in handler saw %v", hit)
 	}
 }
+
+func TestOAuthMounted(t *testing.T) {
+	var hit []string
+	h := New(Config{OAuth: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = append(hit, r.URL.Path) })})
+	for _, p := range []string{
+		"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp",
+		"/.well-known/oauth-authorization-server", "/.well-known/openid-configuration",
+		"/authorize", "/token", "/register",
+	} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+	}
+	if len(hit) != 7 {
+		t.Fatalf("OAuth handler saw %v", hit)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/other", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("other well-known path: %d", rec.Code)
+	}
+}

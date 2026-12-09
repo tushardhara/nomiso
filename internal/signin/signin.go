@@ -69,10 +69,14 @@ type Handler struct {
 	// Describe validates a stored OAuth request and returns the client name
 	// to show. Nil means only web sign-in is possible.
 	Describe func(raw string) (clientName string, err error)
-	// Complete finishes a sign-in in the first tab: for an OAuth request it
-	// issues the code and redirects; with raw == "" it is a web sign-in.
-	// Nil means WebSession.
+	// Complete finishes an OAuth sign-in in the first tab: it validates raw
+	// again, issues the code and redirects. It is never called for a web
+	// sign-in (raw == ""), which always ends in WebSession. Nil means OAuth
+	// sign-ins cannot complete.
 	Complete func(w http.ResponseWriter, r *http.Request, p store.Person, raw string)
+	// FormAction lists extra CSP form-action sources: the OAuth callbacks a
+	// typed code may redirect to (oauth.RedirectSources).
+	FormAction string
 
 	Now    func() time.Time
 	Logf   func(format string, args ...any)
@@ -100,7 +104,7 @@ func (h *Handler) Wait() { h.mailWG.Wait() }
 
 // ServeHTTP routes /signin, /signin/code and /signin/link.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	setSecurityHeaders(w)
+	h.setSecurityHeaders(w)
 	if r.Method == http.MethodPost && !h.sameOrigin(r) {
 		http.Error(w, "cross-origin request refused", http.StatusForbidden)
 		return
@@ -159,7 +163,7 @@ func (h *Handler) origin() string {
 // Begin shows the email form for an OAuth request. The OAuth authorize
 // endpoint calls it once it has validated the request.
 func (h *Handler) Begin(w http.ResponseWriter, req Request) {
-	setSecurityHeaders(w)
+	h.setSecurityHeaders(w)
 	h.renderEmailForm(w, req, "")
 }
 
@@ -346,15 +350,15 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, si store.Signin
 		h.renderEnded(w, store.SigninDead)
 		return
 	}
-	if h.Complete != nil {
-		h.Complete(w, r, p, si.OAuthRequest)
+	if si.OAuthRequest == "" {
+		h.WebSession(w, r, p)
 		return
 	}
-	if si.OAuthRequest != "" {
+	if h.Complete == nil {
 		http.Error(w, "sign-in request not accepted", http.StatusBadRequest)
 		return
 	}
-	h.WebSession(w, r, p)
+	h.Complete(w, r, p, si.OAuthRequest)
 }
 
 // WebSession creates a web session for p, sets its cookie and goes to "/".
