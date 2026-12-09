@@ -7,6 +7,8 @@
 #
 # NOMISO_HOST comes from /opt/nomiso/.env (written in step 2), so the public
 # address is not in this repo. Needs Docker Compose 2.30+ (env_file format: raw).
+# NOMISO_M0_INSTRUCTIONS, also in .env, picks the instruction text for the
+# no-typing test (docs/prompts/M0-no-typing.md); unset means "asked".
 name: nomiso
 services:
   nomiso:
@@ -27,6 +29,8 @@ services:
       - https://${NOMISO_HOST:?set NOMISO_HOST in /opt/nomiso/.env}
       - -results
       - /data
+      - -instructions
+      - ${NOMISO_M0_INSTRUCTIONS:-asked}
     # Logs only (calls.jsonl, oauth.jsonl, http.jsonl). Everything else the
     # stub holds is in memory and is lost on restart, by design.
     volumes:

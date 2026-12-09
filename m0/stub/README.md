@@ -14,8 +14,14 @@ It provides:
   - `/authorize` (login page)
   - `/token` (PKCE S256, refresh-token rotation)
 - **Three test users**: `tushar`, `akshay` and `akhil`. Each passphrase comes from `NOMISO_M0_PASS_<NAME>` and must be at least 12 characters. A user whose variable is unset cannot sign in. The server refuses to start if no user is set.
+- **Instruction texts** for the no-typing test (`docs/prompts/M0-no-typing.md`), picked with `-instructions`. Each sets the server instructions and both tool descriptions:
+  - `asked` (default): PRD appendix A. Sync only when asked.
+  - `auto`: search at the start of a work chat, save drafts unasked.
+  - `ask-once`: ask "Share this chat with Nōmiso? (yes / no)" once; after "yes", save with `share: "now"`; after "no", call nothing.
+  - `click`: as `ask-once` but with no question; ChatGPT's approval prompt is the question.
+- **`conversation_key`** on both tools: a slug the assistant reuses for one chat. A draft call with a key replaces the caller's earlier drafts from that chat; a `now` call shares them.
 - **Logs** in `m0-results/raw/`, which git ignores. Tokens, codes and passphrases are never logged.
-  - `calls.jsonl`: one line per MCP tool call, with time, user, tool, argument size and outcome. Calls rejected for a bad or missing token are logged too.
+  - `calls.jsonl`: one line per MCP tool call, with time, user, tool, instruction text, argument size and outcome, plus `share`, `conversation_key` and the entry count for `sync_research`, and the query for `search_brain` (made-up topics only). Entry text is never logged. Calls rejected for a bad or missing token are logged too. Also a `start` record with the instruction text and build revision, and one line per `initialize`, `server/discover` and `tools/list`.
   - `oauth.jsonl`: each registration (including its redirect URIs), each authorize, login and token step.
   - `http.jsonl`: every request, with path, status and query parameter names only.
 
@@ -96,3 +102,4 @@ Claude and ChatGPT need a public HTTPS URL on port 443. A Cloudflare quick tunne
 | `-listen` | `127.0.0.1:8080` | Address to listen on |
 | `-public-url` | `http://localhost:8080` | Issuer and resource base. Must be https unless it is localhost |
 | `-results` | `m0-results/raw` | Where the log files go |
+| `-instructions` | `asked` | Instruction text: `asked`, `auto`, `ask-once` or `click` |

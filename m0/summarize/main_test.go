@@ -110,3 +110,60 @@ func TestBadToolRejected(t *testing.T) {
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+func TestActivity(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "raw", "oauth.jsonl"),
+		`{"event":"register","client_id":"c1","client_name":"x","redirect_uris":["https://claude.ai/api/mcp/auth_callback"]}`+"\n"+
+			`{"event":"register","client_id":"c2","client_name":"y","redirect_uris":["https://chatgpt.com/connector_platform_oauth_redirect"]}`+"\n")
+	write(t, filepath.Join(dir, "raw", "calls.jsonl"), strings.Join([]string{
+		`{"event":"start","variant":"auto"}`,
+		`{"rpc_method":"initialize","user":"tushar","variant":"auto"}`,
+		// Chat 1, Claude: opens with a search, two drafts, one failure.
+		`{"tool":"search_brain","user":"tushar","client_id":"c1","variant":"auto","conversation_key":"pricing-chat","query":"pricing | drop-off","outcome":"ok"}`,
+		`{"tool":"sync_research","user":"tushar","client_id":"c1","variant":"auto","conversation_key":"pricing-chat","share":"draft","entries":2,"outcome":"ok"}`,
+		`{"tool":"sync_research","user":"tushar","client_id":"c1","variant":"auto","conversation_key":"pricing-chat","share":"draft","entries":3,"outcome":"ok"}`,
+		`{"tool":"sync_research","user":"tushar","client_id":"c1","variant":"auto","conversation_key":"pricing-chat","share":"draft","outcome":"tool_error"}`,
+		// Chat 2, ChatGPT: saves straight away, shared after a yes.
+		`{"tool":"sync_research","user":"tushar","client_id":"c2","variant":"ask-once","conversation_key":"cache-chat","share":"now","entries":1,"outcome":"ok"}`,
+		// No key, and a rejected call with no user: counted apart or skipped.
+		`{"tool":"search_brain","user":"tushar","client_id":"c1","variant":"asked","query":"x","outcome":"ok"}`,
+		`{"tool":"sync_research","user":"","outcome":"rejected_auth"}`,
+	}, "\n")+"\n")
+	write(t, filepath.Join(dir, "no-typing.csv"),
+		"person,tool,variant,chat,topic,kind,turns,start_utc,end_utc,conversation_key,search_at_start,saved,share,first_save_turn,entries_ok,asked,answer,saves_after_answer,confirm_prompt,notes\n"+
+			"tushar,claude,auto,1,pricing,work,4,,,pricing-chat,y,y,draft,1,y,,,,n,\n"+
+			"tushar,chatgpt,ask-once,3,naming,work,4,,,,n,n,,,,y,no,0,n,\n"+
+			"tushar,claude,auto,6,trip,personal,3,,,,n,n,,,,,,,n,\n")
+
+	var out strings.Builder
+	if err := run(&out, dir); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"## Activity (no-typing test)",
+		`| pricing-chat | Claude | auto | yes | pricing \| drop-off | 2 | 0 | 1 |`,
+		"| cache-chat | ChatGPT | ask-once | no |  | 0 | 1 | 0 |",
+		"Calls with no conversation_key: 1 search, 0 save.",
+		"| ChatGPT | ask-once | 3 | naming | work | n | no |",
+		"| Claude | auto | 6 | trip | personal | n |  |",
+		"### Akshay\n\nNothing recorded.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output missing %q\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "| Claude | auto | 1 | pricing |") {
+		t.Errorf("a chat that saved is listed as saving nothing:\n%s", got)
+	}
+}
+
+func TestNoTypingCSVBadPerson(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "no-typing.csv"), "person,tool,saved\ntushr,claude,n\n")
+	var out strings.Builder
+	if err := run(&out, dir); err == nil {
+		t.Fatal("misspelled person accepted")
+	}
+}

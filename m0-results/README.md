@@ -9,6 +9,7 @@ This folder holds the evidence for `docs/M0-matrix.md` and `docs/M0-report.md`. 
 | `checklist.md` | yes | The founders' yes/no results from `docs/M0-runbook.md` |
 | `sync-timings.csv` | yes | One row per "nomiso sync" attempt |
 | `paste-route.csv` | yes | One row per chat in the paste-route test, counts only |
+| `no-typing.csv` | yes | One row per chat in the no-typing test (`docs/prompts/M0-no-typing.md`), filled in by the agent from the logs |
 | `screens/` | yes | Screenshots: errors, approval prompts, mobile. Crop out email addresses |
 
 To turn the CSVs and the stub logs into matrix tables:

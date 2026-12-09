@@ -422,3 +422,17 @@ Send the connector URL, `https://<NOMISO_HOST>/mcp`, to the founders privately.
      remote <<< 'cd /opt/nomiso && docker compose up -d --build --wait'
      ```
   3. Same effect on state: the stub starts empty.
+- **Switch the instruction text** for the no-typing test (`docs/prompts/M0-no-typing.md`). Needs the `compose.yaml` that passes `-instructions`: copy it once with `scp bin/vps/compose.yaml "$SERVER:/opt/nomiso/"` after repeating step 2's `cp` line. Then, with `VARIANT` set to `asked`, `auto`, `ask-once` or `click`:
+  ```sh
+  remote <<EOF
+  set -eu
+  case "$VARIANT" in asked|auto|ask-once|click) ;; *) echo "bad VARIANT"; exit 1 ;; esac
+  cd /opt/nomiso
+  sed -i '/^NOMISO_M0_INSTRUCTIONS=/d' .env
+  echo NOMISO_M0_INSTRUCTIONS=$VARIANT >> .env
+  docker compose config --quiet
+  docker compose up -d --wait
+  grep '"event":"start"' data/calls.jsonl | tail -1
+  EOF
+  ```
+  The last line must show the new variant. This recreates the container, so the stub starts empty and every connector is re-added.

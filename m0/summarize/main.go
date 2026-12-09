@@ -5,6 +5,10 @@
 // by the stub), and prints Markdown. Server-side counts are shown next to the
 // self-reported ones so they can be cross-checked.
 //
+// An activity section for the no-typing test (docs/prompts/M0-no-typing.md)
+// lists each person's chats by conversation_key, plus the chats in
+// m0-results/no-typing.csv that saved nothing.
+//
 // M0 throwaway: never imported by cmd/ or internal/.
 package main
 
@@ -164,7 +168,145 @@ func run(w io.Writer, dir string) error {
 		}
 		fmt.Fprintf(w, "| %s | %s | %s |\n", title(p), strings.Join(routes, ", "), verdict)
 	}
+	return writeActivity(w, dir, providers)
+}
+
+// chat is one person's calls under one conversation_key.
+type chat struct {
+	key, tool, variant string
+	searchFirst        bool   // the first call was search_brain
+	query              string // that search's query
+	drafts, shared     int    // sync_research calls that worked, by share
+	failed             int    // calls that did not work
+}
+
+// unkeyed counts a person's calls that had no conversation_key.
+type unkeyed struct{ search, sync int }
+
+// readActivity groups the tool calls in calls.jsonl by person and
+// conversation_key, in order of each chat's first call.
+func readActivity(path string, providers map[string]string) (map[string][]*chat, map[string]unkeyed, error) {
+	chats := map[string][]*chat{}
+	byKey := map[[2]string]*chat{}
+	loose := map[string]unkeyed{}
+	err := readJSONL(path, func(m map[string]any) {
+		tool, _ := m["tool"].(string)
+		user, _ := m["user"].(string)
+		if tool == "" || user == "" {
+			return
+		}
+		key, _ := m["conversation_key"].(string)
+		if key == "" {
+			u := loose[user]
+			if tool == "search_brain" {
+				u.search++
+			} else {
+				u.sync++
+			}
+			loose[user] = u
+			return
+		}
+		c := byKey[[2]string{user, key}]
+		if c == nil {
+			id, _ := m["client_id"].(string)
+			variant, _ := m["variant"].(string)
+			c = &chat{key: key, tool: providers[id], variant: variant}
+			if c.tool == "" {
+				c.tool = "unknown"
+			}
+			if tool == "search_brain" {
+				c.searchFirst = true
+				c.query, _ = m["query"].(string)
+			}
+			byKey[[2]string{user, key}] = c
+			chats[user] = append(chats[user], c)
+		}
+		switch {
+		case m["outcome"] != "ok":
+			c.failed++
+		case tool == "sync_research" && m["share"] == "draft":
+			c.drafts++
+		case tool == "sync_research":
+			c.shared++
+		}
+	})
+	return chats, loose, err
+}
+
+func writeActivity(w io.Writer, dir string, providers map[string]string) error {
+	chats, loose, err := readActivity(filepath.Join(dir, "raw", "calls.jsonl"), providers)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "no-typing.csv")
+	rows, err := readCSV(path)
+	if err != nil {
+		return err
+	}
+	for i, m := range rows {
+		if p := strings.ToLower(m["person"]); !knownPerson(p) {
+			return fmt.Errorf("%s row %d: person %q must be one of %v", path, i+2, m["person"], people)
+		}
+		if t := strings.ToLower(m["tool"]); t != "claude" && t != "chatgpt" {
+			return fmt.Errorf("%s row %d: tool %q must be claude or chatgpt", path, i+2, m["tool"])
+		}
+	}
+
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "## Activity (no-typing test)")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "From `raw/calls.jsonl`, one row per person and `conversation_key`. A chat with no call never reaches the server, so the chats that saved nothing come from `no-typing.csv`.")
+	for _, p := range people {
+		fmt.Fprintln(w)
+		fmt.Fprintf(w, "### %s\n\n", title(p))
+		var quiet []map[string]string
+		for _, r := range rows {
+			if strings.ToLower(r["person"]) == p && !yes(r["saved"]) {
+				quiet = append(quiet, r)
+			}
+		}
+		if len(chats[p]) == 0 && loose[p] == (unkeyed{}) && len(quiet) == 0 {
+			fmt.Fprintln(w, "Nothing recorded.")
+			continue
+		}
+		if len(chats[p]) > 0 {
+			fmt.Fprintln(w, "| Chat key | Tool | Variant | Started with a search | Opening query | Draft saves | Shared saves | Failed calls |")
+			fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|")
+			for _, c := range chats[p] {
+				started, query := "no", ""
+				if c.searchFirst {
+					started, query = "yes", c.query
+				}
+				fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %d | %d | %d |\n", cell(c.key), toolLabel(c.tool), cell(c.variant), started, cell(query), c.drafts, c.shared, c.failed)
+			}
+		}
+		if u := loose[p]; u != (unkeyed{}) {
+			fmt.Fprintf(w, "\nCalls with no conversation_key: %d search, %d save.\n", u.search, u.sync)
+		}
+		if len(quiet) > 0 {
+			fmt.Fprintln(w)
+			fmt.Fprintln(w, "Chats that saved nothing (`no-typing.csv`):")
+			fmt.Fprintln(w)
+			fmt.Fprintln(w, "| Tool | Variant | Chat | Topic | Kind | Search at start | Answer |")
+			fmt.Fprintln(w, "|---|---|---|---|---|---|---|")
+			for _, r := range quiet {
+				fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s |\n", toolLabel(strings.ToLower(r["tool"])), cell(r["variant"]), cell(r["chat"]), cell(r["topic"]), cell(r["kind"]), cell(r["search_at_start"]), cell(r["answer"]))
+			}
+		}
+	}
 	return nil
+}
+
+func toolLabel(t string) string {
+	if t == "unknown" {
+		return "unknown"
+	}
+	return toolName(t)
+}
+
+// cell makes s safe inside a Markdown table cell.
+func cell(s string) string {
+	return strings.NewReplacer("|", "\\|", "\n", " ", "\r", " ").Replace(s)
 }
 
 // Attempts the runbook asks for (PRD section 17).
