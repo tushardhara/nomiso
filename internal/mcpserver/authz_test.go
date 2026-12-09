@@ -151,6 +151,8 @@ func TestAuthzCannotEditOthersEntries(t *testing.T) {
 		for _, field := range []map[string]any{
 			{"title": "Taken over"}, {"body": "Rewritten by ada."}, {"detail": ""}, {"kind": "question"}, {"evidence": "ai_suggestion"},
 			{"title": "Taken over", "author": "bo"},
+			{"title": "Taken over", "mode": "supersede"},
+			{"body": "Rewritten by ada.", "mode": "supersede", "evidence": "tested"},
 		} {
 			before := e.row(id)
 			msg := refused(t, ada, "correct_entry", with(field, "entry_id", id))
@@ -162,8 +164,14 @@ func TestAuthzCannotEditOthersEntries(t *testing.T) {
 			}
 		}
 	}
-	if n := e.count(`SELECT COUNT(*) FROM audit WHERE action = 'entry.correct'`); n != 0 {
+	if n := e.count(`SELECT COUNT(*) FROM audit WHERE action IN ('entry.correct', 'entry.supersede')`); n != 0 {
 		t.Fatalf("correction audited %d times", n)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM entries`); n != 2 {
+		t.Fatalf("entries = %d: a refused supersede saved one", n)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM entries WHERE superseded_by IS NOT NULL`); n != 0 {
+		t.Fatal("bo's entry marked superseded")
 	}
 	if n := e.count(`SELECT COUNT(*) FROM entries WHERE id = ? AND kind = 'decision' AND evidence = 'tested' AND confirmed_by IS NOT NULL`,
 		shared.Entries[0].ID); n != 1 {

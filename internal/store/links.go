@@ -152,6 +152,20 @@ func createLink(ctx context.Context, tx *sql.Tx, by Actor, l *Link) error {
 // entries visibleTo them), otherwise ErrNotFound; the server (PersonID 0) may
 // change any link.
 func (s *Store) SetLinkState(ctx context.Context, by Actor, linkID int64, state string) (bool, error) {
+	return s.setLinkState(ctx, by, linkID, state, false)
+}
+
+// DecideProposal is SetLinkState for a person deciding on a proposal (PRD
+// 7.3: "A founder can confirm or dismiss them"): only a proposed link moves.
+// A confirmed link is not dismissed this way, ErrTransition, so a
+// supersedes link its author made, or one a teammate confirmed, is not
+// undone from a proposal's buttons; withdrawal (PR 23) dismisses confirmed
+// links through SetLinkState.
+func (s *Store) DecideProposal(ctx context.Context, by Actor, linkID int64, state string) (bool, error) {
+	return s.setLinkState(ctx, by, linkID, state, true)
+}
+
+func (s *Store) setLinkState(ctx context.Context, by Actor, linkID int64, state string, proposalOnly bool) (bool, error) {
 	changed := false
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var cur string
@@ -167,6 +181,9 @@ func (s *Store) SetLinkState(ctx context.Context, by Actor, linkID int64, state 
 		}
 		if cur == state {
 			return nil
+		}
+		if proposalOnly && cur != LinkProposed {
+			return fmt.Errorf("link %d is %s, not a proposal: %w", linkID, cur, ErrTransition)
 		}
 		ok := false
 		for _, next := range linkTransitions[cur] {

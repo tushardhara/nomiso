@@ -242,9 +242,20 @@ func TestThreadLinkConfirmDismiss(t *testing.T) {
 	if w := ada.post("/links/abc/confirm", thread); w.Code != http.StatusNotFound {
 		t.Fatalf("bad id: %d", w.Code)
 	}
+	// A confirmed link is not a proposal: its Dismiss is refused.
+	w = ada.post(fmt.Sprintf("/links/%d/dismiss", f.aiLink), thread)
+	if !strings.Contains(w.Header().Get("Location"), "done=link-final") || e.linkState(f.aiLink) != store.LinkConfirmed {
+		t.Fatalf("dismiss a confirmed link: %q, state %s", w.Header().Get("Location"), e.linkState(f.aiLink))
+	}
+	if page := ada.do("GET", w.Header().Get("Location"), nil).Body.String(); !strings.Contains(page, "is no longer a proposal") {
+		t.Fatalf("page: %s", page)
+	}
 	// Without a thread to return to, back to the list.
-	if w := ada.post(fmt.Sprintf("/links/%d/dismiss", f.aiLink), url.Values{"thread": {"x"}}); w.Header().Get("Location") !=
-		fmt.Sprintf("/threads?done=link-dismissed&n=%d", f.aiLink) {
+	if w := ada.post(fmt.Sprintf("/links/%d/dismiss", f.boLink), url.Values{"thread": {"x"}}); w.Code != http.StatusNotFound {
+		t.Fatalf("hidden, no thread: %d", w.Code)
+	}
+	if w := bo.post(fmt.Sprintf("/links/%d/dismiss", f.boLink), url.Values{"thread": {"x"}}); w.Header().Get("Location") !=
+		fmt.Sprintf("/threads?done=link-dismissed&n=%d", f.boLink) {
 		t.Fatalf("no thread: %q", w.Header().Get("Location"))
 	}
 }

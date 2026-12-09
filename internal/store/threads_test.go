@@ -461,6 +461,33 @@ func TestThreadByTitle(t *testing.T) {
 	}
 }
 
+// DecideProposal moves only a proposal; SetLinkState may still dismiss a
+// confirmed link (withdrawal).
+func TestDecideProposal(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ps := addPeople(t, s, "ada", "bo")
+	a := saveOne(t, s, ps[0], "k1", true, finding("One", "b"))
+	b := saveOne(t, s, ps[1], "k2", true, finding("Two", "b"))
+	l, err := s.CreateLink(ctx, job, NewLink{From: a, To: b, Relation: RelSupports, Origin: OriginAI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bo := Actor{PersonID: ps[1].ID, Via: "web"}
+	if changed, err := s.DecideProposal(ctx, bo, l.ID, LinkConfirmed); err != nil || !changed {
+		t.Fatalf("confirm: %v %v", changed, err)
+	}
+	if changed, err := s.DecideProposal(ctx, bo, l.ID, LinkConfirmed); err != nil || changed {
+		t.Fatalf("confirm again: %v %v", changed, err)
+	}
+	if _, err := s.DecideProposal(ctx, bo, l.ID, LinkDismissed); !errors.Is(err, ErrTransition) {
+		t.Fatalf("dismiss a confirmed link as a proposal: err = %v", err)
+	}
+	if changed, err := s.SetLinkState(ctx, job, l.ID, LinkDismissed); err != nil || !changed {
+		t.Fatalf("server dismisses a confirmed link: %v %v", changed, err)
+	}
+}
+
 // Concurrent refreshes of one thread each save the text they replaced under
 // a rev of its own: revs run 1..n with no gap and no text lost.
 func TestSetUnderstandingConcurrent(t *testing.T) {

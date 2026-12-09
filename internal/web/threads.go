@@ -89,7 +89,7 @@ var threadMessages = map[string]string{
 	"link-confirmed": "Link #%d is confirmed.",
 	"link-dismissed": "Link #%d is dismissed. It will not be proposed again.",
 	"link-already":   "Link #%d was already like that, so nothing changed.",
-	"link-final":     "Link #%d was dismissed earlier and stays dismissed. Nothing changed.",
+	"link-final":     "Link #%d is no longer a proposal, so it cannot be confirmed or dismissed here. Nothing changed.",
 }
 
 // thread is one thread's page (PRD 13): objective, state, contributors,
@@ -138,11 +138,12 @@ func (h *Handler) noThread(w http.ResponseWriter, r request) {
 	h.messageFor(w, r, http.StatusNotFound, "Not found", "There is no such research thread. See the list of threads.")
 }
 
-// setLink confirms or dismisses a link from the thread page. Any team member
-// may (PRD 7.3; everything shared is visible to all, 10.1), but only a link
-// whose two entries they can see (store.SetLinkState); any other answers
-// like a link that does not exist. The form's thread field only says which
-// thread page to return to.
+// setLink confirms or dismisses a proposed link from the thread page. Any
+// team member may (PRD 7.3; everything shared is visible to all, 10.1), but
+// only a link whose two entries they can see (store.DecideProposal); any
+// other answers like a link that does not exist. A link that is not a
+// proposal any more (confirmed, or dismissed) does not change. The form's
+// thread field only says which thread page to return to.
 func (h *Handler) setLink(state string) handlerFunc {
 	return func(w http.ResponseWriter, r request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -150,7 +151,7 @@ func (h *Handler) setLink(state string) handlerFunc {
 			http.NotFound(w, r.Request)
 			return
 		}
-		changed, err := h.cfg.Store.SetLinkState(r.Context(), store.Actor{PersonID: r.person.ID, Via: "web"}, id, state)
+		changed, err := h.cfg.Store.DecideProposal(r.Context(), store.Actor{PersonID: r.person.ID, Via: "web"}, id, state)
 		done := "link-" + state
 		switch {
 		case errors.Is(err, store.ErrNotFound):
