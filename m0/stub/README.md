@@ -78,6 +78,11 @@ Claude and ChatGPT need a public HTTPS URL on port 443. A Cloudflare quick tunne
 - That means it cannot reach the stub.
 - The stub listens on `127.0.0.1:8080`, so try `cloudflared tunnel --url http://127.0.0.1:8080`.
 
+**No SSE**
+
+- Cloudflare quick tunnels do not support Server-Sent Events.
+- So the stub runs stateless. Every request gets a plain JSON reply, and `GET /mcp` returns 405.
+
 **Security**
 
 - `/mcp` needs a valid OAuth token.

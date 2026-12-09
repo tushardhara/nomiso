@@ -210,8 +210,9 @@ func (t *Tools) logCalls(next mcp.MethodHandler) mcp.MethodHandler {
 		default:
 			rec["outcome"] = "ok"
 		}
-		if ip := ctr.Session.InitializeParams(); ip != nil && ip.ClientInfo != nil {
-			rec["client"] = ip.ClientInfo.Name + " " + ip.ClientInfo.Version
+		if ctr.Extra != nil && ctr.Extra.TokenInfo != nil {
+			rec["client_id"] = ctr.Extra.TokenInfo.Extra["client_id"]
+			rec["client_name"] = ctr.Extra.TokenInfo.Extra["client_name"]
 		}
 		if ctr.Extra != nil && ctr.Extra.Header != nil {
 			rec["user_agent"] = ctr.Extra.Header.Get("User-Agent")
@@ -264,13 +265,17 @@ func (a *AuthServer) verifier(_ context.Context, tok string, _ *http.Request) (*
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", auth.ErrInvalidToken, err)
 	}
-	return &auth.TokenInfo{UserID: info.User, Scopes: info.Scopes, Expiration: info.Expires}, nil
+	return &auth.TokenInfo{UserID: info.User, Scopes: info.Scopes, Expiration: info.Expires,
+		Extra: map[string]any{"client_id": info.ClientID, "client_name": info.ClientName}}, nil
 }
 
 // MCPHandler returns /mcp: bearer auth in front of the streamable handler,
 // with rejected calls logged to calls.jsonl.
 func MCPHandler(srv *mcp.Server, a *AuthServer, calls *JSONL) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
+		// Cloudflare quick tunnels do not support SSE (docs/M0-notes.md), so
+		// answer every POST with plain JSON and refuse the GET stream (405).
+		Stateless:    true,
 		JSONResponse: true,
 		// The cloudflared tunnel delivers the public Host to localhost, which
 		// the SDK's DNS-rebinding check rejects with 403. OAuth protects /mcp.

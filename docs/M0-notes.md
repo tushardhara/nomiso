@@ -159,6 +159,19 @@ Sources:
 - The generated sources do: the header of `lib/sqlite_{darwin_arm64,linux_amd64,linux_arm64}.go` contains `-DSQLITE_ENABLE_FTS5`.
 - **Proof:** `m0/fts5/fts5_test.go` checks that `sqlite_compileoption_used('ENABLE_FTS5') = 1`, creates an `fts5` table, and runs a ranked `MATCH ... ORDER BY bm25()`. It passes and runs in `make check`.
 
+## 4b. Cloudflare quick tunnel
+
+Source: [TryCloudflare](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/)
+
+Limits that matter for M0:
+
+- "Quick Tunnels do not support Server-Sent Events (SSE)."
+- "Each Quick Tunnel supports up to 200 in-flight requests."
+- "The hostname changes each time you create a Quick Tunnel."
+- There is no uptime guarantee.
+
+What the stub does about the SSE limit: it runs the SDK's `Stateless` and `JSONResponse` modes. Every POST gets a plain JSON reply, and `GET /mcp` returns 405, so nothing waits on a stream. The cost is that the server cannot push messages to the client, which M0 does not need.
+
 ## 5. Hooks (input for Part 3)
 
 ### Claude Code

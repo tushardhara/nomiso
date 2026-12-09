@@ -417,7 +417,13 @@ func (a *AuthServer) authorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, ok := a.checkPassphrase(v.Get("username"), v.Get("passphrase"))
-	a.log.Write(map[string]any{"event": "login", "client_id": ar.ClientID, "username": strings.ToLower(strings.TrimSpace(v.Get("username"))), "ok": ok})
+	// Log the name only if it is a known user: a passphrase typed into the
+	// name field must not reach the log.
+	logged := "(unknown name)"
+	if _, known := a.users[strings.ToLower(strings.TrimSpace(v.Get("username")))]; known {
+		logged = strings.ToLower(strings.TrimSpace(v.Get("username")))
+	}
+	a.log.Write(map[string]any{"event": "login", "client_id": ar.ClientID, "username": logged, "ok": ok})
 	if !ok {
 		a.renderOrRedirect(w, r, v, "Name or passphrase is wrong.")
 		return
@@ -605,9 +611,11 @@ var ErrInvalidToken = errors.New("invalid or expired access token")
 
 // TokenInfo is what an access token resolves to.
 type TokenInfo struct {
-	User    string
-	Scopes  []string
-	Expires time.Time
+	User       string
+	Scopes     []string
+	Expires    time.Time
+	ClientID   string
+	ClientName string // as registered; tells Claude and ChatGPT apart in logs
 }
 
 // VerifyAccess maps a bearer access token to its user.
@@ -624,7 +632,13 @@ func (a *AuthServer) VerifyAccess(plain string) (TokenInfo, error) {
 	if t.Resource != "" && !a.resourceOK(t.Resource) {
 		return TokenInfo{}, ErrInvalidToken
 	}
-	return TokenInfo{User: t.User, Scopes: strings.Fields(t.Scope), Expires: t.Expires}, nil
+	info := TokenInfo{User: t.User, Scopes: strings.Fields(t.Scope), Expires: t.Expires, ClientID: t.ClientID}
+	a.mu.Lock()
+	if c := a.clients[t.ClientID]; c != nil {
+		info.ClientName = c.Name
+	}
+	a.mu.Unlock()
+	return info, nil
 }
 
 // VerifyPKCE checks an S256 code verifier against its challenge (RFC 7636).
@@ -643,6 +657,7 @@ func VerifyPKCE(verifier, challenge string) bool {
 }
 
 func (a *AuthServer) oauthError(w http.ResponseWriter, r *http.Request, status int, code, desc string) {
+	a.log.Write(map[string]any{"event": "error", "path": r.URL.Path, "status": status, "error": code, "description": desc, "user_agent": r.UserAgent()})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, status, map[string]string{"error": code, "error_description": desc})
 }

@@ -31,7 +31,9 @@ func testEnv(name string) string {
 
 func newTestAuth(t *testing.T) (*AuthServer, *http.ServeMux, *fakeClock) {
 	t.Helper()
-	clock := &fakeClock{t: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)}
+	// Start from the real time: the SDK's bearer middleware also checks
+	// token expiry against time.Now, so a fixed date would break later.
+	clock := &fakeClock{t: time.Now().UTC().Truncate(time.Second)}
 	users, _ := LoadUsers(testEnv)
 	log, err := OpenJSONL(filepath.Join(t.TempDir(), "oauth.jsonl"), clock.Now)
 	if err != nil {

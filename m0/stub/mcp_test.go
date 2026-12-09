@@ -151,7 +151,7 @@ func TestSyncRecordsAuthenticatedUserAndIgnoresAuthorArg(t *testing.T) {
 	if err := json.Unmarshal([]byte(lastLine(t, e.callsLog)), &rec); err != nil {
 		t.Fatal(err)
 	}
-	if rec["user"] != "tushar" || rec["tool"] != "sync_research" || rec["outcome"] != "ok" || rec["arg_bytes"].(float64) <= 0 || rec["time"] == "" {
+	if rec["user"] != "tushar" || rec["tool"] != "sync_research" || rec["outcome"] != "ok" || rec["arg_bytes"].(float64) <= 0 || rec["time"] == "" || rec["client_name"] != "test" {
 		t.Fatalf("call log record = %v", rec)
 	}
 }
@@ -282,6 +282,24 @@ func TestToolCallWithoutValidTokenRejected(t *testing.T) {
 	}
 	if rec["outcome"] != "rejected_auth" || rec["tool"] != "search_brain" || rec["user"] != "" {
 		t.Fatalf("rejection log = %v", rec)
+	}
+}
+
+func TestGetStreamRefused(t *testing.T) {
+	// Quick tunnels cannot carry SSE, so the stateless server must refuse the
+	// standalone GET stream rather than hold it open.
+	e := newStubEnv(t)
+	tok := oauthFlow(t, e.mux, "tushar", "tushar-test-passphrase")
+	req, _ := http.NewRequest("GET", e.srv.URL+"/mcp", nil)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /mcp status = %d, want 405", resp.StatusCode)
 	}
 }
 
