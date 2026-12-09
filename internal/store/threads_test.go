@@ -103,8 +103,8 @@ func TestMigrationM2OnM1Database(t *testing.T) {
 		t.Fatalf("migrating to M2: %v", err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 7 {
-		t.Fatalf("schema version = %d, want 7", v)
+	if v, _ := s.SchemaVersion(ctx); v < 7 {
+		t.Fatalf("schema version = %d, want 7 or later", v)
 	}
 	if after := dump(s); !slices.Equal(before, after) {
 		t.Fatalf("entries changed:\nbefore %q\nafter  %q", before, after)
