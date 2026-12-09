@@ -1,0 +1,88 @@
+package mcpserver
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tushardhara/nomiso/internal/jobs"
+	"github.com/tushardhara/nomiso/internal/mail"
+)
+
+// prepare_meeting returns the template brief built now between meetings and
+// the emailed brief around one; either way shared entries only (never a
+// draft, the caller's own included, never a withdrawn entry), and it writes
+// nothing, not even an audit row. Unknown arguments are ignored.
+func TestPrepareMeeting(t *testing.T) {
+	loc, err := time.LoadLocation(jobs.TeamZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, err := jobs.ParseMeetings("thu 10:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnvWith(t, ModeAsked, func(c *Config) { c.Zone, c.Meetings = loc, ms })
+	ctx := context.Background()
+	ada := e.session(e.connect("ada", "read write"), "")
+	bo := e.session(e.connect("bo", "read write"), "")
+	cy := e.session(e.connect("cy", "read write"), "")
+	reader := e.session(e.connect("bo", "read"), "")
+	sync := func(cs *mcp.ClientSession, title, share string) int64 {
+		t.Helper()
+		e.advance(time.Minute)
+		out := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", title, title+" body.")), "share", share))
+		return out.Entries[0].ID
+	}
+	quota := sync(ada, "iOS quota is 1 GB", "now")
+	sync(ada, "ADA-OWN-DRAFT", "draft")
+	sync(bo, "BO-DRAFT", "draft")
+	gone := sync(cy, "CY-WITHDRAWN", "now")
+	ok[DeleteOutput](t, cy, "delete_entry", map[string]any{"entry_id": gone})
+
+	writes := func() int {
+		return e.count(`SELECT (SELECT COUNT(*) FROM digests) + (SELECT COUNT(*) FROM audit) + (SELECT COUNT(*) FROM llm_usage)`)
+	}
+	before := writes()
+	quotaLine := fmt.Sprintf("[#%d] Finding (observation): iOS quota is 1 GB", quota)
+	for _, cs := range []*mcp.ClientSession{ada, reader} {
+		out := ok[MeetingOutput](t, cs, "prepare_meeting", map[string]any{"author": "bo", "days": 3})
+		if out.Source != meetingBuiltNow || out.Synthesis != "template" || !slices.Equal(out.EntryIDs, []int64{quota}) ||
+			out.Meeting != "2026-12-10T10:00:00+05:30" || !strings.Contains(out.Brief, quotaLine) ||
+			!strings.Contains(out.Note, "summarise it for the user") {
+			t.Fatalf("between meetings = %+v", out)
+		}
+		for _, bad := range []string{"ADA-OWN-DRAFT", "BO-DRAFT", "CY-WITHDRAWN", "@example.com"} {
+			if strings.Contains(out.Brief, bad) {
+				t.Errorf("brief contains %q", bad)
+			}
+		}
+	}
+	if after := writes(); after != before {
+		t.Fatalf("prepare_meeting wrote %d rows", after-before)
+	}
+
+	// The brief emailed at 09:30 is returned during the meeting, as sent.
+	due := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
+	e.mu.Lock()
+	e.now = due
+	e.mu.Unlock()
+	d := &jobs.Digester{Store: e.st, Mailer: &mail.Fake{}, Zone: loc, Now: func() time.Time { return due }}
+	res, err := d.RunBrief(ctx, due)
+	if err != nil || res.Sent != 3 {
+		t.Fatalf("brief = %+v, %v", res, err)
+	}
+	e.advance(time.Hour)
+	ada = e.session(e.connect("ada", "read write"), "") // the first token has expired
+	out := ok[MeetingOutput](t, ada, "prepare_meeting", map[string]any{})
+	if out.Source != meetingEmailed || out.Brief != res.Digest.BodyMD || out.Meeting != "2026-12-10T10:00:00+05:30" ||
+		out.PeriodEnd != "2026-12-10T09:30:00+05:30" || !slices.Equal(out.EntryIDs, []int64{quota}) ||
+		!strings.Contains(out.Brief, quotaLine) {
+		t.Fatalf("during the meeting = %+v", out)
+	}
+}

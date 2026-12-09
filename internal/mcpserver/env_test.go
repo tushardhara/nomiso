@@ -56,6 +56,12 @@ type env struct {
 
 func newEnv(t *testing.T, mode string) *env {
 	t.Helper()
+	return newEnvWith(t, mode, nil)
+}
+
+// newEnvWith is newEnv with the handler's Config changed by set first.
+func newEnvWith(t *testing.T, mode string, set func(*Config)) *env {
+	t.Helper()
 	e := &env{t: t, mailer: &mail.Fake{}, now: time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC), people: map[string]store.Person{}}
 	clock := func() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return e.now }
 	logf := func(f string, a ...any) { e.mu.Lock(); fmt.Fprintf(&e.logs, f+"\n", a...); e.mu.Unlock() }
@@ -76,7 +82,11 @@ func newEnv(t *testing.T, mode string) *env {
 	}
 	e.signins.Describe = e.auth.Describe
 	e.signins.Complete = e.auth.Complete
-	h, err := NewHandler(Config{Store: st, Auth: e.auth, PublicURL: publicURL, Mode: mode, Now: clock, Logf: logf})
+	cfg := Config{Store: st, Auth: e.auth, PublicURL: publicURL, Mode: mode, Now: clock, Logf: logf}
+	if set != nil {
+		set(&cfg)
+	}
+	h, err := NewHandler(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

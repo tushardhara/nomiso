@@ -7,8 +7,8 @@
 // with application/json, and GET returns 405, so nothing depends on server
 // state between requests or on a proxy carrying SSE.
 //
-// Tools: sync_research, search_brain, delete_entry, get_thread and
-// correct_entry. The person is always the bearer token's; no argument can
+// Tools: sync_research, search_brain, delete_entry, get_thread,
+// correct_entry and prepare_meeting. The person is always the bearer token's; no argument can
 // name another author.
 package mcpserver
 
@@ -27,6 +27,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/store"
 	"github.com/tushardhara/nomiso/internal/version"
@@ -44,10 +45,14 @@ type Config struct {
 	// Mode is the capture mode ($NOMISO_CAPTURE_MODE): ModeAsk ("" too) or
 	// ModeAsked.
 	Mode string
-	// Zone is where a since date like 2026-12-09 starts. Nil means UTC.
+	// Zone is where a since date like 2026-12-09 starts, and the zone of
+	// the meeting times. Nil means UTC.
 	Zone *time.Location
-	Now  func() time.Time
-	Logf func(format string, args ...any)
+	// Meetings are the team's weekly meetings ($NOMISO_MEETINGS), for
+	// prepare_meeting's next meeting. None is fine.
+	Meetings jobs.Meetings
+	Now      func() time.Time
+	Logf     func(format string, args ...any)
 }
 
 // maxBody bounds one request: ten entries at their maximum length fit with
@@ -78,7 +83,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil || pub.Host == "" || (pub.Scheme != "https" && pub.Scheme != "http") {
 		return nil, fmt.Errorf("mcpserver: public URL %q must be scheme://host[:port]", cfg.PublicURL)
 	}
-	t := &tools{store: cfg.Store, mode: mode, zone: cfg.Zone, now: cfg.Now, logf: cfg.Logf,
+	t := &tools{store: cfg.Store, mode: mode, meetings: cfg.Meetings, zone: cfg.Zone, now: cfg.Now, logf: cfg.Logf,
 		resourceMetadataURL: cfg.Auth.ResourceMetadataURL()}
 	if t.zone == nil {
 		t.zone = time.UTC

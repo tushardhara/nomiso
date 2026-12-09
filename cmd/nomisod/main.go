@@ -69,10 +69,18 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// LLM jobs (PRD 7.2): paste extraction (job kind extract), job place
-	// and job refresh use it. Start-up says whether it is configured and
+	// LLM jobs (PRD 7.2): paste extraction (job kind extract), job place,
+	// job refresh, and the digest and meeting brief use it. Start-up says whether it is configured and
 	// what its caps are. Every job reaches the model through the caps.
 	brain, err := capLLM(os.Getenv, chooseLLM(os.Getenv, st, log.Printf), st, team, log.Printf)
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+
+	// The team's meetings (PRD 14; NOMISO_MEETINGS): a brief is emailed 30
+	// minutes before each. A value that does not parse stops start-up.
+	meetings, err := chooseMeetings(os.Getenv, log.Printf)
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
@@ -86,7 +94,7 @@ func main() {
 		log.Fatal(err)
 	}
 	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: *publicURL,
-		Mode: mode.Name, Zone: team})
+		Mode: mode.Name, Zone: team, Meetings: meetings})
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
@@ -96,8 +104,14 @@ func main() {
 		CaptureMode: mode.Name, Zone: team, Logf: log.Printf})
 	queue := &jobs.Queue{Store: st}
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
-	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}
+	// The daily digest and the meeting brief (PRD 14), written by the LLM
+	// (NOMISO_LLM_MODEL_DIGEST) through the caps, each point cited; the
+	// template goes out, labelled, when that fails, is capped or takes
+	// longer than jobs.DigestWriteTimeout.
+	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf,
+		Write: (&jobs.DigestWriter{LLM: brain, Zone: team}).Write}
 	queue.Handle(jobs.KindDigest, digester.Handle)
+	queue.Handle(jobs.KindMeetingBrief, digester.HandleBrief)
 	// Job place (PRD 7.2), on the capped LLM: a token cap postpones a
 	// placement to the cap's reset.
 	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
@@ -124,12 +138,7 @@ func main() {
 	} else if n > 0 {
 		log.Printf("place: %d shared entries waiting to be placed were queued", n)
 	}
-	// Retention every hour; the digest daily at 20:00 India time (PRD 14);
-	// the refresh of stale threads nightly at 00:30 India time, after the
-	// caps' day starts (PRD 7.2, 15), and review at 02:00, after it. A
-	// period missed while the server was down is caught up on start.
-	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team),
-		jobs.RefreshSchedule(team), jobs.ReviewSchedule(team)}}
+	sched := &jobs.Scheduler{Queue: queue, Schedules: schedules(team, meetings)}
 
 	srv := &http.Server{
 		Addr: *listen,
@@ -172,6 +181,36 @@ func main() {
 	}
 	<-done
 	log.Printf("nomisod stopped")
+}
+
+// schedules lists the recurring jobs: retention every hour; the digest daily
+// at 20:00 India time (PRD 14); the refresh of stale threads nightly at
+// 00:30 India time, after the caps' day starts (PRD 7.2, 15), and review at
+// 02:00, after it; and, if any meetings are configured, the meeting brief 30
+// minutes before each (PRD 14). A period missed while the server was down is
+// caught up on start, except a brief whose meeting has already started
+// (jobs.Digester.RunBrief).
+func schedules(team *time.Location, meetings jobs.Meetings) []jobs.Schedule {
+	s := []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team), jobs.RefreshSchedule(team),
+		jobs.ReviewSchedule(team)}
+	if len(meetings) > 0 {
+		s = append(s, meetings.Schedule(team))
+	}
+	return s
+}
+
+// chooseMeetings reads NOMISO_MEETINGS and says at start-up what it means.
+func chooseMeetings(getenv func(string) string, logf func(string, ...any)) (jobs.Meetings, error) {
+	ms, err := jobs.ParseMeetings(getenv(jobs.EnvMeetings))
+	if err != nil {
+		return nil, err
+	}
+	if len(ms) == 0 {
+		logf("meetings: %s is not set; no meeting brief is emailed, and prepare_meeting builds one when asked", jobs.EnvMeetings)
+		return nil, nil
+	}
+	logf("meetings: %s India time; the brief is emailed %s before each", ms, jobs.MeetingBriefLead)
+	return ms, nil
 }
 
 // chooseClientIP picks how the per-IP OAuth limits find the client address.

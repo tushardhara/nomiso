@@ -55,7 +55,7 @@ func TestRoundTripStatelessJSON(t *testing.T) {
 
 	resp, list := e.rawPost(tok, proto, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 	tools, _ := list["result"].(map[string]any)["tools"].([]any)
-	if resp.StatusCode != http.StatusOK || len(tools) != 5 || resp.Header.Get("Mcp-Session-Id") != "" {
+	if resp.StatusCode != http.StatusOK || len(tools) != 6 || resp.Header.Get("Mcp-Session-Id") != "" {
 		t.Fatalf("tools/list: %d, %d tools", resp.StatusCode, len(tools))
 	}
 
@@ -139,14 +139,15 @@ func TestToolsListAnnotations(t *testing.T) {
 	_, list := e.rawPost(tok, "2025-06-18", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	tools := list["result"].(map[string]any)["tools"].([]any)
 	want := map[string]map[string]bool{
-		"sync_research": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
-		"search_brain":  {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
-		"delete_entry":  {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
-		"get_thread":    {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
-		"correct_entry": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
+		"sync_research":   {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		"search_brain":    {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		"delete_entry":    {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
+		"get_thread":      {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+		"correct_entry":   {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false},
+		"prepare_meeting": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 	}
 	scopes := map[string][]any{"sync_research": {"read", "write"}, "search_brain": {"read"}, "delete_entry": {"read", "write"},
-		"get_thread": {"read"}, "correct_entry": {"read", "write"}}
+		"get_thread": {"read"}, "correct_entry": {"read", "write"}, "prepare_meeting": {"read"}}
 	for _, raw := range tools {
 		tool := raw.(map[string]any)
 		name := tool["name"].(string)

@@ -28,7 +28,7 @@ type Mode struct {
 	Name         string
 	Instructions string // sent to clients as the server instructions
 	// Tool descriptions.
-	Sync, Search, Delete, Thread, Correct string
+	Sync, Search, Delete, Thread, Correct, Meeting string
 	// Share describes sync_research's share argument. Empty: the mode keeps
 	// no drafts, the argument is not offered, and every save is shared.
 	Share           string
@@ -54,6 +54,11 @@ const (
 		`mode "supersede" is for a finding that changed: the corrected entry is saved as a new entry that replaces the old one, which stays as history, marked as superseded. ` +
 		`A corrected decision is a proposed decision until a founder confirms it again. ` +
 		`Entries by other people cannot be corrected. To remove an entry, use delete_entry.`
+	meetingDescription = `Prepare for the Playable team's meeting: the brief of what the team shared since the previous meeting, ` +
+		`with progress by person, decisions needed, contradictions and duplicate work, replaced findings, blocked threads and open questions, ` +
+		`every point citing entries like [#412]. Use it when the user asks to prepare for, or catch up before or during, a team meeting. It takes no arguments. ` +
+		`Around a meeting it returns the brief emailed before it; otherwise a plain list built now, which you should summarise for the user, keeping the [#n] ids. ` +
+		`search_brain and get_thread show any entry in full. The brief holds shared entries only.`
 	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
 		`Its title and text are removed and it no longer appears in search; the id stays, so earlier references show it as withdrawn. ` +
 		`Entries by other people cannot be withdrawn.`
@@ -85,6 +90,7 @@ var modes = map[string]Mode{
 		Delete:          deleteDescription,
 		Thread:          threadDescription,
 		Correct:         correctDescription,
+		Meeting:         meetingDescription,
 		ConversationKey: conversationKeyDescription,
 	},
 	ModeAsked: {
@@ -105,6 +111,7 @@ var modes = map[string]Mode{
 		Delete:          deleteDescription,
 		Thread:          threadDescription + ` The user's own drafts in it are marked as drafts.`,
 		Correct:         correctDescription + ` A draft stays a draft.`,
+		Meeting:         meetingDescription + ` The user's own drafts are not in it.`,
 		Share:           `"now" if the user asked for this sync in this conversation, otherwise "draft"`,
 		ConversationKey: conversationKeyDescription,
 	},
