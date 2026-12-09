@@ -274,8 +274,9 @@ func TestFlushSummarisesRedactsAndUploads(t *testing.T) {
 	if left := append(f.spoolFiles(".chunk"), f.spoolFiles(".batch")...); len(left) != 0 {
 		t.Fatalf("left in the spool: %v", left)
 	}
-	if _, err := os.Stat(filepath.Join(f.paths.context(), "claude-code_"+sess+".json")); err != nil {
-		t.Fatal(err)
+	// One context file, for this session in this repo.
+	if ctx, _ := filepath.Glob(filepath.Join(f.paths.context(), "claude-code_"+sess+"_*.json")); len(ctx) != 1 {
+		t.Fatalf("context files %v", ctx)
 	}
 	if !strings.Contains(f.stdout.String(), "1 segments summarised, 1 entries uploaded") {
 		t.Fatalf("stdout: %s", f.stdout)
@@ -562,6 +563,62 @@ func TestCaptureFlushAfterLogin(t *testing.T) {
 	}
 	if s.grants("refresh_token") != 1 {
 		t.Fatalf("%d refreshes", s.grants("refresh_token"))
+	}
+}
+
+// Review finding: one session can work in two repos. The opt-in and the
+// review flag are decided per chunk, by the repo it was captured in: a
+// session's chunks from a --review repo go as drafts, the others shared,
+// and only the chunks of a repo taken off the list are dropped.
+func TestFlushDecidesPerRepo(t *testing.T) {
+	f := newFlushEnv(t)
+	other := filepath.Join(f.home, "code", "other")
+	if err := os.MkdirAll(filepath.Join(other, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.optIn(optInRepo{Root: f.repo}, optInRepo{Root: other, Review: true})
+	tr := f.transcript("s.jsonl", ccUser("cache work in brain"), ccAssistant("warming helps"))
+	f.run(claudeStop(sess, tr, f.repo, "warming helps"), "capture")
+	appendFile(t, tr, ccUser("pool work in other")+"\n"+ccAssistant("20 is enough")+"\n")
+	f.run(claudeStop(sess, tr, other, "20 is enough"), "capture")
+	f.run(claudeEnd(sess, tr, other, "other"), "capture")
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"A finding","body":"It holds."}]`)
+	f.flush()
+	posts := f.posts()
+	if len(posts) != 2 || f.calls() != 2 {
+		t.Fatalf("%d posts, %d summariser calls", len(posts), f.calls())
+	}
+	byShare := map[string]captureRequest{}
+	for _, p := range posts {
+		byShare[p.Share] = p
+	}
+	if !strings.HasPrefix(byShare["now"].SourceRef, "brain, ") || !strings.HasPrefix(byShare["draft"].SourceRef, "other, ") {
+		t.Fatalf("posts %+v", posts)
+	}
+	for i := 1; i <= 2; i++ {
+		in := f.fakeFile(fmt.Sprintf("stdin.%d", i))
+		if strings.Contains(in, "cache work") == strings.Contains(in, "pool work") {
+			t.Fatalf("segment %d mixes the repos:\n%s", i, in)
+		}
+	}
+
+	// Taking one repo off the list drops its chunks only.
+	g := newFlushEnv(t)
+	other = filepath.Join(g.home, "code", "other")
+	os.MkdirAll(filepath.Join(other, ".git"), 0o755)
+	g.optIn(optInRepo{Root: g.repo}, optInRepo{Root: other})
+	tr = g.transcript("s.jsonl", ccUser("cache work in brain"))
+	g.run(claudeStop(sess, tr, g.repo, ""), "capture")
+	appendFile(t, tr, ccUser("pool work in other")+"\n")
+	g.run(claudeEnd(sess, tr, other, "other"), "capture")
+	g.optIn(optInRepo{Root: g.repo})
+	g.reply(0, `[{"kind":"finding","evidence":"observation","title":"A finding","body":"It holds."}]`)
+	g.flush()
+	if g.calls() != 1 || len(g.posts()) != 1 || len(g.spoolFiles(".chunk")) != 0 {
+		t.Fatalf("calls %d, posts %d, spool %v", g.calls(), len(g.posts()), g.spoolFiles(""))
+	}
+	if in := g.fakeFile("stdin.1"); strings.Contains(in, "pool work") || !strings.Contains(in, "cache work") {
+		t.Fatalf("summarised:\n%s", in)
 	}
 }
 

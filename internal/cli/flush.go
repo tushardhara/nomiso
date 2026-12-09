@@ -278,19 +278,43 @@ func (f *flusher) run(ctx context.Context) error {
 	return nil
 }
 
-// session summarises one session's chunks if it is ready.
+// session summarises one session's chunks if it is ready. A session can
+// move between repos, so the opt-in and the review flag are those of the
+// repo each chunk was captured in: a session's chunks are summarised per
+// repo, and only those of a repo no longer opted in are dropped.
 func (f *flusher) session(ctx context.Context, key string, chunks []spoolChunk) {
 	if f.repos.missing {
 		f.stats.kept++
 		return
 	}
-	repo, ok := f.repos.find(chunks[0].h.RepoRoot)
-	if !ok {
-		names := make([]string, len(chunks))
-		for i, c := range chunks {
-			names[i] = c.name
+	type part struct {
+		repo   optInRepo
+		chunks []spoolChunk
+	}
+	var parts []part
+	at := map[string]int{}
+	var gone []string
+	for _, c := range chunks {
+		repo, ok := f.repos.find(c.h.RepoRoot)
+		if !ok {
+			gone = append(gone, c.name)
+			continue
 		}
-		f.drop(append(names, key+".retry"), key)
+		i, seen := at[c.h.RepoRoot]
+		if !seen {
+			i = len(parts)
+			at[c.h.RepoRoot] = i
+			parts = append(parts, part{repo: repo})
+		}
+		parts[i].chunks = append(parts[i].chunks, c)
+	}
+	if len(gone) > 0 {
+		if len(parts) == 0 {
+			gone = append(gone, key+".retry")
+		}
+		f.drop(gone, key)
+	}
+	if len(parts) == 0 {
 		return
 	}
 	retryPath := filepath.Join(f.paths.spool(), key+".retry")
@@ -304,10 +328,16 @@ func (f *flusher) session(ctx context.Context, key string, chunks []spoolChunk) 
 		f.stats.waiting++
 		return
 	}
-	for _, seg := range f.segments(chunks) {
-		if err := f.summarise(ctx, key, repo, seg); err != nil {
-			f.retryLater(retryPath, &rs, chunks, err)
-			return
+	var kept []spoolChunk
+	for _, pt := range parts {
+		kept = append(kept, pt.chunks...)
+	}
+	for _, pt := range parts {
+		for _, seg := range f.segments(pt.chunks) {
+			if err := f.summarise(ctx, key, pt.repo, seg); err != nil {
+				f.retryLater(retryPath, &rs, kept, err)
+				return
+			}
 		}
 	}
 	_ = os.Remove(retryPath)
@@ -512,7 +542,10 @@ func (f *flusher) summarise(ctx context.Context, key string, repo optInRepo, seg
 		return nil
 	}
 	h := seg.chunks[0].h
-	input := segmentText(h.Source, filepath.Base(repo.Root), f.loadContext(key), seg.records)
+	// Context is kept per session and repo, so one repo's lines never go
+	// with another's segment.
+	ctxKey := key + "_" + shortHash(repo.Root)
+	input := segmentText(h.Source, filepath.Base(repo.Root), f.loadContext(ctxKey), seg.records)
 	out, err := f.summarize(ctx, summarizerPrompt, input)
 	if err != nil {
 		return err
@@ -533,7 +566,7 @@ func (f *flusher) summarise(ctx context.Context, key string, repo optInRepo, seg
 	f.stats.summarised++
 	entries, dropped := normalise(items)
 	f.stats.droppedEntries += dropped
-	f.saveContext(key, seg.records)
+	f.saveContext(ctxKey, seg.records)
 	if len(entries) == 0 {
 		f.stats.empty++
 		f.remove(seg.names())
@@ -861,6 +894,11 @@ func (f *flusher) park(names []string, reason string) {
 	}{reason, f.now().UTC(), moved}
 	_ = writeJSON(filepath.Join(dir, strings.TrimSuffix(moved[0], filepath.Ext(moved[0]))+".parked.json"), note)
 	f.stats.parked++
+}
+
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:4])
 }
 
 // The context file keeps the last lines of what was summarised, redacted,

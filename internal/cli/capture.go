@@ -159,20 +159,21 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 		source = detectSource(p)
 	}
 	// Standing consent is per repo (PRD 10.1): outside an opted-in repo
-	// nothing is read or copied.
+	// nothing is copied. The hook's cwd says where the session is now; what
+	// was written since the last hook happened there too, so outside an
+	// opted-in repo the checkpoint moves past it (below), or the next hook
+	// in an opted-in repo would copy it.
 	if p.Cwd == "" || !filepath.IsAbs(p.Cwd) {
 		return nil
 	}
 	root, err := repoRoot(p.Cwd)
-	if err != nil {
-		return nil
-	}
-	repos, err := loadOptIn(paths)
-	if err != nil {
-		return fmt.Errorf("reading the opted-in repos: %w", err)
-	}
-	if _, ok := repos.find(root); !ok {
-		return nil
+	optedIn := false
+	if err == nil {
+		repos, err := loadOptIn(paths)
+		if err != nil {
+			return fmt.Errorf("reading the opted-in repos: %w", err)
+		}
+		_, optedIn = repos.find(root)
 	}
 
 	key := source + "_" + session
@@ -201,10 +202,12 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 		return nil
 	}
 
-	// Paused (PRD 10.2): what is written now is never captured, so the
-	// checkpoint moves past it, and nothing is spooled.
+	// Outside an opted-in repo, or paused (PRD 10.2): what is written now is
+	// never captured, so the checkpoint moves past it (reading only the end
+	// of the transcript, to find the last complete line), and nothing is
+	// spooled.
 	ps := loadPause(paths)
-	if ps.paused(env.Now()) {
+	if !optedIn || ps.paused(env.Now()) {
 		if err := skipToEnd(p.TranscriptPath, &cp, log, key); err != nil {
 			return nil // no transcript: nothing to skip
 		}

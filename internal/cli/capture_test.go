@@ -352,9 +352,16 @@ func TestCaptureOnlyInOptedInRepos(t *testing.T) {
 	if _, err := os.Stat(c.paths.spool()); !os.IsNotExist(err) {
 		t.Fatalf("spool exists: %v", err)
 	}
-	if _, err := os.Stat(c.paths.checkpoints()); !os.IsNotExist(err) {
-		t.Fatalf("checkpoints exist: %v", err)
+	// The checkpoint moved past the lines (finding 5), and holds offsets only.
+	if cp := c.checkpoint("claude-code_" + sess); cp.Offset == 0 {
+		t.Fatalf("checkpoint %+v", cp)
 	}
+	_ = filepath.WalkDir(c.paths.state, func(p string, d os.DirEntry, err error) error {
+		if b, _ := os.ReadFile(p); err == nil && !d.IsDir() && strings.Contains(string(b), "travel") {
+			t.Errorf("%s holds transcript text", p)
+		}
+		return nil
+	})
 	// No repos.json at all: nothing either.
 	os.Remove(c.paths.reposFile())
 	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
@@ -362,6 +369,28 @@ func TestCaptureOnlyInOptedInRepos(t *testing.T) {
 		t.Fatalf("spool exists without repos.json: %v", err)
 	}
 	c.quiet()
+}
+
+// Review finding: opt-in followed the hook's cwd, but the copy started at
+// the checkpoint, so turns from a repo that is not opted in were copied by
+// the next hook in one that is. A hook outside an opted-in repo now moves
+// the checkpoint past what is there, reading nothing of it.
+func TestCaptureOutsideOptInMovesCheckpoint(t *testing.T) {
+	c := newCapEnv(t)
+	personal := filepath.Join(c.home, "code", "personal")
+	if err := os.MkdirAll(filepath.Join(personal, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tr := c.transcript("a.jsonl", ccUser("cache work"))
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	appendFile(t, tr, ccUser("my tax return")+"\n")
+	c.run(claudeStop(sess, tr, personal, ""), "capture") // cd'd into a repo not opted in
+	appendFile(t, tr, ccUser("back to the cache")+"\n")
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	got := c.newChunkBodies(nil)
+	if strings.Contains(got, "tax return") || !strings.Contains(got, "back to the cache") || !strings.Contains(got, "cache work") {
+		t.Fatalf("chunks: %q", got)
+	}
 }
 
 // A linked worktree belongs to its main checkout's opt-in, and paths are
