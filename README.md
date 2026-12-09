@@ -26,7 +26,7 @@ m0/              throwaway M0 stub, created during M0
 
 ## Develop
 
-Requires Go 1.23 or newer (`brew install go`).
+Requires Go 1.26 or newer (`brew install go`).
 
 ```sh
 make check        # vet, test, build

@@ -22,8 +22,8 @@ Test date: ____  ·  Claude plans: ____  ·  ChatGPT plans: ____
 | 12 | Claude Code Stop hook: stdin fields, transcript readable | Supported | | |
 | 13 | Claude Code SessionEnd hook: transcript readable | Bug reports say it can be missing | | |
 | 14 | Codex hooks: config format, stdin fields, transcript readable | Supported, fields unconfirmed | | |
-| 15 | Go MCP SDK: Streamable HTTP, tool annotations, auth helpers | Unverified | | |
-| 16 | modernc.org/sqlite: FTS5 available | Unverified | | |
+| 15 | Go MCP SDK: Streamable HTTP, tool annotations, auth helpers | Unverified | Yes (v1.9.1). Resource-server auth helpers only, no authorization server | `docs/M0-notes.md` §1, `go doc` on v1.9.1, 9 Dec 2026 |
+| 16 | modernc.org/sqlite: FTS5 available | Unverified | Yes (v1.64.0) | `m0/fts5/fts5_test.go` passes in `make check`, 9 Dec 2026 |
 
 ## Sync reliability (10 requests each)
 
