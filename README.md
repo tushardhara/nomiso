@@ -16,6 +16,7 @@ Nōmiso (脳みそ, "brains") is the shared research memory of the three Playabl
 | [docs/HOSTING.md](docs/HOSTING.md) | Hosting the M0 stub on a shared host behind its existing Caddy |
 | [docs/M1-notes.md](docs/M1-notes.md) | M1 doc checks with sources: CIMD, Claude and ChatGPT clients, Resend, Litestream with R2, Claude API |
 | [docs/BACKUP.md](docs/BACKUP.md) | Backup with Litestream to Cloudflare R2: setup, health checks and the timed restore drill |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Deploying `nomisod` on the shared host behind Cloudflare and its Caddy: the runbook, networking and the client-IP choice (prepared, not run) |
 | [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
 | [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan for M1 to M3, with its status table |
 | [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |
@@ -34,6 +35,7 @@ m0/              throwaway M0 code: stub server, FTS5 proof, results summarizer
 m0-results/      M0 evidence (raw/ is gitignored)
 deploy/vps/      M0 stub on a shared host: Dockerfile, Compose, Caddy fragment
 deploy/litestream/  Litestream config for nomisod's backup to R2 (docs/BACKUP.md)
+deploy/nomisod/  nomisod on the shared host: image, Compose, Caddy block, env examples (docs/DEPLOY.md)
 ```
 
 ## Develop

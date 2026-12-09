@@ -12,7 +12,7 @@
 |---|---|
 | Address | A subdomain on a team domain, behind Cloudflare. The connector URL is `https://<host>/mcp`, sent to the founders privately |
 | Server | A VPS that already runs another app. That app's Caddy serves ports 80 and 443 from its own Docker Compose project |
-| What runs | The M0 stub (`m0/stub`) only: dummy data, held in memory. M1's `nomisod` gets its own plan later |
+| What runs | The M0 stub (`m0/stub`) only: dummy data, held in memory. M1's `nomisod` is planned beside it as its own Compose project, with its own host name, networks and Caddy block: [`docs/DEPLOY.md`](DEPLOY.md) |
 | Folder | `/opt/nomiso`, with its own Compose project, `nomiso` |
 
 ```
