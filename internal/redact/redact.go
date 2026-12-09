@@ -56,12 +56,13 @@ var patterns = []pattern{
 	// password=value in code, config and URLs. A placeholder such as
 	// $DB_PASSWORD or <your-password> is not a secret, and neither is code.
 	// The group keeps the opening quote, so a quoted value reads as a
-	// literal.
-	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*=\s*(["']?[^\s"'&,;]{3,})`),
+	// literal. The name may have a prefix (DB_PASSWORD, PGPASSWORD,
+	// MYSQL_ROOT_PASSWORD), as the API key pattern below allows.
+	{"password", regexp.MustCompile(`(?i)\b[a-z0-9_-]*(?:password|passwd|pwd)["']?\s*=\s*(["']?[^\s"'&,;]{3,})`),
 		func(s string) bool { return notPlaceholder(s) && !looksLikeCode(s) && !passwordName(s) }},
 	// password: value in YAML or JSON. Prose ("password: rotate it monthly")
 	// has the same shape, so the value must hold a digit or a symbol.
-	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*:\s*(["']?[^\s"',;]{6,})`),
+	{"password", regexp.MustCompile(`(?i)\b[a-z0-9_-]*(?:password|passwd|pwd)["']?\s*:\s*(["']?[^\s"',;]{6,})`),
 		func(s string) bool {
 			return notPlaceholder(s) && !looksLikeCode(s) && (hasDigit(s) || strings.ContainsAny(s, "!@#$%^&*"))
 		}},
