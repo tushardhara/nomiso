@@ -258,12 +258,12 @@ Sources: [add a domain](https://resend.com/docs/add-a-domain), [DMARC](https://r
 
 Host details are private. This record keeps only what is safe in a public repo.
 
-**9 Dec 2026, about 13:30–15:20 UTC.** Steps 0 to 9 of `deploy/vps/README.md` were run one at a time, each approved by Tushar. The stub binary was built from `8d60b6a`.
+**9 Dec 2026, about 13:30–15:20 UTC.** Steps 0 to 9 of `deploy/vps/README.md` were run one at a time, each approved by Tushar. The stub binary was built from `92c9fa0`. The server's `REVISION` file shows `8d60b6a`, the same commit before a rebase that only added another docs commit underneath.
 
-- **Step 0** found one difference from the plan. The planned UID, 10003, was already in use by another container. The stub runs as **10100**, checked to be unused by any container, user, group or file (`cfc7ba0`).
+- **Step 0** found one difference from the plan. The planned UID, 10003, was already in use by another container. The stub runs as **10100**, checked to be unused by any container, user, group or file (`945e503`).
 - **Step 1:**
   - The first baseline silently dropped two container lines. On this host's Docker, `{{.State.Health}}` errors for containers without a healthcheck, and the proxy has none.
-  - `check.sh` was fixed to fail loudly instead (`8d60b6a`).
+  - `check.sh` was fixed to fail loudly instead (`92c9fa0`).
   - The baseline was then run twice, and the runs were identical.
 - **Step 3:** the passphrases were generated on the server from `/dev/urandom` (24 characters each) and written straight to `nomiso.env`, at Tushar's request. Only the mode and the line count were printed.
 - **Steps 2 to 8:** every neighbour line stayed the same after each step.
