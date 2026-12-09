@@ -1,7 +1,7 @@
 // Package cli is the nomiso command line (PRD 11): sign-in (`nomiso login`,
 // `logout`, `whoami`; PRD 9, M1 PR 8), hook capture (`nomiso capture`,
 // `flush`, `pause`, `resume`; PRD 11, M1 PR 9) and its setup (`nomiso hook`,
-// `schedule`; PRD 11.1, M1 PR 10).
+// `doctor`, `schedule`; PRD 11.1, M1 PR 10).
 //
 // It imports only the standard library and the stdlib-only internal/version,
 // internal/redact and internal/entrycheck, so the CLI binary does not carry
@@ -68,6 +68,9 @@ commands:
   schedule install [--every 15m]
                          run nomiso flush from launchd every 15 minutes and at login
   schedule uninstall     stop and remove that launchd job
+  doctor [--clean-parked]
+                         check sign-in, hooks, Codex trust, the schedule and the
+                         queue; --clean-parked deletes parked segments
   version                print the version
 
 Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
@@ -118,6 +121,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 			return fail(env.Stderr, err)
 		}
 		return 0
+	case "doctor":
+		return runDoctor(ctx, env, rest)
 	case "version", "--version", "-v":
 		fmt.Fprintln(env.Stdout, "nomiso", version.Version)
 		return 0

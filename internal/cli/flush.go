@@ -983,17 +983,26 @@ func (f *flusher) prune() {
 // repo no longer opted in (standing consent ended), then the notes whose
 // files are all gone. Parked chunks hold raw transcript lines.
 func (f *flusher) pruneParked() {
-	dir := f.paths.parked()
+	if removed := pruneParked(f.paths, f.repos, f.now(), false); removed > 0 {
+		f.log.Printf("flush: %d parked files deleted (older than 30 days, or their repo is no longer opted in)", removed)
+	}
+}
+
+// pruneParked is the one place parked files are deleted: by flush, on the
+// retention rule, and by `nomiso doctor --clean-parked`, with all set, which
+// deletes every one now. It returns how many parked files (notes aside) it
+// deleted.
+func pruneParked(paths localPaths, repos optIn, now time.Time, all bool) int {
+	dir := paths.parked()
 	des, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return 0
 	}
-	now := f.now()
 	optedOut := func(root string) bool {
-		if f.repos.missing || root == "" {
+		if repos.missing || root == "" {
 			return false
 		}
-		_, ok := f.repos.find(root)
+		_, ok := repos.find(root)
 		return !ok
 	}
 	removed := 0
@@ -1003,7 +1012,7 @@ func (f *flusher) pruneParked() {
 		if err != nil || de.IsDir() || strings.HasSuffix(name, ".parked.json") {
 			continue
 		}
-		drop := now.Sub(fi.ModTime()) > keepParked
+		drop := all || now.Sub(fi.ModTime()) > keepParked
 		if !drop && strings.HasSuffix(name, ".chunk") {
 			if h, err := readChunkHeader(path); err == nil {
 				drop = optedOut(h.RepoRoot)
@@ -1039,9 +1048,7 @@ func (f *flusher) pruneParked() {
 			_ = os.Remove(path)
 		}
 	}
-	if removed > 0 {
-		f.log.Printf("flush: %d parked files deleted (older than 30 days, or their repo is no longer opted in)", removed)
-	}
+	return removed
 }
 
 // pruneLocks deletes the lock files of sessions quiet for keepLock, never

@@ -14,3 +14,6 @@ func tryLockFile(string) (func(), bool, error) { return func() {}, true, nil }
 // setProcessGroup does nothing where process groups are not wired up: a
 // summariser that times out is killed, but not its children.
 func setProcessGroup(*exec.Cmd) {}
+
+// ownedByOther cannot tell where file ownership is not wired up.
+func ownedByOther(string) bool { return false }
