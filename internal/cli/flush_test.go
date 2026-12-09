@@ -622,6 +622,67 @@ func TestFlushDecidesPerRepo(t *testing.T) {
 	}
 }
 
+// Chunks that overlap (a capture repeated after a crash, before the fix
+// above, or by any other path) are summarised once: each transcript byte
+// goes to the summariser at most once.
+func TestFlushSkipsOverlappingChunks(t *testing.T) {
+	f := newFlushEnv(t)
+	lines := []string{ccUser("first line"), ccUser("second line"), ccUser("third line")}
+	body := strings.Join(lines, "\n") + "\n"
+	cut := int64(len(lines[0]) + 1)
+	h := chunkHeader{V: 1, Source: "claude-code", Session: sess, Event: "Stop", RepoRoot: realPath(f.repo), Captured: f.clock.now()}
+	for _, r := range [][2]int64{{0, cut}, {0, int64(len(body))}, {cut, int64(len(body))}} {
+		h.Start, h.End = r[0], r[1]
+		name := fmt.Sprintf("claude-code_%s_g0_%d-%d.chunk", sess, r[0], r[1])
+		if err := writeChunk(filepath.Join(f.paths.spool(), name), h, []byte(body[r[0]:r[1]])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.reply(0, `[]`)
+	f.flush("--now")
+	in := f.fakeFile("stdin.1")
+	for _, l := range []string{"first line", "second line", "third line"} {
+		if n := strings.Count(in, l); n != 1 {
+			t.Fatalf("%q %d times:\n%s", l, n, in)
+		}
+	}
+	if left := f.spoolFiles(".chunk"); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// A checkpoint is pruned only once its transcript is gone: pruning a live
+// session's checkpoint after 90 quiet days would copy the session again
+// from the start when it resumes.
+func TestPruneKeepsLiveCheckpoints(t *testing.T) {
+	f := newFlushEnv(t)
+	tr := f.transcript("live.jsonl", ccUser("old work"))
+	f.run(claudeStop(sess, tr, f.repo, ""), "capture")
+	for _, n := range f.spoolFiles(".chunk") {
+		os.Remove(filepath.Join(f.paths.spool(), n)) // uploaded long ago
+	}
+	gone := checkpoint{Transcript: filepath.Join(f.home, "deleted.jsonl"), Offset: 10}
+	writeJSON(filepath.Join(f.paths.checkpoints(), "codex_dead.json"), gone)
+	old := f.clock.now().Add(-100 * 24 * time.Hour)
+	for _, n := range []string{"claude-code_" + sess + ".json", "codex_dead.json"} {
+		if err := os.Chtimes(filepath.Join(f.paths.checkpoints(), n), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.flush()
+	if _, err := os.Stat(filepath.Join(f.paths.checkpoints(), "claude-code_"+sess+".json")); err != nil {
+		t.Fatalf("live checkpoint pruned: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.paths.checkpoints(), "codex_dead.json")); !os.IsNotExist(err) {
+		t.Fatalf("dead checkpoint kept: %v", err)
+	}
+	appendFile(t, tr, ccUser("resumed")+"\n")
+	f.run(claudeStop(sess, tr, f.repo, ""), "capture")
+	if got := f.newChunkBodies(nil); strings.Contains(got, "old work") || !strings.Contains(got, "resumed") {
+		t.Fatalf("after 100 days: %q", got)
+	}
+}
+
 // A repo opted in with --review sends drafts.
 func TestFlushReviewRepoSendsDrafts(t *testing.T) {
 	f := newFlushEnv(t)

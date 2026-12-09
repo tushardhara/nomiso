@@ -371,6 +371,80 @@ func TestCaptureOnlyInOptedInRepos(t *testing.T) {
 	c.quiet()
 }
 
+// noOverlap checks that a session's chunks cover the transcript once.
+func (c *capEnv) noOverlap(tr string) {
+	c.t.Helper()
+	type span struct{ start, end int64 }
+	var spans []span
+	total := int64(0)
+	for _, n := range c.spoolFiles(".chunk") {
+		h, body := c.chunk(n)
+		if int64(len(body)) != h.End-h.Start {
+			c.t.Fatalf("%s: %d bytes for %d-%d", n, len(body), h.Start, h.End)
+		}
+		for _, s := range spans {
+			if h.Start < s.end && s.start < h.End {
+				c.t.Fatalf("%s overlaps %d-%d", n, s.start, s.end)
+			}
+		}
+		spans = append(spans, span{h.Start, h.End})
+		total += h.End - h.Start
+	}
+	if fi, _ := os.Stat(tr); total != fi.Size() {
+		c.t.Fatalf("chunks hold %d bytes, transcript %d", total, fi.Size())
+	}
+}
+
+// Review finding (low): a crash after the chunk was written but before the
+// checkpoint was saved made the next capture copy the same lines again.
+// The chunk already in the spool now moves the checkpoint on.
+func TestCaptureAfterCrashBeforeCheckpoint(t *testing.T) {
+	c := newCapEnv(t)
+	tr := c.transcript("a.jsonl", ccUser("one"), ccUser("two"))
+	cpPath := filepath.Join(c.paths.checkpoints(), "claude-code_"+sess+".json")
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	// The crash: the checkpoint as it was before that capture (none).
+	if err := os.Remove(cpPath); err != nil {
+		t.Fatal(err)
+	}
+	appendFile(t, tr, ccUser("three")+"\n")
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	c.noOverlap(tr)
+	if n := len(c.spoolFiles(".chunk")); n != 2 {
+		t.Fatalf("%d chunks", n)
+	}
+}
+
+// A checkpoint that cannot be read resumes after the session's chunks in
+// the spool, or, with none there (already uploaded), at the end of the
+// transcript: never again from the start.
+func TestCaptureCorruptCheckpoint(t *testing.T) {
+	c := newCapEnv(t)
+	tr := c.transcript("a.jsonl", ccUser("one"))
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	cpPath := filepath.Join(c.paths.checkpoints(), "claude-code_"+sess+".json")
+	os.WriteFile(cpPath, []byte("{garbage"), 0o600)
+	appendFile(t, tr, ccUser("two")+"\n")
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	c.noOverlap(tr)
+
+	// The spool emptied by an upload, then a corrupt checkpoint.
+	for _, n := range c.spoolFiles(".chunk") {
+		os.Remove(filepath.Join(c.paths.spool(), n))
+	}
+	os.WriteFile(cpPath, []byte("{garbage"), 0o600)
+	appendFile(t, tr, ccUser("three")+"\n")
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	if got := c.newChunkBodies(nil); strings.Contains(got, `"one"`) || strings.Contains(got, `"two"`) {
+		t.Fatalf("captured again: %q", got)
+	}
+	appendFile(t, tr, ccUser("four")+"\n")
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	if got := c.newChunkBodies(nil); !strings.Contains(got, `"four"`) {
+		t.Fatalf("after recovery: %q", got)
+	}
+}
+
 // Review finding: opt-in followed the hook's cwd, but the copy started at
 // the checkpoint, so turns from a repo that is not opted in were copied by
 // the next hook in one that is. A hook outside an opted-in repo now moves

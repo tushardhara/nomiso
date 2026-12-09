@@ -437,8 +437,19 @@ func (f *flusher) segments(chunks []spoolChunk) []segment {
 	})
 	var out []segment
 	var cur segment
+	// Overlapping chunks (a capture repeated after a crash) are rendered
+	// once: a chunk's bytes already covered by an earlier one are skipped.
+	gen, covered := -1, int64(-1)
 	for _, c := range plain {
-		recs := f.renderChunk(c)
+		if c.h.Gen != gen {
+			gen, covered = c.h.Gen, -1
+		}
+		skip := int64(0)
+		if covered > c.h.Start {
+			skip = min(covered, c.h.End) - c.h.Start
+		}
+		covered = max(covered, c.h.End)
+		recs := f.renderChunk(c, skip)
 		n := 0
 		for _, r := range recs {
 			n += len(r) + 1
@@ -456,7 +467,7 @@ func (f *flusher) segments(chunks []spoolChunk) []segment {
 	if len(fb.chunks) > 0 {
 		slices.SortFunc(fb.chunks, func(a, b spoolChunk) int { return a.h.Captured.Compare(b.h.Captured) })
 		for _, c := range fb.chunks {
-			fb.records = append(fb.records, f.renderChunk(c)...)
+			fb.records = append(fb.records, f.renderChunk(c, 0)...)
 		}
 		out = append(out, fb)
 	}
@@ -469,11 +480,14 @@ func (f *flusher) segments(chunks []spoolChunk) []segment {
 // renderChunk reads a chunk's transcript lines as redacted records. If Stop's
 // final reply is not among them (the transcript may lag, PRD 11.2), it is
 // added from last_assistant_message.
-func (f *flusher) renderChunk(c spoolChunk) []string {
+func (f *flusher) renderChunk(c spoolChunk, skip int64) []string {
 	_, body, err := readChunk(filepath.Join(f.paths.spool(), c.name))
 	if err != nil {
 		f.log.Printf("flush: chunk %s unreadable: %s", c.name, errClass(err))
 		return nil
+	}
+	if skip > 0 {
+		body = body[min(skip, int64(len(body))):]
 	}
 	if c.h.Fallback {
 		return []string{record("Assistant (final reply; the transcript was missing): ", string(body), maxTextChars)}
@@ -927,8 +941,10 @@ func (f *flusher) saveContext(key string, records []string) {
 	}
 }
 
-// prune removes temporary files left by a crash, and checkpoints and context
-// of sessions untouched for 90 days.
+// prune removes temporary files left by a crash, context of sessions
+// untouched for 90 days, and checkpoints untouched for 90 days whose
+// transcript is gone: a live session's checkpoint is kept however quiet it
+// is, or the session would be copied again from the start when it resumes.
 func (f *flusher) prune() {
 	now := f.now()
 	for dir, age := range map[string]time.Duration{f.paths.spool(): time.Hour, f.paths.checkpoints(): keepState, f.paths.context(): keepState} {
@@ -940,9 +956,19 @@ func (f *flusher) prune() {
 			if de.IsDir() || (dir == f.paths.spool() && !strings.HasPrefix(de.Name(), ".tmp-")) {
 				continue
 			}
-			if fi, err := de.Info(); err == nil && now.Sub(fi.ModTime()) > age {
-				_ = os.Remove(filepath.Join(dir, de.Name()))
+			path := filepath.Join(dir, de.Name())
+			if fi, err := de.Info(); err != nil || now.Sub(fi.ModTime()) <= age {
+				continue
 			}
+			if dir == f.paths.checkpoints() {
+				var cp checkpoint
+				if readJSON(path, &cp) == nil && cp.Transcript != "" {
+					if _, err := os.Stat(cp.Transcript); err == nil {
+						continue
+					}
+				}
+			}
+			_ = os.Remove(path)
 		}
 	}
 }

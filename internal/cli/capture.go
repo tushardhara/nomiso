@@ -185,9 +185,24 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 
 	cpPath := filepath.Join(paths.checkpoints(), key+".json")
 	var cp checkpoint
-	if err := readJSON(cpPath, &cp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Printf("capture %s: unreadable checkpoint, starting over: %v", key, err)
+	err = readJSON(cpPath, &cp)
+	corrupt := err != nil && !errors.Is(err, fs.ErrNotExist)
+	if err != nil {
 		cp = checkpoint{}
+	}
+	// Chunks already in the spool go further than the checkpoint after a
+	// crash between writing a chunk and saving the checkpoint, or when the
+	// checkpoint is lost: resume after them, never copying a line twice.
+	if !spoolEnd(paths, key, &cp) && corrupt {
+		// Nothing to go by: what is there may have been uploaded already,
+		// so skip it rather than share it twice.
+		log.Printf("capture %s: unreadable checkpoint and nothing in the spool; skipping to the end of the transcript", key)
+		cp.Transcript = p.TranscriptPath
+		if err := skipToEnd(p.TranscriptPath, &cp, log, key); err != nil {
+			return nil
+		}
+		cp.Updated = env.Now().UTC()
+		return writeJSON(cpPath, cp)
 	}
 	h := chunkHeader{V: 1, Source: source, Session: session, Event: p.HookEventName, Reason: p.Reason,
 		RepoRoot: root, Transcript: p.TranscriptPath, Captured: env.Now().UTC()}
@@ -251,6 +266,26 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 	// between rewrites the same chunk (same name, same bytes) next time.
 	cp.Offset = h.End
 	return save()
+}
+
+// spoolEnd moves the checkpoint to the end of the session's furthest chunk
+// in the spool (by generation, then end offset) when that is further on. It
+// reports whether the spool holds any chunk of the session's transcript.
+func spoolEnd(paths localPaths, key string, cp *checkpoint) bool {
+	names, _ := filepath.Glob(filepath.Join(paths.spool(), key+"_g*_*-*.chunk"))
+	found := false
+	for _, n := range names {
+		var gen int
+		var start, end int64
+		if _, err := fmt.Sscanf(strings.TrimPrefix(filepath.Base(n), key+"_g"), "%d_%d-%d.chunk", &gen, &start, &end); err != nil {
+			continue
+		}
+		found = true
+		if gen > cp.Gen || (gen == cp.Gen && end > cp.Offset) {
+			cp.Gen, cp.Offset = gen, end
+		}
+	}
+	return found
 }
 
 // openTranscript opens a session's transcript. A transcript shorter than
