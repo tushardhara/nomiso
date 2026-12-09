@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -34,9 +35,9 @@ type Insight struct {
 	ID        int64
 	Kind      string
 	Body      string
-	EntryIDs  []int64
-	ThreadIDs []int64
-	Feedback  string // "", useful or not_useful
+	EntryIDs  []int64 // sorted, no repeats
+	ThreadIDs []int64 // sorted, no repeats
+	Feedback  string  // "", useful or not_useful
 	Dismissed bool
 	Created   string
 }
@@ -44,57 +45,20 @@ type Insight struct {
 // CreateInsight stores an insight. Every cited entry must exist
 // (ErrNotFound) and be shared (ErrNotShared, or ErrWithdrawn), and every
 // thread must exist: the review job checks its output the same way (PRD 7.2),
-// and this is the last line.
+// and this is the last line. Entry and thread ids are stored sorted without
+// repeats, so an insight's entries compare as a set. An insight of the same
+// kind citing the same entries as one already stored, open or dismissed, is
+// ErrExists: a dismissed insight is not raised again, as a dismissed link is
+// not proposed again.
 func (s *Store) CreateInsight(ctx context.Context, by Actor, ni NewInsight) (Insight, error) {
-	in := Insight{Kind: ni.Kind, Body: strings.TrimSpace(ni.Body), EntryIDs: ni.EntryIDs, ThreadIDs: ni.ThreadIDs,
-		Created: s.Now()}
-	if in.ThreadIDs == nil {
-		in.ThreadIDs = []int64{}
-	}
-	if len(in.EntryIDs) == 0 {
-		return Insight{}, errors.New("store: create insight: it must cite at least one entry")
-	}
-	entries, _ := json.Marshal(in.EntryIDs)
-	threads, _ := json.Marshal(in.ThreadIDs)
+	var in Insight
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		for _, id := range in.EntryIDs {
-			var status string
-			err := tx.QueryRowContext(ctx, `SELECT status FROM entries WHERE id = ?`, id).Scan(&status)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-				return fmt.Errorf("entry %d: %w", id, ErrNotFound)
-			case err != nil:
-				return err
-			case status == StatusWithdrawn:
-				return fmt.Errorf("entry %d: %w", id, ErrWithdrawn)
-			case status != StatusShared:
-				return fmt.Errorf("entry %d: %w", id, ErrNotShared)
-			}
-		}
-		for _, id := range in.ThreadIDs {
-			var one int
-			err := tx.QueryRowContext(ctx, `SELECT 1 FROM threads WHERE id = ?`, id).Scan(&one)
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("thread %d: %w", id, ErrNotFound)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO insights (kind, body, entry_ids, thread_ids, created) VALUES (?, ?, ?, ?, ?)`,
-			in.Kind, in.Body, string(entries), string(threads), in.Created)
-		if err != nil {
-			return err
-		}
-		if in.ID, err = r.LastInsertId(); err != nil {
-			return err
-		}
-		return audit(ctx, tx, in.Created, by.person(), by.Via, "insight.create", fmt.Sprintf("insight %d: entries %s", in.ID, entries))
+		var err error
+		in, err = createInsight(ctx, tx, s.Now(), by, ni)
+		return err
 	})
-	for _, sentinel := range []error{ErrNotFound, ErrWithdrawn, ErrNotShared} {
-		if errors.Is(err, sentinel) {
-			return Insight{}, err
-		}
+	if isInsightSkip(err) {
+		return Insight{}, err
 	}
 	if err != nil {
 		return Insight{}, fmt.Errorf("store: create insight: %w", err)
@@ -102,11 +66,127 @@ func (s *Store) CreateInsight(ctx context.Context, by Actor, ni NewInsight) (Ins
 	return in, nil
 }
 
+// InsightOutcome is what CreateInsights did with one insight.
+type InsightOutcome struct {
+	Insight Insight // ID 0 when it was not stored
+	// Skipped is why it was not stored, matching ErrExists (the same kind
+	// and entries are stored already), ErrWithdrawn or ErrNotShared (an
+	// entry stopped being shared while the job worked) or ErrNotFound (an
+	// entry or thread is gone). nil when it was stored.
+	Skipped error
+}
+
+// CreateInsights stores a review run's insights in one transaction, checking
+// each as CreateInsight does. One that cites an entry no longer shared, or
+// repeats a stored insight, is skipped and reported, not an error; any other
+// failure stores none of them.
+func (s *Store) CreateInsights(ctx context.Context, by Actor, nis []NewInsight) ([]InsightOutcome, error) {
+	var out []InsightOutcome
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		out = out[:0]
+		now := s.Now()
+		for _, ni := range nis {
+			in, err := createInsight(ctx, tx, now, by, ni)
+			switch {
+			case isInsightSkip(err):
+				out = append(out, InsightOutcome{Skipped: err})
+			case err != nil:
+				return err
+			default:
+				out = append(out, InsightOutcome{Insight: in})
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: create insights: %w", err)
+	}
+	return out, nil
+}
+
+func isInsightSkip(err error) bool {
+	for _, sentinel := range []error{ErrNotFound, ErrWithdrawn, ErrNotShared, ErrExists} {
+		if errors.Is(err, sentinel) {
+			return true
+		}
+	}
+	return false
+}
+
+// sortedIDs returns ids sorted, without repeats, never nil.
+func sortedIDs(ids []int64) []int64 {
+	out := append([]int64{}, ids...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func createInsight(ctx context.Context, tx *sql.Tx, now string, by Actor, ni NewInsight) (Insight, error) {
+	in := Insight{Kind: ni.Kind, Body: strings.TrimSpace(ni.Body), EntryIDs: sortedIDs(ni.EntryIDs),
+		ThreadIDs: sortedIDs(ni.ThreadIDs), Created: now}
+	if len(in.EntryIDs) == 0 {
+		return Insight{}, errors.New("it must cite at least one entry")
+	}
+	entries, _ := json.Marshal(in.EntryIDs)
+	threads, _ := json.Marshal(in.ThreadIDs)
+	for _, id := range in.EntryIDs {
+		var status string
+		err := tx.QueryRowContext(ctx, `SELECT status FROM entries WHERE id = ?`, id).Scan(&status)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return Insight{}, fmt.Errorf("entry %d: %w", id, ErrNotFound)
+		case err != nil:
+			return Insight{}, err
+		case status == StatusWithdrawn:
+			return Insight{}, fmt.Errorf("entry %d: %w", id, ErrWithdrawn)
+		case status != StatusShared:
+			return Insight{}, fmt.Errorf("entry %d: %w", id, ErrNotShared)
+		}
+	}
+	for _, id := range in.ThreadIDs {
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM threads WHERE id = ?`, id).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Insight{}, fmt.Errorf("thread %d: %w", id, ErrNotFound)
+		}
+		if err != nil {
+			return Insight{}, err
+		}
+	}
+	// entry_ids is always written sorted by this function, so equal sets
+	// are equal text.
+	var dup int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM insights WHERE kind = ? AND entry_ids = ? ORDER BY id LIMIT 1`,
+		in.Kind, string(entries)).Scan(&dup)
+	switch {
+	case err == nil:
+		return Insight{}, fmt.Errorf("insight %d has the same kind and entries: %w", dup, ErrExists)
+	case !errors.Is(err, sql.ErrNoRows):
+		return Insight{}, err
+	}
+	r, err := tx.ExecContext(ctx, `INSERT INTO insights (kind, body, entry_ids, thread_ids, created) VALUES (?, ?, ?, ?, ?)`,
+		in.Kind, in.Body, string(entries), string(threads), in.Created)
+	if err != nil {
+		return Insight{}, err
+	}
+	if in.ID, err = r.LastInsertId(); err != nil {
+		return Insight{}, err
+	}
+	if err := audit(ctx, tx, in.Created, by.person(), by.Via, "insight.create", fmt.Sprintf("insight %d: entries %s", in.ID, entries)); err != nil {
+		return Insight{}, err
+	}
+	return in, nil
+}
+
 // InsightQuery selects insights.
 type InsightQuery struct {
+	ID               int64 // 0 for any
 	IncludeDismissed bool
 	Feedback         string // "" for any; not_useful gives review its negative examples (PRD 7.2)
-	Limit            int
+	// OnlyShared leaves out an insight citing an entry that is no longer
+	// shared: its body may repeat what a withdrawn entry said, so it is
+	// neither shown nor sent to a model again (PRD 10.5).
+	OnlyShared bool
+	Limit      int
 }
 
 // Insights lists insights, newest first: open ones only unless
@@ -116,14 +196,21 @@ func (s *Store) Insights(ctx context.Context, q InsightQuery) ([]Insight, error)
 		return nil, errors.New("store: insights: limit must be positive")
 	}
 	where, args := []string{"1"}, []any{}
+	if q.ID != 0 {
+		where, args = append(where, `i.id = ?`), append(args, q.ID)
+	}
 	if !q.IncludeDismissed {
-		where = append(where, `dismissed = 0`)
+		where = append(where, `i.dismissed = 0`)
 	}
 	if q.Feedback != "" {
-		where, args = append(where, `feedback = ?`), append(args, q.Feedback)
+		where, args = append(where, `i.feedback = ?`), append(args, q.Feedback)
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, kind, body, entry_ids, thread_ids, COALESCE(feedback, ''), dismissed, created
-		FROM insights WHERE `+strings.Join(where, " AND ")+` ORDER BY created DESC, id DESC LIMIT ?`, append(args, q.Limit)...)
+	if q.OnlyShared {
+		where = append(where, `NOT EXISTS (SELECT 1 FROM json_each(i.entry_ids) j LEFT JOIN entries e ON e.id = j.value
+			WHERE e.id IS NULL OR e.status != 'shared')`)
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, i.kind, i.body, i.entry_ids, i.thread_ids, COALESCE(i.feedback, ''), i.dismissed, i.created
+		FROM insights i WHERE `+strings.Join(where, " AND ")+` ORDER BY i.created DESC, i.id DESC LIMIT ?`, append(args, q.Limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("store: insights: %w", err)
 	}
