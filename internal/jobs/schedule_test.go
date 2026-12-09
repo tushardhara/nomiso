@@ -39,8 +39,22 @@ func TestDailyLast(t *testing.T) {
 	}
 }
 
-func (e *env) scheduler(loc *time.Location) *Scheduler {
-	return &Scheduler{Queue: e.q, Now: e.clock.Now, Schedules: []Schedule{RetentionSchedule(loc)}}
+func TestEveryHourLast(t *testing.T) {
+	sc := RetentionSchedule()
+	loc := kolkata(t)
+	for _, c := range []struct{ now, want time.Time }{
+		{time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC), time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)},
+		{time.Date(2026, 12, 9, 12, 59, 59, 999e6, time.UTC), time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)},
+		{time.Date(2026, 12, 9, 18, 0, 0, 0, loc), time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)}, // 12:30 UTC
+	} {
+		if got := sc.Last(c.now); !got.Equal(c.want) {
+			t.Errorf("Last(%v) = %v, want %v", c.now, got, c.want)
+		}
+	}
+}
+
+func (e *env) scheduler(scheds ...Schedule) *Scheduler {
+	return &Scheduler{Queue: e.q, Now: e.clock.Now, Schedules: scheds}
 }
 
 func (e *env) schedule(s *Scheduler) []int64 {
@@ -52,11 +66,14 @@ func (e *env) schedule(s *Scheduler) []int64 {
 	return ids
 }
 
+func noop(context.Context, Job) error { return nil }
+
 func TestSchedulerEnqueuesOncePerPeriod(t *testing.T) {
 	loc := kolkata(t)
+	nightly := Daily("nightly", 3, 0, loc)
 	e := newEnv(t)
-	e.q.Handle(KindRetention, func(context.Context, Job) error { return nil })
-	s := e.scheduler(loc)
+	e.q.Handle("nightly", noop)
+	s := e.scheduler(nightly)
 
 	// The server starts at 17:30 IST: today's 03:00 run is caught up.
 	ids := e.schedule(s)
@@ -65,7 +82,7 @@ func TestSchedulerEnqueuesOncePerPeriod(t *testing.T) {
 	}
 	first := ids[0]
 	j := e.job(first)
-	if j.Kind != KindRetention || j.Payload != `{"due":"2026-12-08T21:30:00.000Z"}` || j.RunAfter != "2026-12-08T21:30:00.000Z" {
+	if j.Kind != "nightly" || j.Payload != `{"due":"2026-12-08T21:30:00.000Z"}` || j.RunAfter != "2026-12-08T21:30:00.000Z" {
 		t.Fatalf("scheduled job = %+v", j)
 	}
 	if ids := e.schedule(s); len(ids) != 0 {
@@ -77,8 +94,8 @@ func TestSchedulerEnqueuesOncePerPeriod(t *testing.T) {
 
 	// A restart, before and after the job ran, adds nothing for the same period.
 	e.restart()
-	e.q.Handle(KindRetention, func(context.Context, Job) error { return nil })
-	s = e.scheduler(loc)
+	e.q.Handle("nightly", noop)
+	s = e.scheduler(nightly)
 	if ids := e.schedule(s); len(ids) != 0 {
 		t.Fatalf("tick after restart added %v", ids)
 	}
@@ -97,21 +114,20 @@ func TestSchedulerEnqueuesOncePerPeriod(t *testing.T) {
 		t.Fatalf("second period job = %+v", j)
 	}
 	e.restart()
-	e.q.Handle(KindRetention, func(context.Context, Job) error { return nil })
-	if ids := e.schedule(e.scheduler(loc)); len(ids) != 0 {
+	e.q.Handle("nightly", noop)
+	if ids := e.schedule(e.scheduler(nightly)); len(ids) != 0 {
 		t.Fatalf("tick after a second restart added %v", ids)
 	}
 	var n int
-	if err := e.st.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind = ?`, KindRetention).Scan(&n); err != nil || n != 2 {
-		t.Fatalf("retention jobs = %d, %v; want 2", n, err)
+	if err := e.st.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind = 'nightly'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("nightly jobs = %d, %v; want 2", n, err)
 	}
 }
 
 func TestSchedulerMissedDaysCatchUpOnce(t *testing.T) {
-	loc := kolkata(t)
 	e := newEnv(t)
-	e.q.Handle(KindRetention, func(context.Context, Job) error { return nil })
-	s := e.scheduler(loc)
+	e.q.Handle("nightly", noop)
+	s := e.scheduler(Daily("nightly", 3, 0, kolkata(t)))
 	e.schedule(s)
 	// Down for three days: only the latest period is caught up.
 	e.clock.Advance(3 * 24 * time.Hour)
@@ -121,10 +137,9 @@ func TestSchedulerMissedDaysCatchUpOnce(t *testing.T) {
 }
 
 func TestSchedulerRunStopsOnCancel(t *testing.T) {
-	loc := kolkata(t)
 	e := newEnv(t)
-	e.q.Handle(KindRetention, func(context.Context, Job) error { return nil })
-	s := e.scheduler(loc)
+	e.q.Handle(KindRetention, noop)
+	s := e.scheduler(RetentionSchedule())
 	s.Tick = time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})

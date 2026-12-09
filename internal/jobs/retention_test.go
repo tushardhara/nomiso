@@ -272,13 +272,12 @@ func TestRetentionKeepsTheDailyWrongCodeCap(t *testing.T) {
 
 // The whole path: the scheduler enqueues retention, a worker runs it.
 func TestRetentionJobRunsFromTheScheduler(t *testing.T) {
-	loc := kolkata(t)
 	e := newEnv(t)
 	s := newSeed(e)
 	old := s.entry("draft", start.Add(-DraftKeep-time.Hour))
 	keep := s.entry("draft", start.Add(-time.Hour))
 	e.q.Handle(KindRetention, RetentionHandler(e.st, e.clock.Now, e.q.Logf))
-	ids := e.schedule(e.scheduler(loc))
+	ids := e.schedule(e.scheduler(RetentionSchedule()))
 	if len(ids) != 1 {
 		t.Fatalf("scheduled %v", ids)
 	}
@@ -293,5 +292,44 @@ func TestRetentionJobRunsFromTheScheduler(t *testing.T) {
 	}
 	if !strings.Contains(e.logs.String(), "retention: removed raw_text=0 drafts=1") {
 		t.Fatalf("logs: %s", e.logs)
+	}
+}
+
+// PRD 10.6: pasted text lives 24 hours at most. Worst case: it arrives just
+// after a retention run. Scheduler and worker are driven minute by minute,
+// as the real tick does, and the text must be gone by 24 hours.
+func TestPastedTextNeverOutlives24Hours(t *testing.T) {
+	e := newEnv(t)
+	s := newSeed(e)
+	e.q.Handle(KindRetention, RetentionHandler(e.st, e.clock.Now, nil))
+	sched := e.scheduler(RetentionSchedule())
+	step := func() {
+		e.schedule(sched)
+		for e.runOnce() {
+		}
+	}
+	step() // the 12:00 run
+	pasted := start.Add(time.Second)
+	e.clock.Set(pasted)
+	id := s.capture(pasted, "a pasted chat")
+	cleared := time.Time{}
+	for now := pasted; !now.After(pasted.Add(24 * time.Hour)); now = now.Add(time.Minute) {
+		e.clock.Set(now)
+		step()
+		var raw *string
+		if err := e.st.DB.QueryRow(`SELECT raw_text FROM captures WHERE id = ?`, id).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if raw == nil {
+			cleared = now
+			break
+		}
+	}
+	if cleared.IsZero() {
+		t.Fatal("pasted text still stored 24 hours after it arrived")
+	}
+	// Cleared at the first hourly run after the window: 22 h + under an hour.
+	if age := cleared.Sub(pasted); age <= RawTextKeep || age > RawTextKeep+RetentionEvery+time.Minute {
+		t.Fatalf("cleared after %v; want after %v, within the next run", age, RawTextKeep)
 	}
 }

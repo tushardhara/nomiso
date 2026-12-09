@@ -38,6 +38,14 @@ func Daily(kind string, hour, minute int, loc *time.Location) Schedule {
 	}}
 }
 
+// Every is due at each whole multiple of d, as time.Truncate counts them:
+// for time.Hour, at the top of every UTC hour.
+func Every(kind string, d time.Duration) Schedule {
+	return Schedule{Kind: kind, Last: func(now time.Time) time.Time {
+		return now.UTC().Truncate(d)
+	}}
+}
+
 // Due is the payload of a scheduled job: the time it was due, in UTC.
 // A digest handler (PR 11) reads its period from it.
 type Due struct {

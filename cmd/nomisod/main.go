@@ -46,8 +46,8 @@ func main() {
 
 	signins := &signin.Handler{Store: st, Mailer: chooseMailer(), PublicURL: *publicURL}
 
-	team, err := time.LoadLocation(jobs.TeamZone)
-	if err != nil {
+	// The digest (PR 11) runs on Asia/Kolkata time; fail now, not at 20:00.
+	if _, err := time.LoadLocation(jobs.TeamZone); err != nil {
 		log.Fatal(err)
 	}
 	queue := &jobs.Queue{Store: st}
@@ -58,7 +58,7 @@ func main() {
 		log.Fatal(err)
 	}
 	// PR 11 adds the 20:00 digest schedule here, with its handler.
-	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule(team)}}
+	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule()}}
 
 	srv := &http.Server{
 		Addr:              *listen,

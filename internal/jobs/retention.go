@@ -9,14 +9,21 @@ import (
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// KindRetention is the daily retention job.
+// KindRetention is the hourly retention job.
 const KindRetention = "retention"
+
+// RetentionEvery is how often retention runs. PRD 10.6 allows raw pasted
+// text 24 hours at most, so a daily run cannot meet it: text pasted just
+// after a run would wait almost a day for the next one.
+const RetentionEvery = time.Hour
 
 // Retention windows. PRD 10.6: raw pasted text 24 hours at most, drafts 14
 // days, audit and LLM usage rows 180 days. The rest clean up after sign-in
 // and OAuth (PRD 10.6 records them).
 const (
-	RawTextKeep  = 24 * time.Hour
+	// RawTextKeep leaves room for the run interval plus the scheduler's tick
+	// and the worker's poll: text is cleared by 22 h + 1 h + about a minute.
+	RawTextKeep  = 22 * time.Hour
 	DraftKeep    = 14 * 24 * time.Hour
 	AuditKeep    = 180 * 24 * time.Hour
 	LLMUsageKeep = 180 * 24 * time.Hour
@@ -31,17 +38,9 @@ const (
 	RevokedKeep = 90 * 24 * time.Hour
 )
 
-// RetentionHour and RetentionMinute are when the daily retention job is due,
-// in TeamZone: 03:00, a quiet hour, well away from the 20:00 digest (PRD 10.6
-// records it).
-const (
-	RetentionHour   = 3
-	RetentionMinute = 0
-)
-
-// RetentionSchedule is the daily retention schedule in loc.
-func RetentionSchedule(loc *time.Location) Schedule {
-	return Daily(KindRetention, RetentionHour, RetentionMinute, loc)
+// RetentionSchedule runs retention at the top of every hour (UTC).
+func RetentionSchedule() Schedule {
+	return Every(KindRetention, RetentionEvery)
 }
 
 // RetentionCounts is what one retention run removed.
