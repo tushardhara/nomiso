@@ -591,6 +591,8 @@ Covers entries shared since the previous digest. Written by the LLM from the day
 
 If the LLM is unavailable or over budget, the template version from v0.1 is sent and labelled as such.
 
+Built in M1 (choices this section left open): the template digest is job `digest` at 20:00 Asia/Kolkata, the time in the heading above. It lists shared entries whose `shared_at` is at or after the previous daily digest's `period_end` and before its own (the first covers 24 hours), so an entry shared exactly at 20:00 is in the next digest only; drafts, withdrawn entries, `detail`, `source_ref` and raw pasted text never appear. Entries are grouped by author, decisions first, each line citing its entry id; an unconfirmed decision reads "Proposed decision". A day with nothing shared still sends a short digest, with "nothing new" in the subject and the capture status, so a quiet day looks different from a failed one. The `digests` row is written first, then one email goes to each enabled person with an `Idempotency-Key` made from kind, `period_end` and a hash of the address, then `delivered_at` is set; a retry resends the stored text, and Resend does not deliver a repeated key twice within 24 hours. A digest that never reaches everyone stays undelivered, and its entries are not carried into the next one. A 20:00 missed while the server was down is caught up on start and covers everything since the last digest.
+
 ### Meeting brief (30 minutes before each configured meeting, and on demand)
 
 Covers the period since the previous meeting. Contains:
