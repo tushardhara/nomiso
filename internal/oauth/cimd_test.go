@@ -32,6 +32,16 @@ func TestParseCIMDURL(t *testing.T) {
 		"https://user:pw@example.com/client.json":             false,
 		"https:///client.json":                                false,
 		"https://example.com/" + strings.Repeat("a", 1100):    false,
+		// Hosts must be plain ASCII: no IDN, no homographs.
+		"https://127.0.0.1:8443/client.json":                         true,
+		"https://[2001:db8::1]/client.json":                          true,
+		"https://Example.COM/client.json":                            true,
+		"https://exämple.com/client.json":                            false,
+		"https://ex%C3%A4mple.com/client.json":                       false, // url.Parse decodes it to exämple.com
+		"https://chatgpt.c" + string(rune(0x043E)) + "m/client.json": false, // Cyrillic o
+		"https://xn--exmple-cua.com/client.json":                     false,
+		"https://a.XN--p1ai/client.json":                             false,
+		"https://ex_ample.com/client.json":                           false,
 	}
 	for raw, ok := range cases {
 		if _, err := ParseCIMDURL(raw); (err == nil) != ok {
@@ -256,7 +266,7 @@ func TestFetcherInServer(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest("GET", testPublicURL+"/authorize?"+q.Encode(), nil))
 	u, _ := url.Parse(srv.URL)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Test ("+u.Hostname()+")") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Test (client: "+u.Hostname()+", returns to: claude.ai)") {
 		t.Fatalf("authorize with a fetched document: %d %s", w.Code, w.Body)
 	}
 	q = authorizeQuery(srv.URL+"/mismatch.json", claudeCB, verifier, nil)

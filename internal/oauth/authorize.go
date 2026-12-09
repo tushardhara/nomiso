@@ -65,21 +65,30 @@ type client struct {
 }
 
 // display is what the sign-in page names as the app asking for access. The
-// MCP spec says the server MUST show the redirect URI's host and Claude's
-// docs say to name the client_id host, since client_name is self-asserted
-// (docs/M1-notes.md section 1). So the verified host always appears.
+// MCP spec says the server "MUST clearly display the redirect URI hostname"
+// and Claude's docs say to name the client_id host, since client_name is
+// self-asserted (docs/M1-notes.md section 1). So the verified hosts always
+// appear: for a CIMD client both, labelled, as in
+// "ChatGPT (client: chatgpt.com, returns to: chatgpt.com)"; for a DCR
+// client the redirect host, which is all that was verified.
 func (c client) display(redirectURI string) string {
+	loopback := isLoopbackRedirect(redirectURI)
 	var where []string
 	switch {
 	case c.cimd:
-		where = append(where, c.host)
-	case !isLoopbackRedirect(redirectURI):
+		returnsTo := "an app on this computer"
+		if !loopback {
+			if u, err := url.Parse(redirectURI); err == nil {
+				returnsTo = u.Hostname()
+			}
+		}
+		where = append(where, "client: "+c.host, "returns to: "+returnsTo)
+	case loopback:
+		where = append(where, "returning to an app on this computer")
+	default:
 		if u, err := url.Parse(redirectURI); err == nil {
 			where = append(where, u.Hostname())
 		}
-	}
-	if isLoopbackRedirect(redirectURI) {
-		where = append(where, "returning to an app on this computer")
 	}
 	name := cleanName(c.name)
 	if name == "" {
@@ -88,13 +97,35 @@ func (c client) display(redirectURI string) string {
 	return name + " (" + strings.Join(where, ", ") + ")"
 }
 
-// cleanName drops control characters, collapses space and caps the length.
+// cleanName drops invisible characters, turns control characters and runs of
+// space into one space, and caps the length. A client chooses its own name,
+// and the page must show what it says, not text that hides or reorders
+// itself (U+202E would make the hosts after it read backwards).
 func cleanName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if invisible(r) {
+			return -1
+		}
+		return r
+	}, s)
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 	if r := []rune(s); len(r) > maxNameRunes {
 		s = string(r[:maxNameRunes]) + "…"
 	}
 	return s
+}
+
+// invisible reports whether r shows nothing by itself: format characters
+// (unicode.Cf: bidi controls such as U+202E, zero-width U+200B to U+200D,
+// U+FEFF, tag characters), private-use and unassigned code points, and the
+// default-ignorable letters and selectors that render blank (Hangul fillers
+// such as U+3164, variation selectors). Space and control characters are
+// not: cleanName turns them into separators.
+func invisible(r rune) bool {
+	if unicode.IsSpace(r) || unicode.IsControl(r) {
+		return false
+	}
+	return !unicode.IsGraphic(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // Whether resolveClient may fetch a CIMD document that is not cached.

@@ -95,7 +95,7 @@ func TestFullFlowChatGPT(t *testing.T) {
 	e := newEnv(t)
 	b := e.browser()
 	page, raw := b.signInPage(authorizeQuery(chatgptClientID, chatgptCB, verifier, nil))
-	if !strings.Contains(page.Body.String(), "<strong>ChatGPT (chatgpt.com)</strong>") {
+	if !strings.Contains(page.Body.String(), "<strong>ChatGPT (client: chatgpt.com, returns to: chatgpt.com)</strong>") {
 		t.Fatalf("sign-in page does not name the client and its host: %s", page.Body)
 	}
 	final, wait := b.signIn(raw)
@@ -154,7 +154,7 @@ func TestClaudeCodeLoopback(t *testing.T) {
 	const redirect = "http://localhost:53682/callback"
 	b := e.browser()
 	page, raw := b.signInPage(authorizeQuery(claudeCodeID, redirect, verifier, nil))
-	if !strings.Contains(page.Body.String(), "Claude Code (claude.ai, returning to an app on this computer)") {
+	if !strings.Contains(page.Body.String(), "Claude Code (client: claude.ai, returns to: an app on this computer)") {
 		t.Fatalf("loopback client not described: %s", page.Body)
 	}
 	final, _ := b.signIn(raw)
@@ -453,7 +453,7 @@ func TestDescribeNeverFetches(t *testing.T) {
 func TestDisplayShowsVerifiedHost(t *testing.T) {
 	e := newEnv(t)
 	page, _ := e.browser().signInPage(authorizeQuery("https://other.example/client.json", claudeCB, verifier, nil))
-	if !strings.Contains(page.Body.String(), "<strong>Claude (other.example)</strong>") {
+	if !strings.Contains(page.Body.String(), "<strong>Claude (client: other.example, returns to: claude.ai)</strong>") {
 		t.Fatalf("a self-asserted name is shown without its host: %s", page.Body)
 	}
 }

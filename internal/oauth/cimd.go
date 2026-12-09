@@ -73,7 +73,8 @@ func IsCIMDClientID(id string) bool { return strings.HasPrefix(id, "https://") }
 
 // ParseCIMDURL checks a CIMD client_id: https, a host, a path other than
 // "/", no dot segments, no fragment, no user info (-00 section 3), and no
-// query (a SHOULD NOT there; refused here).
+// query (a SHOULD NOT there; refused here). The host must also be plain
+// ASCII (plainHost), since the sign-in page shows it as the app's identity.
 func ParseCIMDURL(raw string) (*url.URL, error) {
 	if len(raw) > cimdMaxURL {
 		return nil, errors.New("client_id URL too long")
@@ -87,6 +88,8 @@ func ParseCIMDURL(raw string) (*url.URL, error) {
 		return nil, errors.New("client_id URL must be https")
 	case u.Host == "" || u.Hostname() == "":
 		return nil, errors.New("client_id URL has no host")
+	case !plainHost(u.Hostname()):
+		return nil, errors.New("client_id URL host must be plain ASCII letters, digits, hyphens and dots, with no IDN label")
 	case u.User != nil:
 		return nil, errors.New("client_id URL must not contain user info")
 	case u.Fragment != "" || strings.Contains(raw, "#"):
@@ -102,6 +105,28 @@ func ParseCIMDURL(raw string) (*url.URL, error) {
 		}
 	}
 	return u, nil
+}
+
+// plainHost reports whether h (a URL's Hostname, so already %-decoded) is an
+// IP address, or a DNS name made only of ASCII letters, digits, hyphens and
+// dots with no "xn--" (IDN) label. Anything else could be a homograph of
+// another host on the sign-in page, such as Cyrillic U+0430 in place of Latin "a".
+func plainHost(h string) bool {
+	if _, err := netip.ParseAddr(h); err == nil {
+		return true
+	}
+	for label := range strings.SplitSeq(h, ".") {
+		if len(label) >= 4 && strings.EqualFold(label[:4], "xn--") {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			ch := label[i]
+			if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ValidateDocument checks a fetched metadata document against the URL it
