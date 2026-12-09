@@ -2,15 +2,20 @@
 
 Nōmiso (脳みそ, "brains") is the shared research memory of the three Playable founders. It records what each person is investigating with AI, what the team has learned, where work overlaps or disagrees, and why decisions were made. It works inside Claude, ChatGPT, Claude Code and Codex, and sends a daily digest and a brief before each meeting.
 
-**Status:** design complete, milestone M0 (capture feasibility) not started. Nothing here is usable yet.
+**Status:** milestone M0 (capture feasibility) in progress. The test stub and test kit are built, and the founder tests are pending. Nothing here is usable yet.
 
 ## Documents
 
 | File | What it is |
 |---|---|
 | [docs/PRD.md](docs/PRD.md) | Product requirements, v0.2. The source of truth |
-| [docs/M0-matrix.md](docs/M0-matrix.md) | Provider compatibility matrix, to be filled in during M0 |
+| [docs/M0-matrix.md](docs/M0-matrix.md) | Provider compatibility matrix, filled in during M0 |
+| [docs/M0-notes.md](docs/M0-notes.md) | M0 doc checks with sources, and PRD corrections |
+| [docs/M0-runbook.md](docs/M0-runbook.md) | Every manual M0 test, in one pass |
+| [docs/M0-report.md](docs/M0-report.md) | M0 results and the go/no-go for M1 |
+| [docs/HOSTING.md](docs/HOSTING.md) | Hosting the M0 stub on a shared host behind its existing Caddy |
 | [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
+| [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents working in this repo |
 
 ## Layout
@@ -21,12 +26,14 @@ cmd/nomiso/      CLI binary (only "version" so far)
 internal/        shared packages
 docs/            PRD, M0 matrix, prompts
 scripts/         helper scripts (hook probe for M0)
-m0/              throwaway M0 stub, created during M0
+m0/              throwaway M0 code: stub server, FTS5 proof, results summarizer
+m0-results/      M0 evidence (raw/ is gitignored)
+deploy/vps/      M0 stub on a shared host: Dockerfile, Compose, Caddy fragment
 ```
 
 ## Develop
 
-Requires Go 1.23 or newer (`brew install go`).
+Requires Go 1.26 or newer (`brew install go`).
 
 ```sh
 make check        # vet, test, build

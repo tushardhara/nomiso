@@ -1,0 +1,51 @@
+# /opt/nomiso/compose.yaml: the M0 stub on a shared host (docs/HOSTING.md).
+#
+# The host's existing Caddy reaches it as nomiso:8080 over the external
+# network nomiso_access, created by hand with `docker network create --internal
+# nomiso_access`. Internal: the stub gets no route out, and joining it cannot
+# change Caddy's default gateway. No host ports are published.
+#
+# NOMISO_HOST comes from /opt/nomiso/.env (written in step 2), so the public
+# address is not in this repo. Needs Docker Compose 2.30+ (env_file format: raw).
+name: nomiso
+services:
+  nomiso:
+    build: ./build
+    image: nomiso-m0-stub:m0
+    restart: unless-stopped
+    init: true
+    # Raw format: passphrases are taken as typed, with no $ interpolation.
+    env_file:
+      - path: ./nomiso.env
+        format: raw
+    environment:
+      GOMEMLIMIT: 200MiB
+    command:
+      - -listen
+      - 0.0.0.0:8080
+      - -public-url
+      - https://${NOMISO_HOST:?set NOMISO_HOST in /opt/nomiso/.env}
+      - -results
+      - /data
+    # Logs only (calls.jsonl, oauth.jsonl, http.jsonl). Everything else the
+    # stub holds is in memory and is lost on restart, by design.
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    networks:
+      access:
+        aliases: [nomiso]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+networks:
+  access:
+    external: true
+    name: nomiso_access

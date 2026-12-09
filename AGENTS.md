@@ -37,7 +37,7 @@ make run     # run nomisod on :8080
 
 ## Style
 
-- Go 1.23+, `gofmt`, standard project layout as in the README.
+- Go 1.26+, `gofmt`, standard project layout as in the README.
 - Errors are wrapped with context and returned, not logged and swallowed.
 - Handlers are thin. Logic lives in `internal/` packages with tests.
 - SQL lives in `internal/store` with numbered migrations (from M1).

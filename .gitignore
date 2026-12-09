@@ -9,3 +9,7 @@ bin/
 .DS_Store
 /tmp/
 m0-results/raw/
+# Public repo: real passphrases live only on the server, host values only in
+# ~/nomiso-private/. Never commit either, even by accident.
+nomiso.env
+site.env
