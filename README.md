@@ -13,6 +13,7 @@ Nōmiso (脳みそ, "brains") is the shared research memory of the three Playabl
 | [docs/M0-notes.md](docs/M0-notes.md) | M0 doc checks with sources, and PRD corrections |
 | [docs/M0-runbook.md](docs/M0-runbook.md) | Every manual M0 test, in one pass |
 | [docs/M0-report.md](docs/M0-report.md) | M0 results and the go/no-go for M1 |
+| [docs/HOSTING.md](docs/HOSTING.md) | Hosting the M0 stub on a shared host behind its existing Caddy |
 | [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
 | [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents working in this repo |
@@ -27,6 +28,7 @@ docs/            PRD, M0 matrix, prompts
 scripts/         helper scripts (hook probe for M0)
 m0/              throwaway M0 code: stub server, FTS5 proof, results summarizer
 m0-results/      M0 evidence (raw/ is gitignored)
+deploy/vps/      M0 stub on a shared host: Dockerfile, Compose, Caddy fragment
 ```
 
 ## Develop

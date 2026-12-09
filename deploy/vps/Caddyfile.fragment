@@ -1,0 +1,12 @@
+
+# BEGIN nomiso (M0 stub, docs/HOSTING.md in the nomiso repo). Appended to the
+# end of the host's Caddyfile; appending keeps a bind-mounted file's inode.
+# Step 2 replaces nomiso.example.com with the real host name on the server.
+# Caddy reaches the stub over the nomiso_access network. No log block: these
+# requests carry bearer tokens.
+# To undo, delete from BEGIN nomiso to END nomiso, validate, reload.
+nomiso.example.com {
+    encode zstd gzip
+    reverse_proxy nomiso:8080
+}
+# END nomiso
