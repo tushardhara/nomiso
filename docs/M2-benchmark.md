@@ -2,7 +2,7 @@
 
 Run on 10 Dec 2026, on the seeded dataset (PRD section 18), offline: no model, no network. PR 17 in `docs/prompts/M1-M3.md`.
 
-**Result:** the PRD section 12 rule fails. 19 of the 25 questions written in other words (76%) have the right entry or its thread in the top 5; the rule needs 80%. When a question uses the entries' own words, FTS5 finds them: 11 of 11. When it does not, it almost never finds the entry itself: 6 of 25, and all 6 came from common English words that the search keeps. With those words left out, it finds 0 of 25.
+**Result:** the PRD section 12 rule fails, by one question. 19 of the 25 questions written in other words (76%) have the right entry or its thread in the top 5; the rule needs 80%, which is 20. The margin is thin in both directions, so the verdict rests less on the 76% than on what is behind it (below). When a question uses the entries' own words, FTS5 finds them: 11 of 11. When it does not, it almost never finds the entry itself: 6 of 25, and all 6 came from common English words that the search keeps. With those words left out, it finds 0 of 25.
 
 **Decision on embeddings: awaiting the user.** The rule's answer is to add embeddings, and the evidence supports it. Section 16 defers embeddings with the condition to reconsider "Retrieval benchmark below 80%", and that condition is now met. Nothing is built in this PR. The recommendation, smallest step first, is under "Decision" below.
 
@@ -45,13 +45,14 @@ The full per-question table is `internal/bench/testdata/m2_report.golden`. It li
 3. **Thread credit carries the 76%.** 13 of the 19 paraphrase passes are thread passes only: another entry in the right thread shared a word with the question. An example is "Have we decided whether to move to Postgres?", where the answer is "Stay on SQLite until 500 paying teams" and another entry in the same thread mentions Postgres. This is how PRD sections 2.2 and 12 expect keyword search to cope: semantic grouping happens when job `place` puts an entry in a thread. But two things weaken it here:
    - With 58 entries in 8 threads, 5 entries drawn at random reach the right thread 50% of the time. That is the CHANCE column.
    - The threads in this run were perfect, because they came from the answer key. Threads made by a model will differ, and only a live run measures them (see "How to run it").
-4. **Leaving common words out does not fix anything.** It drops paraphrase PASS@5 from 76% to 44%, below chance, and leaves keyword questions where they were. The common words help here by luck. Nothing in this run says to change `search_brain`'s query handling.
+4. **Content words alone pass 11 of 25.** With common words left out, 11 paraphrase questions still pass, all through thread credit. Each of the 11 also passes in the main run. The other 8 of the 19 passes (5 entry hits and 3 thread hits) exist only because a common English word matched.
+5. **Leaving common words out does not fix anything.** It drops paraphrase PASS@5 from 76% to 44%, which is about chance (50%; several of those queries return fewer than 5 results), and leaves keyword questions where they were. The common words help here by luck. Nothing in this run says to change `search_brain`'s query handling.
 
 ## Decision
 
-**What the rule says.** PRD section 12: "If the benchmark fails, add embeddings stored as BLOBs in SQLite and compared by brute force in Go, merged with FTS scores." The benchmark fails at 76%, and the condition in section 16 for embeddings is met. Per the plan, the decision is the user's (`docs/prompts/M1-M3.md`, "What code alone cannot close").
+**What the rule says.** PRD section 12: "If the benchmark fails, add embeddings stored as BLOBs in SQLite and compared by brute force in Go, merged with FTS scores." The benchmark fails at 76%, one question short of 80%, and the condition in section 16 for embeddings is met. Per the plan, the decision is the user's (`docs/prompts/M1-M3.md`, "What code alone cannot close").
 
-**Recommendation (not yet accepted):** accept the rule. Keyword search alone does not find entries asked about in other words, and thread credit is too close to chance on this dataset to make up for it. Take the steps smallest first:
+**Recommendation (not yet accepted):** accept the rule. It fails by one question, but the evidence behind it does not depend on that margin. Keyword search finds no entry asked about in other words except through common words. Only 11 of the 25 questions pass on their content words, all through thread credit, and those threads were perfect. Take the steps smallest first:
 
 1. **Now, with no new service:** reword `search_brain`'s description so the assistant puts the words an entry would use, synonyms included, in `query`, and searches again with other words when nothing fits. In real use Claude or ChatGPT writes the query, not the founder, and this benchmark passes the question through verbatim. This step needs a live run to measure, so it is not proven.
 2. **Then embeddings, as PRD section 12 describes them,** in their own PR after M3 and before the founder trial:
@@ -80,5 +81,5 @@ The full per-question table is `internal/bench/testdata/m2_report.golden`. It li
 - **On the server shell, for later live use:**
   - `nomisod admin -db scratch.db seed`, then `nomisod admin -db scratch.db benchmark`, prints the same report.
   - On a database loaded with `seed -unplaced`, after a live `place` run (PR 15's user step), the same command also prints the placement score against the answer key, with the misses. The retrieval part then gives thread credit from the model's threads, not the answer key's. That is the run that gives the M2 85% number and a retrieval result with real placement.
-  - The command refuses a missing file, an empty database, any database with people other than the dataset's three fictional authors, and any database with shared entries beyond the dataset's. It writes nothing, and it uses the benchmark's pinned clock, not the server's.
+  - The command refuses a missing file, an empty database, any database with people other than the dataset's three fictional authors, and any database with shared entries beyond the dataset's. It changes no data (opening the file applies any pending schema migration, as every admin command does), and it uses the benchmark's pinned clock, not the server's.
 - **On real data later:** write a question file in the same shape, with real entry ids in place of answer-key keys. The guard and the key-to-id step in `nomisod admin benchmark` are tied to the seeded dataset, so a real-data run needs its own small change.

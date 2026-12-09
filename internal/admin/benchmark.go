@@ -17,7 +17,8 @@ import (
 // (docs/M2-benchmark.md) on a scratch database loaded with `admin seed`,
 // and, if the dataset was loaded unplaced, the placement score of whatever
 // job place did there. It refuses any other database, so it never reads a
-// real team's entries, and it writes nothing. It runs at the benchmark's
+// real team's entries, and it changes no data (store.Open applies any
+// pending migration, as for every admin command). It runs at the benchmark's
 // pinned clock, not the server's: the dataset's dates are fixed.
 func runBenchmark(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("nomisod admin benchmark", flag.ContinueOnError)

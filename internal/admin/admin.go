@@ -53,7 +53,7 @@ commands:
                           database loaded with seed, at the benchmark's fixed clock; after a
                           -unplaced load, also the placement score of what job place did
                           there. Refuses any database that holds more than the dataset.
-                          Writes nothing.
+                          Changes no data.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
