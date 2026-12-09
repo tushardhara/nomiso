@@ -239,7 +239,6 @@ type tools struct {
 	zone                *time.Location
 	now                 func() time.Time
 	logf                func(string, ...any)
-	placer              Placer
 	resourceMetadataURL string
 }
 
@@ -361,18 +360,6 @@ func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 	if err != nil {
 		return nil, SyncOutput{}, t.failed("save", err)
 	}
-	if share && !res.Repeated && t.placer != nil {
-		for i, se := range res.Entries {
-			if se.Duplicate || se.Status != store.StatusShared {
-				continue
-			}
-			// The save stands either way: nomisod's start-up sweep queues
-			// any shared entry still waiting.
-			if err := t.placer.Shared(ctx, se.ID, in.Entries[i].ThreadHint); err != nil {
-				t.logf("mcp: %v", err)
-			}
-		}
-	}
 	out := syncOutput(g.Person.Name, share, res)
 	t.suggest(ctx, &out, in.Entries)
 	return nil, out, nil
@@ -453,6 +440,9 @@ func checkEntries(in []EntryInput) ([]store.NewEntry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("entry %d: %v. Nothing was saved", i+1, err)
 		}
+		// The store queues job place with the hint when the entry is
+		// shared (PR 15).
+		ne.ThreadHint = e.ThreadHint
 		out[i] = ne
 	}
 	return out, nil

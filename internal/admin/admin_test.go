@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tushardhara/nomiso/internal/store"
 )
 
 func run(t *testing.T, db string, args ...string) (int, string, string) {
@@ -100,16 +102,29 @@ func TestSeed(t *testing.T) {
 	}
 }
 
-// place --all queues every shared entry still waiting, once: the draft, the
-// withdrawn entry and entries with a queued job are left out.
+// place --all queues every shared entry still waiting that has no place
+// job queued or running: loading the dataset queued one per shared entry
+// (the store does on sharing), so it queues none until those have failed,
+// say for want of a model, and then all 58 (the draft and the withdrawn
+// entry never).
 func TestPlaceAll(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "scratch.db")
 	if code, _, errOut := run(t, db, "seed", "-unplaced"); code != 0 {
 		t.Fatalf("seed: %s", errOut)
 	}
-	code, out, errOut := run(t, db, "place", "--all")
-	if code != 0 || !strings.Contains(out, "queued 58 shared entries") {
-		t.Fatalf("place --all: code=%d out=%q err=%q", code, out, errOut)
+	if code, out, errOut := run(t, db, "place", "--all"); code != 0 || !strings.Contains(out, "queued 0 shared entries") {
+		t.Fatalf("place --all after loading: code=%d out=%q err=%q", code, out, errOut)
+	}
+	s, err := store.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE jobs SET state = 'failed' WHERE kind = 'place'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if code, out, errOut := run(t, db, "place", "--all"); code != 0 || !strings.Contains(out, "queued 58 shared entries") {
+		t.Fatalf("place --all after failures: code=%d out=%q err=%q", code, out, errOut)
 	}
 	if code, out, _ := run(t, db, "place", "-all"); code != 0 || !strings.Contains(out, "queued 0 ") {
 		t.Fatalf("second place --all: code=%d out=%q", code, out)

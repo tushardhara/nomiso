@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -15,6 +16,55 @@ import (
 // entries only, never through visibleTo: a draft is visible to its author,
 // and job place must never send one to a model, as the entry to place or as
 // a candidate for another (PRD 7.1, 10.4).
+
+// PlaceJobKind is job place's kind in the jobs table (jobs.KindPlace).
+const PlaceJobKind = "place"
+
+// PlaceHintRunes caps a thread hint, like a thread title.
+const PlaceHintRunes = 140
+
+// placePayload is a place job's payload as the store queues it; jobs.
+// PlacePayload reads it.
+type placePayload struct {
+	EntryID    int64  `json:"entry_id"`
+	ThreadHint string `json:"thread_hint,omitempty"`
+}
+
+// entryShared is the one hook for an entry that has just become shared, in
+// the transaction that shared it, whichever way: SaveCapture (a new shared
+// entry, or the person's own draft that "nomiso sync" shares), SharePaste,
+// ShareDraft and ShareAllDrafts. An entry already in a thread (a draft a
+// person put there) marks that thread stale and moves its last_activity, as
+// joining it shared would have (SetEntryThread). Any other entry gets its
+// job place, due at once, with the hint folded to one line and cut to
+// PlaceHintRunes. Queuing in the same transaction means no way of sharing
+// can forget it and no stop can lose it.
+func entryShared(ctx context.Context, tx *sql.Tx, now string, entryID int64, hint string) error {
+	var thread sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT thread_id FROM entries WHERE id = ?`, entryID).Scan(&thread); err != nil {
+		return fmt.Errorf("entry %d shared: %w", entryID, err)
+	}
+	if thread.Valid {
+		if _, err := tx.ExecContext(ctx, `UPDATE threads SET stale = 1, last_activity = MAX(last_activity, ?) WHERE id = ?`,
+			now, thread.Int64); err != nil {
+			return fmt.Errorf("entry %d shared: %w", entryID, err)
+		}
+		return nil
+	}
+	hint = threadTitle(hint)
+	if utf8.RuneCountInString(hint) > PlaceHintRunes {
+		hint = strings.TrimSpace(string([]rune(hint)[:PlaceHintRunes]))
+	}
+	b, err := json.Marshal(placePayload{EntryID: entryID, ThreadHint: hint})
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs (kind, payload, run_after, created) VALUES (?, ?, ?, ?)`,
+		PlaceJobKind, string(b), now, now); err != nil {
+		return fmt.Errorf("entry %d shared: queue job place: %w", entryID, err)
+	}
+	return nil
+}
 
 // PlaceSubject is an entry as job place sees it before deciding: what it
 // says, and whether it is still waiting to be placed.

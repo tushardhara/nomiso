@@ -61,16 +61,26 @@ func TestMigrationM2OnM1Database(t *testing.T) {
 		t.Fatal("M2 tables exist before migration 0007")
 	}
 	ps := addPeople(t, m1, "ada", "bo")
-	saveOne(t, m1, ps[0], "m1", true, finding("SQLite enough for three users", "Write rate is tiny."))
+	// Today's SaveCapture queues job place for a shared entry, which needs
+	// entries.thread_id; an M1 binary shared without it, so these are saved
+	// as drafts and shared the way that binary would have.
+	m1Share := func(id int64) {
+		t.Helper()
+		if _, err := m1.DB.ExecContext(ctx, `UPDATE entries SET status = 'shared', shared_at = ? WHERE id = ?`, m1.Now(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m1Share(saveOne(t, m1, ps[0], "m1", false, finding("SQLite enough for three users", "Write rate is tiny.")))
 	saveOne(t, m1, ps[1], "m2", false, finding("Offline mode draft", "Only bo sees this."))
 	// Saved under a conversation key, so withdrawal leaves a tombstone
 	// (migration 0006) that 0007 must keep.
-	c := capture(ps[1], "m3", true, finding("Withdrawn note", "Gone soon."))
+	c := capture(ps[1], "m3", false, finding("Withdrawn note", "Gone soon."))
 	c.ConversationKey = "chat-m1"
 	r, err := m1.SaveCapture(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
+	m1Share(r.Entries[0].ID)
 	if _, err := m1.WithdrawEntry(ctx, ps[1].ID, r.Entries[0].ID, "mcp"); err != nil {
 		t.Fatal(err)
 	}

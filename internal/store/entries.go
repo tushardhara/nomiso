@@ -39,6 +39,12 @@ const visibleTo = `(e.status = 'shared' OR (e.status = 'draft' AND e.author_id =
 // it first; the table's CHECK constraints are the last line.
 type NewEntry struct {
 	Kind, Evidence, Title, Body, Detail string
+	// ThreadHint is a thread id or title an assistant suggested for the
+	// entry (sync_research's thread_hint). It is not stored on the entry:
+	// it goes, as a hint, with the entry's job place when the entry is
+	// shared (entryShared). It is not part of what identifies a request
+	// (json "-").
+	ThreadHint string `json:"-"`
 }
 
 // NewCapture is one capture event (a sync, a paste, a hook chunk) with its
@@ -187,6 +193,9 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 							WHERE id = ? AND author_id = ? AND status = 'draft'`, now, id, nc.PersonID); err != nil {
 							return fmt.Errorf("share draft %d: %w", id, err)
 						}
+						if err := entryShared(ctx, tx, now, id, e.ThreadHint); err != nil {
+							return fmt.Errorf("share draft %d: %w", id, err)
+						}
 						delete(drafts, id)
 						outs[i].SharedNow = true
 						sharedDrafts = append(sharedDrafts, strconv.FormatInt(id, 10))
@@ -200,6 +209,11 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 			id, err := addEntry(ctx, tx, res.CaptureID, nc.PersonID, e, status, now, sharedAt, salt, hash)
 			if err != nil {
 				return fmt.Errorf("entry %d: %w", i+1, err)
+			}
+			if nc.Share {
+				if err := entryShared(ctx, tx, now, id, e.ThreadHint); err != nil {
+					return fmt.Errorf("entry %d: %w", i+1, err)
+				}
 			}
 			outs[i] = outcome{ID: id}
 			added = append(added, strconv.FormatInt(id, 10))

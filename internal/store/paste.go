@@ -124,6 +124,9 @@ func (s *Store) SharePaste(ctx context.Context, personID, captureID int64, entri
 			if err != nil {
 				return fmt.Errorf("entry %d: %w", i+1, err)
 			}
+			if err := entryShared(ctx, tx, now, id, ""); err != nil {
+				return fmt.Errorf("entry %d: %w", i+1, err)
+			}
 			outs[i], ids[i] = outcome{ID: id}, strconv.FormatInt(id, 10)
 		}
 		if err := recordResult(ctx, tx, captureID, outs); err != nil {
@@ -220,6 +223,9 @@ func (s *Store) ShareDraft(ctx context.Context, personID, entryID int64, via str
 			return err
 		}
 		changed = true
+		if err := entryShared(ctx, tx, now, entryID, ""); err != nil {
+			return err
+		}
 		return audit(ctx, tx, now, &personID, via, "entry.share", fmt.Sprintf("entry %d", entryID))
 	})
 	if errors.Is(err, ErrNotFound) {
@@ -236,6 +242,8 @@ func (s *Store) ShareDraft(ctx context.Context, personID, entryID int64, via str
 func (s *Store) ShareAllDrafts(ctx context.Context, personID int64, via string) (int, error) {
 	var ids []string
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		ids = nil
+		var nums []int64
 		rows, err := tx.QueryContext(ctx, `SELECT id FROM entries WHERE author_id = ? AND status = 'draft' ORDER BY id`, personID)
 		if err != nil {
 			return err
@@ -246,7 +254,7 @@ func (s *Store) ShareAllDrafts(ctx context.Context, personID int64, via string) 
 				rows.Close()
 				return err
 			}
-			ids = append(ids, strconv.FormatInt(id, 10))
+			ids, nums = append(ids, strconv.FormatInt(id, 10)), append(nums, id)
 		}
 		if err := rows.Close(); err != nil {
 			return err
@@ -261,6 +269,11 @@ func (s *Store) ShareAllDrafts(ctx context.Context, personID int64, via string) 
 		if _, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'shared', shared_at = ?
 			WHERE author_id = ? AND status = 'draft'`, now, personID); err != nil {
 			return err
+		}
+		for _, id := range nums {
+			if err := entryShared(ctx, tx, now, id, ""); err != nil {
+				return err
+			}
 		}
 		return audit(ctx, tx, now, &personID, via, "entry.share", "entries ["+strings.Join(ids, ",")+"]")
 	})

@@ -2,47 +2,45 @@ package mcpserver
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// fakePlacer records what sync_research queues for job place.
-type fakePlacer struct {
-	mu    sync.Mutex
-	calls []string // "id:hint"
-	err   error
+// placeJobs lists the payloads of the queued place jobs, oldest first.
+func (e *env) placeJobs() []string {
+	e.t.Helper()
+	rows, err := e.st.DB.Query(`SELECT payload FROM jobs WHERE kind = ? ORDER BY id`, store.PlaceJobKind)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			e.t.Fatal(err)
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
-func (f *fakePlacer) Shared(_ context.Context, id int64, hint string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, fmt.Sprintf("%d:%s", id, hint))
-	return f.err
-}
-
-func (f *fakePlacer) got() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.calls...)
-}
-
-// Each newly shared entry is queued for job place with its thread hint;
-// a repeated request, an entry already saved from the chat and a draft are
-// not.
+// Each newly shared entry gets its job place with its thread hint, queued
+// by the store in the save's transaction; a repeated request, an entry
+// already saved from the chat and a draft get none, and "nomiso sync"
+// sharing that draft later queues it with the new call's hint.
 func TestSyncQueuesPlacement(t *testing.T) {
 	e := newEnv(t, ModeAsked)
 	cs := e.session(e.connect("ada", "read write"), "")
-	args := with(syncArgs(with(entry("finding", "observation", "Plan cards beat the table", "b"), "thread_hint", "Pricing page"),
+	args := with(syncArgs(with(entry("finding", "observation", "Plan cards beat the table", "b"), "thread_hint", " Pricing\n page "),
 		entry("question", "observation", "Should the free plan keep unlimited notes?", "b")),
 		"share", "now", "conversation_key", "chat-1")
 	out := ok[SyncOutput](t, cs, "sync_research", args)
-	want := []string{fmt.Sprintf("%d:Pricing page", out.Entries[0].ID), fmt.Sprintf("%d:", out.Entries[1].ID)}
-	if got := e.placer.got(); strings.Join(got, ",") != strings.Join(want, ",") {
+	want := []string{fmt.Sprintf(`{"entry_id":%d,"thread_hint":"Pricing page"}`, out.Entries[0].ID), fmt.Sprintf(`{"entry_id":%d}`, out.Entries[1].ID)}
+	if got := e.placeJobs(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("queued %v, want %v", got, want)
 	}
 	ok[SyncOutput](t, cs, "sync_research", args) // repeated request
@@ -50,16 +48,19 @@ func TestSyncQueuesPlacement(t *testing.T) {
 	if o := ok[SyncOutput](t, cs, "sync_research", again); !o.Entries[0].AlreadySaved {
 		t.Fatalf("not a duplicate: %+v", o)
 	}
-	ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Draft", "b")), "share", "draft"))
-	if got := e.placer.got(); len(got) != 2 {
+	draft := with(syncArgs(entry("finding", "observation", "Unasked draft", "b")), "share", "draft", "conversation_key", "chat-2")
+	d := ok[SyncOutput](t, cs, "sync_research", draft)
+	if got := e.placeJobs(); len(got) != 2 {
 		t.Fatalf("queued %v, want only the first two", got)
 	}
-
-	// A queueing failure does not cost the save.
-	e.placer.err = errors.New("place: queue entry: disk full")
-	o := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Still saved", "b")), "share", "now"))
-	if o.Entries[0].Status != store.StatusShared || !strings.Contains(e.logText(), "disk full") {
-		t.Fatalf("out = %+v, logs = %s", o, e.logText())
+	sync := with(syncArgs(with(entry("finding", "observation", "Unasked draft", "b"), "thread_hint", "Offline mode")),
+		"share", "now", "conversation_key", "chat-2")
+	if o := ok[SyncOutput](t, cs, "sync_research", sync); o.Entries[0].ID != d.Entries[0].ID || o.Entries[0].Status != store.StatusShared {
+		t.Fatalf("nomiso sync after the draft: %+v", o)
+	}
+	want = append(want, fmt.Sprintf(`{"entry_id":%d,"thread_hint":"Offline mode"}`, d.Entries[0].ID))
+	if got := e.placeJobs(); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("queued %v, want %v", got, want)
 	}
 }
 

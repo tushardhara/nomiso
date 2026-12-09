@@ -7,7 +7,158 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+// placeJobs lists the payloads of the place jobs queued, oldest first.
+func placeJobs(t *testing.T, s *Store) []string {
+	t.Helper()
+	rows, err := s.DB.Query(`SELECT payload FROM jobs WHERE kind = ? AND state = 'queued' ORDER BY id`, PlaceJobKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func payload(id int64, hint string) string {
+	if hint == "" {
+		return fmt.Sprintf(`{"entry_id":%d}`, id)
+	}
+	return fmt.Sprintf(`{"entry_id":%d,"thread_hint":%q}`, id, hint)
+}
+
+// Every way an entry becomes shared queues its job place, in the same
+// transaction (entryShared), and only those: a draft, a repeated request and
+// an entry already shared queue nothing.
+func TestEveryShareQueuesPlace(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ps := addPeople(t, s, "ada", "bo")
+	ada, bo := ps[0], ps[1]
+	want := []string{}
+	check := func(path string) {
+		t.Helper()
+		if got := placeJobs(t, s); !slices.Equal(got, want) {
+			t.Fatalf("after %s: place jobs %v, want %v", path, got, want)
+		}
+	}
+
+	// sync_research, shared at once, with and without a hint; the hint
+	// is folded to one line and cut to PlaceHintRunes.
+	e := finding("Plan cards beat the table", "b")
+	e.ThreadHint = "  Pricing \n page "
+	long := finding("Annual toggle misread", "b")
+	long.ThreadHint = strings.Repeat("ab ", 100)
+	c := capture(ada, "k1", true, e, long, finding("No hint", "b"))
+	r, err := s.SaveCapture(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := strings.TrimSpace(strings.Repeat("ab ", 100)[:PlaceHintRunes])
+	want = append(want, payload(r.Entries[0].ID, "Pricing page"), payload(r.Entries[1].ID, cut), payload(r.Entries[2].ID, ""))
+	check("a shared save")
+	if _, err := s.SaveCapture(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	check("a repeated request")
+
+	// A draft queues nothing; "nomiso sync" in the same chat shares it,
+	// and queues it with that call's hint.
+	d := capture(bo, "k2", false, finding("Offline merge per paragraph", "b"))
+	d.ConversationKey = "chat"
+	dr, err := s.SaveCapture(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("a draft")
+	again := finding("Offline merge per paragraph", "b")
+	again.ThreadHint = "Offline mode"
+	sy := capture(bo, "k3", true, again)
+	sy.ConversationKey = "chat"
+	if res, err := s.SaveCapture(ctx, sy); err != nil || !res.Entries[0].SharedNow {
+		t.Fatalf("nomiso sync after a draft: %+v, %v", res, err)
+	}
+	want = append(want, payload(dr.Entries[0].ID, "Offline mode"))
+	check(`"nomiso sync" sharing a draft`)
+
+	// The paste box: share on tick.
+	pid, err := s.CreatePaste(ctx, ada.ID, "User: made-up chat", "web-paste:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := s.SharePaste(ctx, ada.ID, pid, []NewEntry{finding("Pasted one", "b"), finding("Pasted two", "b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, payload(pr.Entries[0].ID, ""), payload(pr.Entries[1].ID, ""))
+	check("a paste shared on the tick")
+	if _, err := s.SharePaste(ctx, ada.ID, pid, []NewEntry{finding("Pasted one", "b")}); err != nil {
+		t.Fatal(err)
+	}
+	check("a paste shared twice")
+
+	// My page: Share, then share all.
+	one := saveOne(t, s, bo, "k4", false, finding("Draft one", "b"))
+	two := saveOne(t, s, bo, "k5", false, finding("Draft two", "b"))
+	three := saveOne(t, s, bo, "k6", false, finding("Draft three", "b"))
+	check("three drafts")
+	if ok, err := s.ShareDraft(ctx, bo.ID, one, "web"); err != nil || !ok {
+		t.Fatalf("share draft: %v, %v", ok, err)
+	}
+	want = append(want, payload(one, ""))
+	check("Share")
+	if ok, _ := s.ShareDraft(ctx, bo.ID, one, "web"); ok {
+		t.Fatal("shared twice")
+	}
+	if n, err := s.ShareAllDrafts(ctx, bo.ID, "web"); err != nil || n != 2 {
+		t.Fatalf("share all: %d, %v", n, err)
+	}
+	want = append(want, payload(two, ""), payload(three, ""))
+	check("share all")
+}
+
+// A draft a person already put in a thread joins it when shared: the thread
+// goes stale and its last_activity moves, and no job place is queued.
+func TestSharingADraftInAThread(t *testing.T) {
+	ctx := context.Background()
+	now := testNow
+	s, err := Open(ctx, t.TempDir()+"/n.db", WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ps := addPeople(t, s, "ada")
+	th := mustThread(t, s, "Offline mode")
+	if _, err := s.SetUnderstanding(ctx, job, th.ID, "Clean."); err != nil {
+		t.Fatal(err)
+	}
+	d := saveOne(t, s, ps[0], "k", false, finding("Draft in a thread", "b"))
+	if err := s.SetEntryThread(ctx, Actor{ps[0].ID, "web"}, d, th.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Thread(ctx, th.ID); got.Stale || got.LastActivity != fmtTime(testNow) {
+		t.Fatalf("a draft moved the thread: %+v", got)
+	}
+	now = testNow.Add(time.Hour)
+	if _, err := s.ShareDraft(ctx, ps[0].ID, d, "web"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Thread(ctx, th.ID); !got.Stale || got.LastActivity != fmtTime(now) {
+		t.Fatalf("thread after sharing = %+v", got)
+	}
+	if jobs := placeJobs(t, s); len(jobs) != 0 {
+		t.Fatalf("place jobs = %v", jobs)
+	}
+}
 
 func TestPlaceSubjectWaiting(t *testing.T) {
 	s := openTest(t)
@@ -282,8 +433,12 @@ func TestUnplacedEntries(t *testing.T) {
 	if _, err := s.ApplyPlacement(ctx, job, Placement{EntryID: a}); err != nil {
 		t.Fatal(err)
 	}
-	// b has a queued job; c a failed one, which does not hold it back; d a
-	// job of another kind.
+	// Sharing queued a place job for each (entryShared); say they ran and
+	// failed, so only the jobs below count. b has a queued job; c a failed
+	// one, which does not hold it back; d a job of another kind.
+	if _, err := s.DB.Exec(`UPDATE jobs SET state = 'failed'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.EnqueueJob(ctx, "place", `{"entry_id":2,"try":1}`, testNow); err != nil {
 		t.Fatal(err)
 	}

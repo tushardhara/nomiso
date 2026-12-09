@@ -60,13 +60,6 @@ func (m mustNotCall) Complete(_ context.Context, req llm.Request) (json.RawMessa
 	return nil, llm.Usage{}, errors.New("not allowed")
 }
 
-// failing answers every call with err.
-type failing struct{ err error }
-
-func (f failing) Complete(context.Context, llm.Request) (json.RawMessage, llm.Usage, error) {
-	return nil, llm.Usage{}, f.err
-}
-
 // answer builds a model answer.
 func answer(placement string, threadID int64, title, objective string, links ...map[string]any) map[string]any {
 	if links == nil {
@@ -106,7 +99,13 @@ func newPlaceEnv(t *testing.T, brain llm.LLM) *placeEnv {
 	return e
 }
 
+// save stores one entry; a shared one gets its place job from the store.
 func (e *placeEnv) save(p store.Person, share bool, title, body string) int64 {
+	e.t.Helper()
+	return e.saveHint(p, share, title, body, "")
+}
+
+func (e *placeEnv) saveHint(p store.Person, share bool, title, body, hint string) int64 {
 	e.t.Helper()
 	consent := store.ConsentExplicit
 	if !share {
@@ -114,11 +113,18 @@ func (e *placeEnv) save(p store.Person, share bool, title, body string) int64 {
 	}
 	r, err := e.st.SaveCapture(context.Background(), store.NewCapture{PersonID: p.ID, Via: "mcp", Source: "claude-chat",
 		Consent: consent, Share: share, IdempotencyKey: fmt.Sprintf("k%d-%s", p.ID, title),
-		Entries: []store.NewEntry{{Kind: "finding", Evidence: "observation", Title: title, Body: body}}})
+		Entries: []store.NewEntry{{Kind: "finding", Evidence: "observation", Title: title, Body: body, ThreadHint: hint}}})
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	return r.Entries[0].ID
+}
+
+// drain runs due jobs until none is left.
+func (e *placeEnv) drain() {
+	e.t.Helper()
+	for e.runOnce() {
+	}
 }
 
 func (e *placeEnv) subject(id int64) store.PlaceSubject {
@@ -242,12 +248,17 @@ func TestPlaceDraftNeverSent(t *testing.T) {
 			t.Fatalf("entry %d: %+v, %v; want skipped as %s", id, pd, err, why)
 		}
 	}
-	// The draft's job, run by the queue, ends without a call too.
-	if err := e.p.Shared(ctx, draft, ""); err != nil {
+	// The draft got no job. The withdrawn entry's job, queued when it was
+	// shared, and one for the draft (as if queued by mistake) end without a
+	// call when the queue runs them.
+	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = 'place'`); n != 1 {
+		t.Fatalf("%d place jobs, want only the withdrawn entry's", n)
+	}
+	if _, err := e.q.Enqueue(ctx, KindPlace, PlacePayload{EntryID: draft}, start); err != nil {
 		t.Fatal(err)
 	}
-	e.runOnce()
-	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = 'place' AND state = 'done'`); n != 1 {
+	e.drain()
+	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = 'place' AND state = 'done'`); n != 2 {
 		t.Fatalf("%d place jobs done", n)
 	}
 
@@ -380,21 +391,17 @@ func TestPlaceInjection(t *testing.T) {
 	}
 }
 
-// A thread hint is passed as data, and the thread it names is offered even
-// when it is dormant.
+// A thread hint travels from the save to the model as data, through the job
+// the store queued, and the thread it names is offered even when dormant.
 func TestPlaceThreadHint(t *testing.T) {
 	s := &scripted{t: t, dir: t.TempDir(), answer: func(in placeInput) any { return answer("existing", in.Threads[0].ID, "", "") }}
 	e := newPlaceEnv(t, s)
 	s.usage = e.st
-	ctx := context.Background()
 	dormant := e.thread("Android cold start")
 	if _, err := e.st.DB.Exec(`UPDATE threads SET state = 'dormant' WHERE id = ?`, dormant.ID); err != nil {
 		t.Fatal(err)
 	}
-	id := e.save(e.ada, true, "Lazy loading cut start time", "Only the newest notes first.")
-	if err := e.p.Shared(ctx, id, "  android COLD start "); err != nil {
-		t.Fatal(err)
-	}
+	id := e.saveHint(e.ada, true, "Lazy loading cut start time", "Only the newest notes first.", "  android COLD start ")
 	e.runOnce()
 	if got := e.subject(id); got.ThreadID != dormant.ID {
 		t.Fatalf("entry = %+v", got)
@@ -408,29 +415,43 @@ func TestPlaceThreadHint(t *testing.T) {
 	}
 }
 
-// A placement refused by a token cap waits for the cap to reset in a new
-// job, and is placed then: not retried within the hour, not lost.
+// A placement refused by the daily token cap (llm.Capped, PRD 7.3) waits
+// for the cap to reset in a new job, and is placed then: not retried within
+// the day, not lost.
 func TestPlaceCapPostpones(t *testing.T) {
+	s := &scripted{t: t, dir: t.TempDir(), answer: func(placeInput) any {
+		return answer("new", 0, "Onboarding drop-off", "Find out why sign-ups leave.")
+	}}
 	e := newPlaceEnv(t, nil)
+	s.usage = e.st
 	ctx := context.Background()
-	reset := start.Add(10 * time.Hour)
-	e.p.LLM = failing{fmt.Errorf("wrapped: %w", &llm.CapError{JobKind: llm.Place, Limit: 1000, Used: 990, Need: 3000, Reset: reset})}
-	id := e.save(e.ada, true, "Starter note raised first notes", "A/B test.")
-	if err := e.p.Shared(ctx, id, "Onboarding"); err != nil {
+	zone, err := time.LoadLocation(TeamZone)
+	if err != nil {
 		t.Fatal(err)
 	}
+	caps := llm.Caps{Daily: 300_000, Zone: zone}
+	_, reset := caps.Day(start) // midnight in India, 18:30 UTC
+	e.p.LLM = &llm.Capped{Next: s, Caps: caps, Usage: e.st, Now: e.clock.Now}
+	// Today's refreshes used nearly all of the day's tokens.
+	if err := e.st.RecordLLMUsage(ctx, string(llm.Refresh), "test-model-large", 298_000, 0); err != nil {
+		t.Fatal(err)
+	}
+	id := e.saveHint(e.ada, true, "Starter note raised first notes", "A/B test.", "Onboarding")
 	e.runOnce()
 	jobs := e.placeJobs()
 	if len(jobs) != 2 || jobs[0].State != "done" || jobs[1].State != "queued" ||
 		jobs[1].RunAfter != reset.UTC().Format(store.TimeLayout) || jobs[1].Payload != fmt.Sprintf(`{"entry_id":%d,"thread_hint":"Onboarding","try":1}`, id) {
 		t.Fatalf("jobs = %+v", jobs)
 	}
+	if len(s.calls()) != 0 {
+		t.Fatal("the model was called over the cap")
+	}
 	if !e.subject(id).Waiting() || !strings.Contains(e.logs.String(), "postponed by the token cap") {
 		t.Fatalf("entry = %+v, logs = %s", e.subject(id), e.logs)
 	}
 	// Nothing runs before the reset; the start-up sweep does not add a
 	// second job while one waits.
-	e.clock.Advance(9 * time.Hour)
+	e.clock.Set(reset.Add(-time.Minute))
 	if e.runOnce() {
 		t.Fatal("a job ran before the cap reset")
 	}
@@ -438,10 +459,6 @@ func TestPlaceCapPostpones(t *testing.T) {
 		t.Fatalf("sweep queued %d, %v", n, err)
 	}
 	e.clock.Set(reset)
-	s := &scripted{t: t, dir: t.TempDir(), usage: e.st, answer: func(placeInput) any {
-		return answer("new", 0, "Onboarding drop-off", "Find out why sign-ups leave.")
-	}}
-	e.p.LLM = s
 	e.runOnce()
 	if got := e.subject(id); got.ThreadID == 0 || got.Waiting() {
 		t.Fatalf("entry after the reset = %+v", got)
@@ -481,9 +498,6 @@ func TestPlaceNotConfiguredThenSwept(t *testing.T) {
 	e := newPlaceEnv(t, llm.Disabled{})
 	ctx := context.Background()
 	id := e.save(e.ada, true, "Mobile sign-ups drop at email confirmation", "27% never confirm.")
-	if err := e.p.Shared(ctx, id, ""); err != nil {
-		t.Fatal(err)
-	}
 	e.runOnce()
 	j := e.placeJobs()[0]
 	if j.State != "failed" || j.Attempts != 1 || !strings.Contains(j.LastError, "no LLM configured") ||
@@ -517,10 +531,7 @@ func TestPlaceRejectedAnswerRetried(t *testing.T) {
 	s := &scripted{t: t, dir: t.TempDir(), answer: func(placeInput) any { return answer("existing", 999, "", "") }}
 	e := newPlaceEnv(t, s)
 	s.usage = e.st
-	id := e.save(e.ada, true, "One", "b")
-	if err := e.p.Shared(context.Background(), id, ""); err != nil {
-		t.Fatal(err)
-	}
+	e.save(e.ada, true, "One", "b")
 	e.runOnce()
 	j := e.placeJobs()[0]
 	if j.State != "queued" || j.Attempts != 1 || !strings.Contains(j.LastError, "thread_id is not one of the threads offered") {

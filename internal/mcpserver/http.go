@@ -45,18 +45,8 @@ type Config struct {
 	Mode string
 	// Zone is where a since date like 2026-12-09 starts. Nil means UTC.
 	Zone *time.Location
-	// Placer gets each entry sync_research stores as shared, for job place
-	// (jobs.Placer). Nil: nothing is queued, and nomisod's start-up sweep
-	// places the entries later.
-	Placer Placer
-	Now    func() time.Time
-	Logf   func(format string, args ...any)
-}
-
-// Placer queues job place for an entry that was just shared, with the
-// thread hint the assistant gave for it.
-type Placer interface {
-	Shared(ctx context.Context, entryID int64, threadHint string) error
+	Now  func() time.Time
+	Logf func(format string, args ...any)
 }
 
 // maxBody bounds one request: ten entries at their maximum length fit with
@@ -87,7 +77,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil || pub.Host == "" || (pub.Scheme != "https" && pub.Scheme != "http") {
 		return nil, fmt.Errorf("mcpserver: public URL %q must be scheme://host[:port]", cfg.PublicURL)
 	}
-	t := &tools{store: cfg.Store, mode: mode, zone: cfg.Zone, now: cfg.Now, logf: cfg.Logf, placer: cfg.Placer,
+	t := &tools{store: cfg.Store, mode: mode, zone: cfg.Zone, now: cfg.Now, logf: cfg.Logf,
 		resourceMetadataURL: cfg.Auth.ResourceMetadataURL()}
 	if t.zone == nil {
 		t.zone = time.UTC

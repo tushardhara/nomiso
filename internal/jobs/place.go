@@ -15,8 +15,9 @@ import (
 
 // KindPlace is job place (PRD 7.2): put one newly shared entry in a thread
 // (an existing one or a new one) or in none, and propose up to 3 links from
-// it to other entries.
-const KindPlace = "place"
+// it to other entries. The store queues it, in the transaction that shares
+// an entry, whichever way the entry is shared (store.PlaceJobKind).
+const KindPlace = store.PlaceJobKind
 
 // Limits of one placement (PRD 7.2 and 7.3).
 const (
@@ -37,10 +38,11 @@ const (
 	// placeDetailRunes is how much of the entry's detail the model sees.
 	placeDetailRunes = 1000
 	// placeHintRunes caps a thread hint, like a thread title.
-	placeHintRunes = 140
+	placeHintRunes = store.PlaceHintRunes
 )
 
-// PlacePayload is a place job's payload.
+// PlacePayload is a place job's payload, as the store queues it when an
+// entry is shared and as Handle and EnqueueUnplaced queue it.
 type PlacePayload struct {
 	EntryID int64 `json:"entry_id"`
 	// ThreadHint is sync_research's thread_hint for the entry: a thread id
@@ -63,7 +65,7 @@ type PlacePayload struct {
 type Placer struct {
 	Store *store.Store
 	LLM   llm.LLM
-	// Queue takes newly shared entries (Shared) and postponed placements.
+	// Queue takes postponed placements.
 	Queue *Queue
 	Now   func() time.Time // default time.Now
 	Logf  func(format string, args ...any)
@@ -82,21 +84,12 @@ func (p *Placer) logf(format string, args ...any) {
 	}
 }
 
-// Shared queues the placement of an entry that was just shared, to run at
-// once. The worker polls every 5 seconds, so the entry is placed within a
-// minute (PRD 7.2) unless the queue is busy or a cap holds it.
-func (p *Placer) Shared(ctx context.Context, entryID int64, threadHint string) error {
-	_, err := p.Queue.Enqueue(ctx, KindPlace, PlacePayload{EntryID: entryID, ThreadHint: oneLine(threadHint, placeHintRunes)}, p.now())
-	if err != nil {
-		return fmt.Errorf("place: queue entry %d: %w", entryID, err)
-	}
-	return nil
-}
-
 // EnqueueUnplaced queues job place for every shared entry still waiting for
 // it that has no place job queued or running: entries shared before job
-// place existed or while no model was configured (their jobs failed), and
-// any whose job was never queued because the server stopped in between.
+// place existed, or while no model was configured (their jobs failed).
+// Sharing queues the job in the same transaction, so a stop loses none. The
+// worker polls every 5 seconds, so a queued entry is placed within a minute
+// (PRD 7.2) unless the queue is busy or a cap holds it.
 // nomisod runs it at start, and `nomisod admin place --all` on demand. It
 // returns how many it queued. An entry whose model answer was rejected six
 // times is queued again too, so a bad answer costs at most six calls per
