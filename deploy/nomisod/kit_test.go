@@ -92,6 +92,13 @@ var dynamic = map[string]func() []string{
 		}
 		return names
 	},
+	"NOMISO_LLM_DAILY_TOKENS_": func() []string {
+		var names []string
+		for _, k := range llm.JobKinds {
+			names = append(names, llm.EnvKindTokens(k))
+		}
+		return names
+	},
 }
 
 // readVariables returns every environment variable the server reads: from
@@ -167,6 +174,7 @@ func TestScanFindsKnownVariables(t *testing.T) {
 		"NOMISO_PUBLIC_URL", "NOMISO_DB", "NOMISO_CLIENT_IP_HEADER", "RESEND_API_KEY", "NOMISO_MAIL_FROM",
 		"NOMISO_DEV_MAILDIR", "ANTHROPIC_API_KEY", "NOMISO_DEV_LLM_REPLAY", "NOMISO_LLM_MODEL_PLACE",
 		"R2_BUCKET", "R2_SECRET_ACCESS_KEY", "NOMISO_BACKUP_HEARTBEAT_URL",
+		"NOMISO_LLM_DAILY_TOKENS", "NOMISO_LLM_DAILY_TOKENS_REFRESH", "NOMISO_LLM_PRICES",
 	} {
 		if _, ok := vars[name]; !ok {
 			t.Errorf("the scan no longer finds %s; fix the patterns in this test", name)
@@ -194,8 +202,22 @@ func TestExamplesListEveryVariable(t *testing.T) {
 	}
 }
 
-// secretName is the naming rule for variables that hold a credential.
-var secretName = regexp.MustCompile(`(_KEY|_KEY_ID|SECRET|TOKEN|PASS|HEARTBEAT_URL)`)
+// secretName is the naming rule for variables that hold a credential. TOKEN
+// as a word (API_TOKEN, TOKEN_ID), not TOKENS, which counts LLM tokens
+// (NOMISO_LLM_DAILY_TOKENS).
+var secretName = regexp.MustCompile(`(_KEY|_KEY_ID|SECRET|TOKEN(_|$)|PASS|HEARTBEAT_URL)`)
+
+func TestSecretNameRule(t *testing.T) {
+	for name, secret := range map[string]bool{
+		"ANTHROPIC_API_KEY": true, "R2_ACCESS_KEY_ID": true, "R2_SECRET_ACCESS_KEY": true, "CF_API_TOKEN": true,
+		"TOKEN_SECRET": true, "SOME_TOKEN_ID": true, "NOMISO_BACKUP_HEARTBEAT_URL": true, "DB_PASSWORD": true,
+		"NOMISO_LLM_DAILY_TOKENS": false, "NOMISO_LLM_DAILY_TOKENS_PLACE": false, "NOMISO_PUBLIC_URL": false,
+	} {
+		if secretName.MatchString(name) != secret {
+			t.Errorf("secretName on %s: %v, want %v", name, !secret, secret)
+		}
+	}
+}
 
 func TestExamplesHoldNoValuesAndSeparateSecrets(t *testing.T) {
 	for name, v := range readExamples(t) {
