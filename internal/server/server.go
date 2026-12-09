@@ -18,6 +18,7 @@ type Config struct {
 	// API is the CLI's REST API under /api/ (internal/api). The caller wraps
 	// it in bearer auth (oauth.Server.RequireBearer); New does not.
 	API http.Handler
+	MCP http.Handler // the MCP endpoint (PRD sections 5 and 8), at /mcp
 }
 
 // New returns the root handler.
@@ -35,6 +36,9 @@ func New(cfg Config) http.Handler {
 	}
 	if cfg.API != nil {
 		mux.Handle("/api/", cfg.API)
+	}
+	if cfg.MCP != nil {
+		mux.Handle("/mcp", cfg.MCP)
 	}
 	return mux
 }

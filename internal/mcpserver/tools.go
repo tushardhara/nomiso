@@ -1,0 +1,588 @@
+package mcpserver
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tushardhara/nomiso/internal/oauth"
+	"github.com/tushardhara/nomiso/internal/redact"
+	"github.com/tushardhara/nomiso/internal/store"
+)
+
+// Limits (PRD sections 6 and 8).
+const (
+	maxEntries         = 10
+	maxTitle           = 140
+	maxBody            = 1500
+	maxDetail          = 8000
+	maxSourceRef       = 200 // longer chat titles are cut, not refused
+	maxConversationKey = 128
+	defaultLimit       = 10
+	maxLimit           = 25
+	searchDetail       = 500 // characters of detail a search result carries
+)
+
+var (
+	kinds     = []string{"finding", "hypothesis", "experiment", "decision", "question"}
+	evidences = []string{"ai_suggestion", "external_claim", "observation", "tested"}
+	relations = []string{"supports", "contradicts", "duplicates", "supersedes", "related"}
+)
+
+// SyncInput is the sync_research argument object (PRD section 8). It has no
+// author: the author is always the token's person, and an "author" argument
+// is ignored like any other unknown one.
+type SyncInput struct {
+	// Share is "now" or "draft" in ModeAsked. ModeAsk does not offer it.
+	Share           string       `json:"share,omitempty"`
+	SourceRef       string       `json:"source_ref,omitempty" jsonschema:"title of this chat"`
+	ConversationKey string       `json:"conversation_key,omitempty"`
+	Entries         []EntryInput `json:"entries" jsonschema:"1 to 10 entries"`
+}
+
+// EntryInput is one submitted entry. ThreadHint and RelatesTo are accepted
+// so the tool's shape stays as PRD section 8 has it, but they are not used
+// until threads and links exist (PRs 14 and 15).
+type EntryInput struct {
+	Kind       string          `json:"kind" jsonschema:"one of: finding, hypothesis, experiment, decision, question"`
+	Evidence   string          `json:"evidence" jsonschema:"ai_suggestion for an idea nobody checked, external_claim for what a source says, observation for what the user saw, tested only if the user ran or measured it"`
+	Title      string          `json:"title" jsonschema:"short title, at most 140 characters"`
+	Body       string          `json:"body" jsonschema:"the claim and why it matters to the team, at most 1500 characters"`
+	Detail     string          `json:"detail,omitempty" jsonschema:"optional: method, numbers, links, quotes, at most 8000 characters; for an experiment use the headings Hypothesis, Method and Result"`
+	ThreadHint string          `json:"thread_hint,omitempty" jsonschema:"optional: a research thread id or title"`
+	RelatesTo  []RelationInput `json:"relates_to,omitempty" jsonschema:"optional: links to existing entries"`
+}
+
+// RelationInput links a new entry to an existing one.
+type RelationInput struct {
+	EntryID  int64  `json:"entry_id,omitempty" jsonschema:"id of the existing entry"`
+	Relation string `json:"relation,omitempty" jsonschema:"one of: supports, contradicts, duplicates, supersedes, related"`
+}
+
+// SyncOutput is the sync_research result.
+type SyncOutput struct {
+	Author   string        `json:"author"`
+	Entries  []SyncedEntry `json:"entries"`
+	Repeated bool          `json:"repeated_call"`
+	Note     string        `json:"note"`
+}
+
+// SyncedEntry is one submitted entry's outcome.
+type SyncedEntry struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+	Kind   string `json:"kind"`
+	Title  string `json:"title"`
+	// AlreadySaved: the entry matched one saved earlier from this chat, whose
+	// id and status these are. Nothing new was saved for it.
+	AlreadySaved     bool `json:"already_saved"`
+	ProposedDecision bool `json:"proposed_decision,omitempty"`
+}
+
+// SearchInput is the search_brain argument object.
+type SearchInput struct {
+	Query  string `json:"query" jsonschema:"words to look for; empty lists the newest entries first"`
+	Person string `json:"person,omitempty" jsonschema:"optional: a teammate's name, for their entries only"`
+	// Author is PRD section 8's name for the person filter. It is not in the
+	// schema; if an assistant sends it anyway it filters like person rather
+	// than being ignored, which would return everyone's entries.
+	Author string `json:"author,omitempty"`
+	Since  string `json:"since,omitempty" jsonschema:"optional: a date (YYYY-MM-DD), for entries from that day on"`
+	Kind   string `json:"kind,omitempty" jsonschema:"optional: finding, hypothesis, experiment, decision or question"`
+	Only   string `json:"only,omitempty" jsonschema:"optional: open_questions, decisions or unconfirmed_decisions"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"optional: how many results, default 10, at most 25"`
+}
+
+// SearchOutput is the search_brain result.
+type SearchOutput struct {
+	Results []SearchResult `json:"results"`
+	Note    string         `json:"note,omitempty"`
+}
+
+// SearchResult is one entry found.
+type SearchResult struct {
+	ID               int64  `json:"id"`
+	Author           string `json:"author"`
+	Date             string `json:"date"`
+	Kind             string `json:"kind"`
+	Evidence         string `json:"evidence"`
+	Status           string `json:"status"`
+	Title            string `json:"title"`
+	Body             string `json:"body"`
+	Detail           string `json:"detail,omitempty"`
+	DetailTruncated  bool   `json:"detail_truncated,omitempty"`
+	Match            string `json:"match,omitempty"`
+	ProposedDecision bool   `json:"proposed_decision,omitempty"`
+	Resolved         bool   `json:"resolved,omitempty"`
+}
+
+// DeleteInput is the delete_entry argument object.
+type DeleteInput struct {
+	EntryID int64 `json:"entry_id" jsonschema:"id of the entry to withdraw"`
+}
+
+// DeleteOutput is the delete_entry result.
+type DeleteOutput struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+	Note   string `json:"note"`
+}
+
+func boolPtr(b bool) *bool { return &b }
+func intPtr(i int) *int    { return &i }
+
+// loosen lets unknown properties through. The SDK infers
+// additionalProperties: false from a struct, which would refuse a call that
+// carries, say, "author"; PRD section 8 says to ignore it instead.
+func loosen(s *jsonschema.Schema) { s.AdditionalProperties = nil }
+
+func enum(vs []string) []any {
+	out := make([]any, len(vs))
+	for i, v := range vs {
+		out[i] = v
+	}
+	return out
+}
+
+func syncSchema(m Mode) (*jsonschema.Schema, error) {
+	s, err := jsonschema.For[SyncInput](nil)
+	if err != nil {
+		return nil, fmt.Errorf("mcpserver: sync_research schema: %w", err)
+	}
+	loosen(s)
+	if m.Drafts() {
+		s.Properties["share"].Description = m.Share
+		s.Properties["share"].Enum = enum([]string{"now", "draft"})
+		s.Required = append(s.Required, "share")
+	} else {
+		delete(s.Properties, "share")
+	}
+	s.Properties["conversation_key"].Description = m.ConversationKey
+	s.Properties["conversation_key"].MaxLength = intPtr(maxConversationKey)
+	entries := s.Properties["entries"]
+	entries.MinItems, entries.MaxItems = intPtr(1), intPtr(maxEntries)
+	item := entries.Items
+	loosen(item)
+	item.Properties["kind"].Enum = enum(kinds)
+	item.Properties["evidence"].Enum = enum(evidences)
+	item.Properties["title"].MaxLength = intPtr(maxTitle)
+	item.Properties["body"].MaxLength = intPtr(maxBody)
+	item.Properties["detail"].MaxLength = intPtr(maxDetail)
+	loosen(item.Properties["relates_to"].Items)
+	return s, nil
+}
+
+func searchSchema() (*jsonschema.Schema, error) {
+	s, err := jsonschema.For[SearchInput](nil)
+	if err != nil {
+		return nil, fmt.Errorf("mcpserver: search_brain schema: %w", err)
+	}
+	loosen(s)
+	delete(s.Properties, "author")
+	return s, nil
+}
+
+func deleteSchema() (*jsonschema.Schema, error) {
+	s, err := jsonschema.For[DeleteInput](nil)
+	if err != nil {
+		return nil, fmt.Errorf("mcpserver: delete_entry schema: %w", err)
+	}
+	loosen(s)
+	return s, nil
+}
+
+// securitySchemes declares per-tool OAuth for ChatGPT, which asks for
+// per-tool declarations "even if the entire server uses the same policy".
+// The Go SDK's Tool has no such field, so it goes in _meta, where the M0
+// stub put it and ChatGPT accepted it (developers.openai.com/plugins/build/auth,
+// checked 10 Dec 2026: its examples show _meta.securitySchemes).
+func securitySchemes(scopes ...string) mcp.Meta {
+	return mcp.Meta{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": scopes}}}
+}
+
+// tools holds what the tool handlers need.
+type tools struct {
+	store               *store.Store
+	mode                Mode
+	zone                *time.Location
+	now                 func() time.Time
+	logf                func(string, ...any)
+	resourceMetadataURL string
+}
+
+// register adds the three M1 tools. Every tool sets a title and all four
+// annotations: Claude's directory requires a title and the applicable hints
+// (claude.com/docs/connectors/building/review-criteria, checked 10 Dec
+// 2026), and the SDK reads an unset destructiveHint or openWorldHint as
+// true (docs/M0-notes.md section 1).
+func (t *tools) register(s *mcp.Server) error {
+	sync, err := syncSchema(t.mode)
+	if err != nil {
+		return err
+	}
+	search, err := searchSchema()
+	if err != nil {
+		return err
+	}
+	del, err := deleteSchema()
+	if err != nil {
+		return err
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read", "write"), Name: "sync_research", Title: "Save research to Nōmiso",
+		Description: t.mode.Sync, InputSchema: sync,
+		Annotations: &mcp.ToolAnnotations{Title: "Save research to Nōmiso", ReadOnlyHint: false,
+			DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.sync)
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read"), Name: "search_brain", Title: "Search Nōmiso",
+		Description: t.mode.Search, InputSchema: search,
+		Annotations: &mcp.ToolAnnotations{Title: "Search Nōmiso", ReadOnlyHint: true,
+			DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.search)
+	// Withdrawing changes an existing entry, so it is destructive (PRD 8).
+	// Withdrawing twice changes nothing more, so it is idempotent.
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read", "write"), Name: "delete_entry", Title: "Withdraw a Nōmiso entry",
+		Description: t.mode.Delete, InputSchema: del,
+		Annotations: &mcp.ToolAnnotations{Title: "Withdraw a Nōmiso entry", ReadOnlyHint: false,
+			DestructiveHint: boolPtr(true), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.delete)
+	return nil
+}
+
+// errNoGrant is a request that reached a tool without a verified token. The
+// HTTP handler makes that impossible; this is the guard if it ever is not.
+var errNoGrant = errors.New("not signed in to Nōmiso; reconnect the connector")
+
+// grantOf returns the verified token's grant (see bridge in http.go).
+func grantOf(req *mcp.CallToolRequest) (oauth.Grant, error) {
+	if req == nil || req.Extra == nil || req.Extra.TokenInfo == nil {
+		return oauth.Grant{}, errNoGrant
+	}
+	g, ok := req.Extra.TokenInfo.Extra[grantKey].(oauth.Grant)
+	if !ok || g.Person.ID == 0 {
+		return oauth.Grant{}, errNoGrant
+	}
+	return g, nil
+}
+
+// scopeError is a tool error for a token without the scope a tool needs.
+// Its _meta carries a WWW-Authenticate challenge, which ChatGPT uses to ask
+// the person to connect again with more access
+// (developers.openai.com/plugins/build/auth, checked 10 Dec 2026: an array
+// of challenge strings, each with error and error_description).
+func (t *tools) scopeError(need string) *mcp.CallToolResult {
+	msg := "This Nōmiso connection was granted " + map[string]string{"write": "read", "read": "write"}[need] +
+		" access only; " + need + " access is needed. Disconnect and connect Nōmiso again, allowing " + need + "."
+	challenge := fmt.Sprintf(`Bearer error="insufficient_scope", scope="read write", resource_metadata=%q, error_description=%q`,
+		t.resourceMetadataURL, "this tool needs the "+need+" scope")
+	return &mcp.CallToolResult{
+		IsError: true,
+		Content: []mcp.Content{&mcp.TextContent{Text: msg}},
+		Meta:    mcp.Meta{"mcp/www_authenticate": []string{challenge}},
+	}
+}
+
+// failed logs an unexpected error and returns one the assistant can show.
+func (t *tools) failed(what string, err error) error {
+	t.logf("mcp: %s: %v", what, err)
+	return fmt.Errorf("Nōmiso could not %s just now; try again in a minute", what)
+}
+
+func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput) (*mcp.CallToolResult, SyncOutput, error) {
+	g, err := grantOf(req)
+	if err != nil {
+		return nil, SyncOutput{}, err
+	}
+	if !g.CanWrite() {
+		return t.scopeError("write"), SyncOutput{}, nil
+	}
+	share, consent, err := t.shareOf(in.Share)
+	if err != nil {
+		return nil, SyncOutput{}, err
+	}
+	entries, err := checkEntries(in.Entries)
+	if err != nil {
+		return nil, SyncOutput{}, err
+	}
+	sourceRef := cut(clean(in.SourceRef), maxSourceRef)
+	convKey := strings.TrimSpace(in.ConversationKey)
+	if n := utf8.RuneCountInString(convKey); n > maxConversationKey || strings.IndexFunc(convKey, unicode.IsControl) >= 0 {
+		return nil, SyncOutput{}, fmt.Errorf("conversation_key must be at most %d characters, with no control characters; nothing was saved", maxConversationKey)
+	}
+	for name, v := range map[string]string{"source_ref": sourceRef, "conversation_key": convKey} {
+		if k := redact.Kinds(v); len(k) > 0 {
+			return nil, SyncOutput{}, fmt.Errorf("%s looks like it contains a credential (%s); remove it and try again. Nothing was saved", name, strings.Join(k, ", "))
+		}
+	}
+	source, err := t.sourceOf(ctx, g, req.Extra.Header.Get("User-Agent"))
+	if err != nil {
+		return nil, SyncOutput{}, t.failed("save", err)
+	}
+	res, err := t.store.SaveCapture(ctx, store.NewCapture{
+		PersonID: g.Person.ID, Via: "mcp", Source: source, SourceRef: sourceRef, Consent: consent, Share: share,
+		IdempotencyKey: idempotencyKey(g.Person.ID, share, sourceRef, convKey, entries), ConversationKey: convKey,
+		Entries: entries, DedupeKey: dedupeKey,
+	})
+	if err != nil {
+		return nil, SyncOutput{}, t.failed("save", err)
+	}
+	return nil, syncOutput(g.Person.Name, share, res), nil
+}
+
+// shareOf reads the share argument for the mode: whether the entries are
+// shared now, and the capture's consent (PRD 10.1). In ModeAsk every save
+// follows a yes or "nomiso sync", so it is explicit and shared; a draft is
+// refused rather than shared, because a draft means nobody asked.
+func (t *tools) shareOf(share string) (bool, string, error) {
+	share = strings.TrimSpace(share)
+	if !t.mode.Drafts() {
+		if share == "draft" {
+			return false, "", errors.New(`this Nōmiso server keeps no drafts, so nothing was saved. ` +
+				`Ask the user "Share this chat with Nōmiso? (yes / no)" and save only after yes; everything saved is shared with the team at once`)
+		}
+		return true, store.ConsentExplicit, nil
+	}
+	switch share {
+	case "now":
+		return true, store.ConsentExplicit, nil
+	case "draft":
+		return false, store.ConsentNone, nil
+	}
+	return false, "", errors.New(`share must be "now" (the user asked for this sync) or "draft"; nothing was saved`)
+}
+
+// checkEntries validates and trims the submitted entries (PRD sections 6,
+// 8 and 10.3). Any problem refuses the whole call, naming the entry.
+func checkEntries(in []EntryInput) ([]store.NewEntry, error) {
+	if len(in) < 1 || len(in) > maxEntries {
+		return nil, fmt.Errorf("send 1 to %d entries in one call, not %d; nothing was saved", maxEntries, len(in))
+	}
+	out := make([]store.NewEntry, len(in))
+	for i, e := range in {
+		ne := store.NewEntry{Kind: strings.TrimSpace(e.Kind), Evidence: strings.TrimSpace(e.Evidence),
+			Title: clean(e.Title), Body: strings.TrimSpace(e.Body), Detail: strings.TrimSpace(e.Detail)}
+		var problem string
+		switch {
+		case !slices.Contains(kinds, ne.Kind):
+			problem = fmt.Sprintf("kind %q is not one of %s", ne.Kind, strings.Join(kinds, ", "))
+		case !slices.Contains(evidences, ne.Evidence):
+			problem = fmt.Sprintf("evidence %q is not one of %s", ne.Evidence, strings.Join(evidences, ", "))
+		case ne.Title == "":
+			problem = "title is empty"
+		case ne.Body == "":
+			problem = "body is empty"
+		case utf8.RuneCountInString(ne.Title) > maxTitle:
+			problem = fmt.Sprintf("title is longer than %d characters", maxTitle)
+		case utf8.RuneCountInString(ne.Body) > maxBody:
+			problem = fmt.Sprintf("body is longer than %d characters", maxBody)
+		case utf8.RuneCountInString(ne.Detail) > maxDetail:
+			problem = fmt.Sprintf("detail is longer than %d characters", maxDetail)
+		}
+		for _, r := range e.RelatesTo {
+			if problem == "" && r.Relation != "" && !slices.Contains(relations, r.Relation) {
+				problem = fmt.Sprintf("relation %q is not one of %s", r.Relation, strings.Join(relations, ", "))
+			}
+		}
+		if problem == "" {
+			if k := redact.Kinds(strings.Join([]string{ne.Title, ne.Body, ne.Detail, e.ThreadHint}, "\n")); len(k) > 0 {
+				problem = fmt.Sprintf("it looks like it contains a credential (%s); remove it and try again", strings.Join(k, ", "))
+			}
+		}
+		if problem != "" {
+			return nil, fmt.Errorf("entry %d: %s. Nothing was saved", i+1, problem)
+		}
+		out[i] = ne
+	}
+	return out, nil
+}
+
+// clean trims and folds runs of white space (titles and chat titles are one
+// line).
+func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
+}
+
+// dedupeKey is what two entries of one conversation must share to count as
+// the same: the kind and the title, lower case, with punctuation and runs of
+// space ignored.
+func dedupeKey(kind, title string) string {
+	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return kind + "\x00" + strings.Join(words, " ")
+}
+
+// idempotencyKey identifies one sync request, so a repeat (a retry after a
+// timeout) returns the original result instead of saving again (PRD 8: "a
+// key derived from person, source_ref and entry content"). It also covers
+// whether the entries are shared and the conversation key, since a request
+// that differs in those is not a repeat.
+func idempotencyKey(personID int64, share bool, sourceRef, convKey string, entries []store.NewEntry) string {
+	b, _ := json.Marshal(struct {
+		Person    int64
+		Share     bool
+		SourceRef string
+		ConvKey   string
+		Entries   []store.NewEntry
+	}{personID, share, sourceRef, convKey, entries})
+	sum := sha256.Sum256(b)
+	return "mcp:" + hex.EncodeToString(sum[:])
+}
+
+func syncOutput(author string, share bool, res store.CaptureResult) SyncOutput {
+	out := SyncOutput{Author: author, Entries: make([]SyncedEntry, 0, len(res.Entries)), Repeated: res.Repeated}
+	saved, dups := 0, 0
+	for _, e := range res.Entries {
+		out.Entries = append(out.Entries, SyncedEntry{ID: e.ID, Status: e.Status, Kind: e.Kind, Title: e.Title,
+			AlreadySaved: e.Duplicate, ProposedDecision: e.Kind == "decision" && e.Status != store.StatusWithdrawn})
+		if e.Duplicate {
+			dups++
+		} else {
+			saved++
+		}
+	}
+	switch {
+	case res.Repeated:
+		out.Note = "This exact request was already received; nothing new was saved. The entries are as listed."
+	case share:
+		out.Note = fmt.Sprintf("Saved %d entries for %s, shared with the team now.", saved, author)
+	default:
+		out.Note = fmt.Sprintf("Saved %d entries for %s as drafts, which only %s can see.", saved, author, author)
+	}
+	if dups > 0 && !res.Repeated {
+		out.Note += fmt.Sprintf(" %d were already saved from this chat and were not saved again.", dups)
+	}
+	return out
+}
+
+func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchInput) (*mcp.CallToolResult, SearchOutput, error) {
+	g, err := grantOf(req)
+	if err != nil {
+		return nil, SearchOutput{}, err
+	}
+	if !g.Has("read") {
+		return t.scopeError("read"), SearchOutput{}, nil
+	}
+	q := store.SearchQuery{ReaderID: g.Person.ID, Text: in.Query, Kind: strings.TrimSpace(in.Kind),
+		Only: strings.TrimSpace(in.Only), Limit: in.Limit, RecentFrom: t.now().Add(-7 * 24 * time.Hour)}
+	switch {
+	case q.Limit <= 0:
+		q.Limit = defaultLimit
+	case q.Limit > maxLimit:
+		q.Limit = maxLimit
+	}
+	if q.Kind != "" && !slices.Contains(kinds, q.Kind) {
+		return nil, SearchOutput{}, fmt.Errorf("kind %q is not one of %s", q.Kind, strings.Join(kinds, ", "))
+	}
+	if q.Only != "" && !slices.Contains(store.OnlyFilters(), q.Only) {
+		return nil, SearchOutput{}, fmt.Errorf("only %q is not one of %s", q.Only, strings.Join(store.OnlyFilters(), ", "))
+	}
+	if since := strings.TrimSpace(in.Since); since != "" {
+		if q.Since, err = parseSince(since, t.zone); err != nil {
+			return nil, SearchOutput{}, err
+		}
+	}
+	person := strings.TrimSpace(in.Person)
+	if person == "" {
+		person = strings.TrimSpace(in.Author)
+	}
+	if person != "" {
+		p, err := t.store.PersonByName(ctx, person)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, SearchOutput{}, t.unknownPerson(ctx, person)
+		}
+		if err != nil {
+			return nil, SearchOutput{}, t.failed("search", err)
+		}
+		q.AuthorID = p.ID
+	}
+	hits, err := t.store.Search(ctx, q)
+	if err != nil {
+		return nil, SearchOutput{}, t.failed("search", err)
+	}
+	// Private: who searched and how many results, never the words. A search
+	// is not team-visible activity (it may come from a chat whose user
+	// later says no to sharing).
+	if err := t.store.Audit(ctx, g.Person.ID, "mcp", "entry.search", fmt.Sprintf("%d results", len(hits))); err != nil {
+		return nil, SearchOutput{}, t.failed("search", err)
+	}
+	out := SearchOutput{Results: make([]SearchResult, 0, len(hits))}
+	for _, h := range hits {
+		r := SearchResult{ID: h.ID, Author: h.Author, Date: h.Date, Kind: h.Kind, Evidence: h.Evidence, Status: h.Status,
+			Title: h.Title, Body: h.Body, Match: h.Snippet, Resolved: h.Resolved,
+			ProposedDecision: h.Kind == "decision" && !h.Confirmed}
+		r.Detail = cut(h.Detail, searchDetail)
+		r.DetailTruncated = r.Detail != h.Detail
+		out.Results = append(out.Results, r)
+	}
+	switch {
+	case len(hits) == 0:
+		out.Note = "No matching entries."
+	case store.FTSQuery(in.Query) == "":
+		out.Note = "Newest first."
+	}
+	return nil, out, nil
+}
+
+// parseSince reads a date (YYYY-MM-DD, midnight in the team's zone) or an
+// RFC 3339 time.
+func parseSince(s string, zone *time.Location) (time.Time, error) {
+	if t, err := time.ParseInLocation("2006-01-02", s, zone); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("since %q is not a date like 2026-12-09", s)
+}
+
+// unknownPerson names the team, so the assistant can retry with a real name.
+func (t *tools) unknownPerson(ctx context.Context, name string) error {
+	people, err := t.store.People(ctx)
+	if err != nil {
+		return t.failed("search", err)
+	}
+	names := make([]string, 0, len(people))
+	for _, p := range people {
+		names = append(names, p.Name)
+	}
+	return fmt.Errorf("no teammate is called %q; the team is: %s", name, strings.Join(names, ", "))
+}
+
+func (t *tools) delete(ctx context.Context, req *mcp.CallToolRequest, in DeleteInput) (*mcp.CallToolResult, DeleteOutput, error) {
+	g, err := grantOf(req)
+	if err != nil {
+		return nil, DeleteOutput{}, err
+	}
+	if !g.CanWrite() {
+		return t.scopeError("write"), DeleteOutput{}, nil
+	}
+	changed, err := t.store.WithdrawEntry(ctx, g.Person.ID, in.EntryID, "mcp")
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, DeleteOutput{}, fmt.Errorf("entry %d is not one of %s's entries; only your own entries can be withdrawn", in.EntryID, g.Person.Name)
+	}
+	if err != nil {
+		return nil, DeleteOutput{}, t.failed("withdraw the entry", err)
+	}
+	out := DeleteOutput{ID: in.EntryID, Status: store.StatusWithdrawn, Note: fmt.Sprintf("Entry %d is withdrawn: its text is gone and it no longer appears in search.", in.EntryID)}
+	if !changed {
+		out.Note = fmt.Sprintf("Entry %d was already withdrawn.", in.EntryID)
+	}
+	return nil, out, nil
+}

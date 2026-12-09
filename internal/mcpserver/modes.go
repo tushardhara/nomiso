@@ -1,0 +1,104 @@
+package mcpserver
+
+import (
+	"fmt"
+	"strings"
+)
+
+// EnvCaptureMode selects the capture mode: what the server tells assistants
+// about when to save (its instructions and tool descriptions).
+const EnvCaptureMode = "NOMISO_CAPTURE_MODE"
+
+// Capture modes. Every text an assistant reads about capture lives in this
+// file, so a mode can change without touching the tools.
+const (
+	// ModeAsk is the default since 10 Dec 2026 (Tushar): in a work chat the
+	// assistant asks once, at the end of its first reply, whether to share
+	// the chat. After yes it saves by itself, shared at once; after no it
+	// leaves the chat alone. There are no drafts.
+	ModeAsk = "ask"
+	// ModeAsked is PRD v0.3 Appendix A: save when the user types "nomiso
+	// sync" or asks, shared at once; anything saved unasked is a draft that
+	// only its author sees.
+	ModeAsked = "asked"
+)
+
+// Mode is the text of one capture mode.
+type Mode struct {
+	Name         string
+	Instructions string // sent to clients as the server instructions
+	// Tool descriptions.
+	Sync, Search, Delete string
+	// Share describes sync_research's share argument. Empty: the mode keeps
+	// no drafts, the argument is not offered, and every save is shared.
+	Share           string
+	ConversationKey string // describes sync_research's conversation_key
+}
+
+// Drafts reports whether the mode lets an assistant save a draft.
+func (m Mode) Drafts() bool { return m.Share != "" }
+
+const (
+	searchDescription = `Search the Playable team's shared Nōmiso memory: findings, hypotheses, experiment results, decisions and open questions, each with its author and date. ` +
+		`Use it to check what the team already knows before researching a topic, and to answer questions such as "what is <teammate> working on?". ` +
+		`query: words to look for; leave it empty to list the newest entries first. person: a teammate's name, for their entries only. ` +
+		`since: a date (YYYY-MM-DD), for entries from that day on. kind and only narrow the results further.`
+	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
+		`Its title and text are removed and it no longer appears in search; the id stays, so earlier references show it as withdrawn. ` +
+		`Entries by other people cannot be withdrawn.`
+	conversationKeyDescription = `an id for this chat: make up a short one at the first save and send it unchanged with every later save from the same chat ` +
+		`(at most 128 characters). An entry already saved from this chat is not saved twice.`
+)
+
+var modes = map[string]Mode{
+	ModeAsk: {
+		Name: ModeAsk,
+		Instructions: `You have a Nōmiso connector: the shared research memory of the Playable founding team. Everything saved to it is shared with the whole team at once. ` +
+			`In a chat about Playable work, answer the user's first message, then end that first reply by asking once: "Share this chat with Nōmiso? (yes / no)". ` +
+			`Never ask before answering, never ask twice, and never ask in a personal chat (travel, health, money, family). ` +
+			`If the user says yes, call sync_research by yourself for the rest of this chat whenever your reply holds a finding, hypothesis, experiment result, proposed decision or open question, ` +
+			`passing the same conversation_key every time. ` +
+			`If the user says no, or does not answer, do not call Nōmiso tools in this chat unless the user asks you to. ` +
+			`If the user types "nomiso sync" in any chat, call sync_research once with this chat's findings. ` +
+			`To answer questions such as "what is a teammate working on?", or to check what the team already knows before researching a Playable topic, call search_brain. ` +
+			`Never include personal topics or credentials. Mark evidence honestly: "ai_suggestion" for your own ideas, "tested" only if the user ran or measured it.`,
+		Sync: `Save findings, hypotheses, experiment results, proposed decisions and open questions from this chat to the Playable team's shared Nōmiso memory. ` +
+			`Use it after the user said yes to sharing this chat, or typed "nomiso sync". Everything saved is shared with the whole team at once; there are no drafts. ` +
+			`Send 1 to 10 entries per call, with the same conversation_key on every call from this chat. ` +
+			`The author is always the signed-in user. A decision is stored as a proposal until a founder confirms it. Never include personal topics or credentials.`,
+		Search:          searchDescription + ` Returns shared entries.`,
+		Delete:          deleteDescription,
+		ConversationKey: conversationKeyDescription,
+	},
+	ModeAsked: {
+		Name: ModeAsked,
+		// PRD Appendix A, word for word.
+		Instructions: `You have a Nōmiso connector for the Playable founding team. Before starting research on a Playable topic, call search_brain to check what the team already knows, and mention anything relevant. ` +
+			`When the user types "nomiso sync" or asks you to log something, call sync_research once with the findings, hypotheses, experiment results, proposed decisions and open questions from this conversation, with share set to "now". ` +
+			`At the natural end of a conversation about Playable work, you may offer once to sync it. Do not sync without being asked. If you do save something unasked, use share set to "draft". ` +
+			`Never include personal topics such as travel, health, money or family, and never include credentials. ` +
+			`Mark evidence honestly: "ai_suggestion" for your own ideas, "tested" only if the user ran or measured it.`,
+		Sync: `Save findings, hypotheses, experiment results, proposed decisions and open questions from this conversation to the Playable team's shared Nōmiso memory. ` +
+			`Call it once per sync with all entries (1 to 10), so the user confirms at most once. ` +
+			`Use share "now" only when the user asked for the sync in this conversation (for example typed "nomiso sync"); otherwise "draft", which only the user can see. ` +
+			`Send the same conversation_key on every call from this conversation. ` +
+			`The author is always the signed-in user. A decision is stored as a proposal until a founder confirms it. Never include personal topics or credentials.`,
+		Search:          searchDescription + ` Returns shared entries, and the user's own drafts marked as drafts.`,
+		Delete:          deleteDescription,
+		Share:           `"now" if the user asked for this sync in this conversation, otherwise "draft"`,
+		ConversationKey: conversationKeyDescription,
+	},
+}
+
+// ModeFor returns the named capture mode; "" is ModeAsk.
+func ModeFor(name string) (Mode, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = ModeAsk
+	}
+	m, ok := modes[name]
+	if !ok {
+		return Mode{}, fmt.Errorf("mcpserver: %s=%q: want %q or %q", EnvCaptureMode, name, ModeAsk, ModeAsked)
+	}
+	return m, nil
+}
