@@ -18,6 +18,7 @@ Nōmiso (脳みそ, "brains") is the shared research memory of the three Playabl
 | [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
 | [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan for M1 to M3, with its status table |
 | [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |
+| [docs/prompts/M0-no-typing.md](docs/prompts/M0-no-typing.md) | The prompt for the follow-up test: can capture work with no typing at all |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents working in this repo |
 
 ## Layout
