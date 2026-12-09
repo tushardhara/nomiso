@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/scripts/hook-probe.sh",
+            "args": ["claude-code", "Stop"],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/scripts/hook-probe.sh",
+            "args": ["claude-code", "SessionEnd"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
