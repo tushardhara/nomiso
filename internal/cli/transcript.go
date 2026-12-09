@@ -182,7 +182,11 @@ func record(label, text string, limit int) string {
 	if n := 4 * 2 * limit; len(text) > n { // at most 4 bytes a character
 		text = strings.ToValidUTF8(text[:n], "")
 	}
-	text = entrycheck.Cut(text, 2*limit)
+	if cut := entrycheck.Cut(text, 2*limit); cut != text {
+		// The window may end inside a credential, too short then to be
+		// recognised; it ends at the last space instead.
+		text = dropPartialToken(cut)
+	}
 	text = scrub(text)
 	if cut := entrycheck.Cut(text, limit); cut != text {
 		text = cut + " […]"
@@ -287,13 +291,17 @@ func scrubMember(name, s string) string {
 	return s
 }
 
+// maxPartial bounds what dropPartialToken removes: a run of non-space
+// characters longer than this (minified JSON, a data blob) is not one
+// credential, and losing all of it would lose the text.
+const maxPartial = 256
+
 // dropPartialToken removes the run of non-space characters at the end of a
 // text that was cut, which may be the first part of a credential too short
-// to be recognised.
+// to be recognised; of a longer run, it removes the last maxPartial bytes.
 func dropPartialToken(s string) string {
-	i := strings.LastIndexAny(s, " \t\r\n")
-	if i < 0 {
-		return ""
+	if i := strings.LastIndexAny(s, " \t\r\n"); i >= 0 && len(s)-i-1 <= maxPartial {
+		return s[:i+1]
 	}
-	return s[:i+1]
+	return strings.ToValidUTF8(s[:max(0, len(s)-maxPartial)], "")
 }

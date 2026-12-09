@@ -962,6 +962,41 @@ func TestToolInputSecretsRedacted(t *testing.T) {
 	}
 }
 
+// Review finding (low): record redacts a window of twice the kept length,
+// then cuts. A token cut in half at the window's edge is not recognised,
+// and when redaction earlier in the window shortens the text, its first
+// half lands in the kept part. The window now ends at a space.
+func TestRecordDropsTokenCutAtWindow(t *testing.T) {
+	key := "-----BEGIN RSA PRIVATE KEY-----\n" + strings.Join(fakePEMLines(14), "\n") + "\n-----END RSA PRIVATE KEY-----"
+	token := "gh" + "p_" + strings.Repeat("aB3dE6", 6)
+	window := 2 * maxResultChars
+	filler := strings.Repeat("x", window-len([]rune(key))-1-15)
+	text := key + " " + filler + " " + token + " after"
+	if i := strings.Index(text, token); i >= window || i+len(token) <= window {
+		t.Fatalf("token at %d, window %d", i, window)
+	}
+	got := record("Result: ", text, maxResultChars)
+	if strings.Contains(got, "gh"+"p_") || strings.Contains(got, "aB3dE6") {
+		t.Fatalf("part of the token kept: %q", got)
+	}
+	if !strings.Contains(got, "[redacted private key]") || !strings.Contains(got, "xxxx") {
+		t.Fatalf("record = %q", got)
+	}
+	// Minified, with no space before the token: the last bytes go.
+	key = "-----BEGIN RSA PRIVATE KEY-----\n" + strings.Join(fakePEMLines(6), "\n") + "\n-----END RSA PRIVATE KEY-----"
+	text = key + `{"a":"` + strings.Repeat("x", window-len([]rune(key))-6-7-15) + `","t":"` + token + `"}`
+	if i := strings.Index(text, token); i >= window || i+len(token) <= window {
+		t.Fatalf("token at %d, window %d", i, window)
+	}
+	if got := record("Result: ", text, maxResultChars); strings.Contains(got, "gh"+"p_") || !strings.Contains(got, `{"a":"xxx`) {
+		t.Fatalf("minified: %q", got)
+	}
+	// A long run without spaces is kept in part, not dropped whole.
+	if got := record("Result: ", strings.Repeat("y", 5000), maxResultChars); got != "Result: "+strings.Repeat("y", maxResultChars)+" […]" {
+		t.Fatalf("long run: %q", got[:40])
+	}
+}
+
 func TestBackoff(t *testing.T) {
 	for attempt, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 5: 16 * time.Minute, 20: 6 * time.Hour} {
 		if got := backoff(attempt); got != want {
