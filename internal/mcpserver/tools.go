@@ -430,6 +430,11 @@ func cut(s string, n int) string {
 // dedupeKey is what two entries of one conversation must share to count as
 // the same: the kind and the title, lower case, with punctuation and runs of
 // space ignored.
+//
+// Do not change what it returns: withdrawn entries are matched only by a
+// salted hash of it (store migration 0006), so a new key would let every
+// withdrawn entry be saved again. That is also why it keeps splitting on
+// combining marks, unlike store.FTSQuery.
 func dedupeKey(kind, title string) string {
 	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	return kind + "\x00" + strings.Join(words, " ")
