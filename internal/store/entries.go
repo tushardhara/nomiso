@@ -489,8 +489,9 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 // FTSQuery turns free text into an FTS5 query that cannot be read as FTS5
 // syntax: each word (letters, digits and combining marks only) is quoted and
 // matched as a prefix, and the words are ORed, so bm25 ranks entries that
-// match more of them first. Words of one character are dropped and at most
-// 16 are kept. It returns "" if no word is left.
+// match more of them first. Words of fewer than two letters or digits
+// (marks not counted) are dropped and at most 16 are kept. It returns "" if
+// no word is left.
 //
 // A combining mark belongs to the word it is in, so "résumé" typed in
 // decomposed form (e + U+0301) stays one word instead of "re" and "sume".
@@ -505,7 +506,7 @@ func FTSQuery(text string) string {
 	})
 	var terms []string
 	for _, w := range words {
-		if utf8.RuneCountInString(w) < 2 {
+		if utf8.RuneCountInString(w)-markCount(w) < 2 {
 			continue
 		}
 		terms = append(terms, `"`+w+`"*`)
@@ -514,6 +515,16 @@ func FTSQuery(text string) string {
 		}
 	}
 	return strings.Join(terms, " OR ")
+}
+
+func markCount(w string) int {
+	n := 0
+	for _, r := range w {
+		if unicode.IsMark(r) {
+			n++
+		}
+	}
+	return n
 }
 
 // PersonByName returns the person with that short name, enabled or not, or

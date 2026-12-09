@@ -592,7 +592,11 @@ func TestSearchVisibility(t *testing.T) {
 // dropped.
 func TestSearchCombiningMarks(t *testing.T) {
 	const nfd, ypo = "résumé", "aͅb"
-	for in, want := range map[string]string{nfd: `"` + nfd + `"*`, ypo: `"` + ypo + `"*`, "Résumé": `"résumé"*`} {
+	// The one-character rule counts letters and digits, not marks: "é" is
+	// dropped whether it is typed composed or as e + U+0301, and marks alone
+	// are no word.
+	for in, want := range map[string]string{nfd: `"` + nfd + `"*`, ypo: `"` + ypo + `"*`, "Résumé": `"résumé"*`,
+		"\u00e9": "", "e\u0301": "", "\u0345\u0345": "", "\u0301\u0301": "", "e\u0301 x": ""} {
 		if got := FTSQuery(in); got != want {
 			t.Errorf("FTSQuery(%q) = %q, want %q", in, got, want)
 		}
@@ -636,7 +640,8 @@ func TestSearchTextIsNotSyntax(t *testing.T) {
 	defer s.Close()
 	ada, _ := searchSetup(t, s, &clock)
 	for _, q := range []string{`risk-free`, `title:pricing`, `"unbalanced`, `pricing AND`, `NOT pricing`, `*`, `pric*`,
-		`NEAR(a b)`, `a OR`, `^pricing`, `(`, `'; DROP TABLE entries; --`, `ü ñ 日本`, `a`} {
+		`NEAR(a b)`, `a OR`, `^pricing`, `(`, `'; DROP TABLE entries; --`, `ü ñ 日本`, `a`,
+		"e\u0301", "\u0345\u0345", "\u0301\u0301", "x\u0301\u0301\u0301"} {
 		if _, err := s.Search(context.Background(), SearchQuery{ReaderID: ada.ID, Text: q, Limit: 5}); err != nil {
 			t.Errorf("Search(%q): %v", q, err)
 		}
