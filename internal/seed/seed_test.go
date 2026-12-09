@@ -567,8 +567,11 @@ func TestLoadUnplaced(t *testing.T) {
 	s := openStore(t)
 	res := load(t, s, Options{Unplaced: true})
 	k := M2().AnswerKey()
-	if len(res.Entries) != k.Counts.Stored || len(res.Threads) != 0 || res.Links != 0 {
+	if len(res.Entries) != k.Counts.Stored || len(res.Threads) != 0 || res.Links != 0 || !res.Unplaced {
 		t.Fatalf("result = %+v", res)
+	}
+	if again, err := Load(context.Background(), s, M2(), Options{}); err != nil || !again.AlreadyLoaded || !again.Unplaced {
+		t.Fatalf("load after an unplaced load = %+v, %v", again, err)
 	}
 	for q, want := range map[string]int{
 		`SELECT COUNT(*) FROM threads`:                                0,

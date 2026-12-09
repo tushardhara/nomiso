@@ -11,6 +11,12 @@
 // Loading is deterministic: every write goes through the store's own
 // functions on a clock set to the dataset's times, so two loads into fresh
 // databases are identical, row for row.
+//
+// The times are fixed (16 Nov to 3 Dec 2026). Harnesses use the store with
+// a clock pinned near the end of the dataset, not a running nomisod: on a
+// real clock, draft retention (14 days) deletes the dataset's draft at the
+// first hourly run, and 7-day windows (the search recency boost, job review)
+// see nothing.
 package seed
 
 import (
@@ -323,12 +329,15 @@ type Result struct {
 	Dataset string
 	// AlreadyLoaded: the dataset was loaded before and nothing changed.
 	AlreadyLoaded bool
-	People        int
-	Captures      int
-	Entries       map[string]int64 // entry key -> entry id, for every stored entry
-	Threads       map[string]int64 // slug -> thread id
-	Links         int
-	Rejected      []Rejection
+	// Unplaced: the entries are in no thread and there are no links, from
+	// this load or, with AlreadyLoaded, the earlier one.
+	Unplaced bool
+	People   int
+	Captures int
+	Entries  map[string]int64 // entry key -> entry id, for every stored entry
+	Threads  map[string]int64 // slug -> thread id
+	Links    int
+	Rejected []Rejection
 }
 
 // Rejection is a capture the server's secret patterns refused (PRD 10.3).
@@ -371,16 +380,19 @@ func Load(ctx context.Context, st *store.Store, ds Dataset, opts Options) (Resul
 		}
 	}
 	if ours > 0 {
-		done, err := st.Audited(ctx, loadedAction, ds.Name)
-		if err != nil {
-			return Result{}, fmt.Errorf("seed: %w", err)
-		}
-		if done && ours == len(ds.Authors) {
-			res.AlreadyLoaded = true
-			return res, nil
+		for _, unplaced := range []bool{false, true} {
+			done, err := st.Audited(ctx, loadedAction, loadedTarget(ds.Name, unplaced))
+			if err != nil {
+				return Result{}, fmt.Errorf("seed: %w", err)
+			}
+			if done && ours == len(ds.Authors) {
+				res.AlreadyLoaded, res.Unplaced = true, unplaced
+				return res, nil
+			}
 		}
 		return Result{}, fmt.Errorf("seed: dataset %s: %w", ds.Name, ErrPartlyLoaded)
 	}
+	res.Unplaced = opts.Unplaced
 	if others > 0 && !opts.Force {
 		return Result{}, fmt.Errorf("seed: dataset %s: %w (%d of them); use a scratch database, or force", ds.Name, ErrHasPeople, others)
 	}
@@ -498,15 +510,22 @@ func Load(ctx context.Context, st *store.Store, ds Dataset, opts Options) (Resul
 	}
 
 	// The last write marks the load as finished.
-	if err := w.AuditAction(ctx, server, loadedAction, ds.Name); err != nil {
+	if err := w.AuditAction(ctx, server, loadedAction, loadedTarget(ds.Name, opts.Unplaced)); err != nil {
 		return Result{}, fmt.Errorf("seed: %w", err)
 	}
 	return res, nil
 }
 
-// loadedAction is the audit action Load writes last, with the dataset's name
-// as target: its presence means the load finished.
+// loadedAction is the audit action Load writes last, with loadedTarget as
+// target: its presence means the load finished.
 const loadedAction = "seed.loaded"
+
+func loadedTarget(name string, unplaced bool) string {
+	if unplaced {
+		return name + " unplaced"
+	}
+	return name
+}
 
 // Key is the answer key: what a perfect system would conclude from the
 // dataset. It is written to testdata/<name>_answer_key.json.

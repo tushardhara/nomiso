@@ -91,4 +91,8 @@ func TestSeed(t *testing.T) {
 	if code, out, errOut := run(t, db, "seed", "-force", "-unplaced"); code != 0 || !strings.Contains(out, "0 threads, 0 links") {
 		t.Fatalf("forced unplaced seed: code=%d out=%q err=%q", code, out, errOut)
 	}
+	// Seeding again says which way it was loaded.
+	if code, out, _ := run(t, db, "seed", "-force"); code != 0 || !strings.Contains(out, "already loaded") || !strings.Contains(out, "unplaced") {
+		t.Fatalf("seed after an unplaced seed: code=%d out=%q", code, out)
+	}
 }

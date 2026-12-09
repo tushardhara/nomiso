@@ -177,7 +177,11 @@ func runSeed(ctx context.Context, dbPath string, args []string, stdout, stderr i
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	case res.AlreadyLoaded:
-		fmt.Fprintf(stdout, "dataset %s is already loaded in %s; nothing changed\n", ds.Name, dbPath)
+		mode := ""
+		if res.Unplaced {
+			mode = " (unplaced: no threads, no links)"
+		}
+		fmt.Fprintf(stdout, "dataset %s is already loaded in %s%s; nothing changed\n", ds.Name, dbPath, mode)
 		return 0
 	}
 	fmt.Fprintf(stdout, "loaded dataset %s into %s: %d people, %d captures, %d entries, %d threads, %d links\n",
