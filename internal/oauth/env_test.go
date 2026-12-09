@@ -202,7 +202,13 @@ func (b *browser) signInPage(q url.Values) (*httptest.ResponseRecorder, string) 
 // response (the redirect to the client) and the wait page.
 func (b *browser) signIn(raw string) (final, wait *httptest.ResponseRecorder) {
 	b.e.t.Helper()
-	wait = b.do("POST", "/signin", url.Values{"email": {"ada@example.com"}, "oauth_request": {raw}})
+	return b.signInAs("ada@example.com", raw)
+}
+
+// signInAs is signIn for any registered address.
+func (b *browser) signInAs(email, raw string) (final, wait *httptest.ResponseRecorder) {
+	b.e.t.Helper()
+	wait = b.do("POST", "/signin", url.Values{"email": {email}, "oauth_request": {raw}})
 	if wait.Code != http.StatusOK {
 		b.e.t.Fatalf("start sign-in: %d %s", wait.Code, wait.Body)
 	}

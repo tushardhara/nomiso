@@ -75,6 +75,10 @@ func TestPublicAddr(t *testing.T) {
 		"fe80::1%eth0":          false,
 		"100::1":                false,
 		"3fff::1":               false,
+		"::127.0.0.1":           false, // IPv4-compatible, deprecated
+		"::10.0.0.1":            false,
+		"::8.8.8.8":             false,
+		"4000::1":               false, // outside 2000::/3
 		"2a00:1450:4001:80b::e": true,
 	}
 	for s, want := range cases {

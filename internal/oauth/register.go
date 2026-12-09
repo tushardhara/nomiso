@@ -23,11 +23,6 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		tooMany(w, retry)
 		return
 	}
-	if ok, retry := s.registerAll.allow("all", now); !ok {
-		s.logf("oauth: register: server-wide limit of %d an hour reached", registerPerHour)
-		tooMany(w, retry)
-		return
-	}
 	var req struct {
 		RedirectURIs            []string `json:"redirect_uris"`
 		ClientName              string   `json:"client_name"`
@@ -48,6 +43,13 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 				"redirect URI not allowed: only Claude's and ChatGPT's callbacks and loopback addresses are accepted")
 			return
 		}
+	}
+	// Counted only for a registration that would be stored, so junk
+	// requests cannot use up everyone's hourly budget.
+	if ok, retry := s.registerAll.allow("all", now); !ok {
+		s.logf("oauth: register: server-wide limit of %d an hour reached", registerPerHour)
+		tooMany(w, retry)
+		return
 	}
 	c := store.OAuthClient{ID: "nmc_" + randomToken()[:22], Name: cleanName(req.ClientName), RedirectURIs: req.RedirectURIs}
 	if err := s.store.CreateOAuthClient(r.Context(), c); err != nil {

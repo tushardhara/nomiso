@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -201,5 +202,68 @@ func TestDisabledPersonCannotRefresh(t *testing.T) {
 	}
 	if status, body := e.postToken(codeExchange(cb, nil)); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
 		t.Fatalf("code for a disabled person: %d %v", status, body)
+	}
+}
+
+// Each person's token resolves to that person (ported from M0's
+// TestTokenMapsToUser). PR 4's authorisation tests rest on this.
+func TestTokenMapsToPerson(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.st.AddPerson(context.Background(), "bo", "bo@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, email := range []string{"ada@example.com", "bo@example.com"} {
+		b := e.browser()
+		_, raw := b.signInPage(authorizeQuery(chatgptClientID, chatgptCB, verifier, nil))
+		final, _ := b.signInAs(email, raw)
+		tok := e.exchange(chatgptClientID, chatgptCB, verifier, mustRedirect(t, final))
+		g, err := e.srv.Verify(context.Background(), tok.access)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[email] = g.Person.Name
+	}
+	if got["ada@example.com"] != "ada" || got["bo@example.com"] != "bo" {
+		t.Fatalf("tokens map to %v", got)
+	}
+}
+
+// Concurrent uses of one refresh token: exactly one rotates it; the others
+// count as reuse, so the family ends up revoked.
+func TestConcurrentRefresh(t *testing.T) {
+	e := newEnv(t)
+	tok := e.exchange(chatgptClientID, chatgptCB, verifier, e.connect(chatgptClientID, chatgptCB, verifier))
+	const n = 8
+	statuses := make(chan int, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			r := httptest.NewRequest("POST", testPublicURL+"/token", strings.NewReader(url.Values{
+				"grant_type": {"refresh_token"}, "refresh_token": {tok.refresh}, "client_id": {chatgptClientID},
+			}.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			e.mux.ServeHTTP(w, r)
+			statuses <- w.Code
+		})
+	}
+	wg.Wait()
+	close(statuses)
+	ok := 0
+	for s := range statuses {
+		switch s {
+		case http.StatusOK:
+			ok++
+		case http.StatusBadRequest:
+		default:
+			t.Fatalf("status %d", s)
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("%d of %d concurrent refreshes succeeded, want exactly 1", ok, n)
+	}
+	if e.auditCount("oauth.refresh") != 1 || e.auditCount("oauth.refresh.reuse") != 1 {
+		t.Fatalf("audit: refresh %d, reuse %d", e.auditCount("oauth.refresh"), e.auditCount("oauth.refresh.reuse"))
 	}
 }

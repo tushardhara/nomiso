@@ -211,3 +211,18 @@ func TestHeaderClientIP(t *testing.T) {
 		}
 	}
 }
+
+// Refused registrations do not use up the server-wide budget.
+func TestRegisterJunkDoesNotSpendBudget(t *testing.T) {
+	e := newEnv(t)
+	for i := range registerPerHour + 10 {
+		r := httptest.NewRequest("POST", testPublicURL+"/register", strings.NewReader(`{"redirect_uris":["https://evil.example/cb"]}`))
+		r.RemoteAddr = fmt.Sprintf("203.0.113.%d:1", i%250)
+		w := httptest.NewRecorder()
+		e.mux.ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("junk registration %d: %d", i+1, w.Code)
+		}
+	}
+	e.register(claudeCB)
+}

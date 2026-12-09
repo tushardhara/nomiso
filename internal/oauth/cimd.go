@@ -271,11 +271,19 @@ var specialUse = func() []netip.Prefix {
 	return ps
 }()
 
+// globalUnicast6 is the only IPv6 block allocated for global unicast
+// (RFC 4291 section 2.4). Anything outside it, such as the deprecated
+// IPv4-compatible ::a.b.c.d, is refused.
+var globalUnicast6 = netip.MustParsePrefix("2000::/3")
+
 // PublicAddr reports whether a is a globally routable unicast address that
 // is not special-use: the only addresses a metadata fetch may dial.
 func PublicAddr(a netip.Addr) bool {
 	a = a.Unmap()
 	if !a.IsValid() || a.Zone() != "" || !a.IsGlobalUnicast() || a.IsPrivate() {
+		return false
+	}
+	if a.Is6() && !globalUnicast6.Contains(a) {
 		return false
 	}
 	for _, p := range specialUse {
