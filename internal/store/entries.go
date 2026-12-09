@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/tushardhara/nomiso/internal/entrycheck"
 )
 
 // Entry statuses (PRD section 6) and capture consents (PRD 10.1).
@@ -36,16 +38,11 @@ const (
 const visibleTo = `(e.status = 'shared' OR (e.status = 'draft' AND e.author_id = ?))`
 
 // NewEntry is one entry of a capture about to be stored. Callers validate
-// it first; the table's CHECK constraints are the last line.
-type NewEntry struct {
-	Kind, Evidence, Title, Body, Detail string
-	// ThreadHint is a thread id or title an assistant suggested for the
-	// entry (sync_research's thread_hint). It is not stored on the entry:
-	// it goes, as a hint, with the entry's job place when the entry is
-	// shared (entryShared). It is not part of what identifies a request
-	// (json "-").
-	ThreadHint string `json:"-"`
-}
+// it first (entrycheck.Check); the table's CHECK constraints are the last
+// line. It is entrycheck's Entry, defined there so that the nomiso CLI can
+// check entries without importing the store and its SQLite; its ThreadHint
+// goes with the entry's job place when it is shared (entryShared).
+type NewEntry = entrycheck.Entry
 
 // NewCapture is one capture event (a sync, a paste, a hook chunk) with its
 // entries, as SaveCapture stores it.

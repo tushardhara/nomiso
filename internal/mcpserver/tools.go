@@ -10,26 +10,22 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tushardhara/nomiso/internal/entrycheck"
 	"github.com/tushardhara/nomiso/internal/oauth"
-	"github.com/tushardhara/nomiso/internal/redact"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// Limits (PRD section 8). The entry limits are in internal/entrycheck.
+// Limits (PRD section 8). The entry, source_ref and conversation_key limits
+// are in internal/entrycheck, shared with the paste box and the REST ingest.
 const (
-	maxSourceRef       = 200 // longer chat titles are cut, not refused
-	maxConversationKey = 128
-	defaultLimit       = 10
-	maxLimit           = 25
-	searchDetail       = 500 // characters of detail a search result carries
-	maxRelated         = 3   // related entries per saved entry (PRD 8)
+	defaultLimit = 10
+	maxLimit     = 25
+	searchDetail = 500 // characters of detail a search result carries
+	maxRelated   = 3   // related entries per saved entry (PRD 8)
 )
 
 // SyncInput is the sync_research argument object (PRD section 8). It has no
@@ -190,7 +186,7 @@ func syncSchema(m Mode) (*jsonschema.Schema, error) {
 		delete(s.Properties, "share")
 	}
 	s.Properties["conversation_key"].Description = m.ConversationKey
-	s.Properties["conversation_key"].MaxLength = intPtr(maxConversationKey)
+	s.Properties["conversation_key"].MaxLength = intPtr(entrycheck.MaxConversationKey)
 	entries := s.Properties["entries"]
 	entries.MinItems, entries.MaxItems = intPtr(1), intPtr(entrycheck.MaxPerCapture)
 	item := entries.Items
@@ -338,14 +334,14 @@ func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 	if err != nil {
 		return nil, SyncOutput{}, err
 	}
-	sourceRef := cut(entrycheck.Clean(in.SourceRef), maxSourceRef)
-	convKey := strings.TrimSpace(in.ConversationKey)
-	if n := utf8.RuneCountInString(convKey); n > maxConversationKey || strings.IndexFunc(convKey, unicode.IsControl) >= 0 {
-		return nil, SyncOutput{}, fmt.Errorf("conversation_key must be at most %d characters, with no control characters; nothing was saved", maxConversationKey)
+	sourceRef := entrycheck.SourceRef(in.SourceRef)
+	convKey, err := entrycheck.ConversationKey(in.ConversationKey)
+	if err != nil {
+		return nil, SyncOutput{}, err
 	}
 	for name, v := range map[string]string{"source_ref": sourceRef, "conversation_key": convKey} {
-		if k := redact.Kinds(v); len(k) > 0 {
-			return nil, SyncOutput{}, fmt.Errorf("%s looks like it contains a credential (%s); remove it and try again. Nothing was saved", name, strings.Join(k, ", "))
+		if err := entrycheck.Credentials(name, v); err != nil {
+			return nil, SyncOutput{}, err
 		}
 	}
 	source, err := t.sourceOf(ctx, g, req.Extra.Header.Get("User-Agent"))
@@ -424,49 +420,27 @@ func (t *tools) shareOf(share string) (bool, string, error) {
 	return false, "", errors.New(`share must be "now" (the user asked for this sync) or "draft"; nothing was saved`)
 }
 
-// checkEntries validates and trims the submitted entries with entrycheck.Check
-// (PRD sections 6, 8 and 10.3). Any problem refuses the whole call, naming
-// the entry.
+// checkEntries validates and trims the submitted entries with
+// entrycheck.CheckAll (PRD sections 6, 8 and 10.3). Any problem refuses the
+// whole call, naming the entry. The thread hint is checked for credentials
+// and kept: the store queues job place with it when the entry is shared
+// (PR 15). relates_to is not used before links exist (PR 15), so its values
+// are not checked: an unused field must not cost the user the save.
 func checkEntries(in []EntryInput) ([]store.NewEntry, error) {
-	if len(in) < 1 || len(in) > entrycheck.MaxPerCapture {
-		return nil, fmt.Errorf("send 1 to %d entries in one call, not %d; nothing was saved", entrycheck.MaxPerCapture, len(in))
-	}
-	out := make([]store.NewEntry, len(in))
+	entries := make([]store.NewEntry, len(in))
 	for i, e := range in {
-		// relates_to is not used before links exist (PR 15), so its values
-		// are not checked: an unused field must not cost the user the save.
-		ne, err := entrycheck.Check(store.NewEntry{Kind: e.Kind, Evidence: e.Evidence, Title: e.Title, Body: e.Body, Detail: e.Detail},
-			e.ThreadHint)
-		if err != nil {
-			return nil, fmt.Errorf("entry %d: %v. Nothing was saved", i+1, err)
-		}
-		// The store queues job place with the hint when the entry is
-		// shared (PR 15).
-		ne.ThreadHint = e.ThreadHint
-		out[i] = ne
+		entries[i] = store.NewEntry{Kind: e.Kind, Evidence: e.Evidence, Title: e.Title, Body: e.Body, Detail: e.Detail,
+			ThreadHint: e.ThreadHint}
 	}
-	return out, nil
+	return entrycheck.CheckAll(entries)
 }
 
-func cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	return string([]rune(s)[:n])
-}
-
-// dedupeKey is what two entries of one conversation must share to count as
-// the same: the kind and the title, lower case, with punctuation and runs of
-// space ignored.
-//
-// Do not change what it returns: withdrawn entries are matched only by a
-// salted hash of it (store migration 0006), so a new key would let every
-// withdrawn entry be saved again. That is also why it keeps splitting on
-// combining marks, unlike store.FTSQuery.
-func dedupeKey(kind, title string) string {
-	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	return kind + "\x00" + strings.Join(words, " ")
-}
+// cut and dedupeKey are entrycheck's. dedupeKey must not change: see
+// entrycheck.DedupeKey (withdrawn tombstones hold a hash of it).
+var (
+	cut       = entrycheck.Cut
+	dedupeKey = entrycheck.DedupeKey
+)
 
 // idempotencyKey identifies one sync request, so a repeat (a retry after a
 // timeout) returns the original result instead of saving again (PRD 8: "a
