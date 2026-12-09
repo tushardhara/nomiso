@@ -6,7 +6,7 @@ A small self-hosted service: one Go server (`nomisod`) with one SQLite file, one
 
 ## Current milestone
 
-**M0: capture feasibility.** See `docs/PRD.md` section 17 and `docs/prompts/M0.md`. Do not start a later milestone unless the user says so.
+**M0 is closed** (9 Dec 2026). Its founder run is deferred, so the M0 gate is not evaluated yet. **Current work: M1, then M2 and M3**, in that order, per `docs/PRD.md` section 17 and the PR plan in `docs/prompts/M1-M3.md`. Do not start M4 or anything beyond M3 unless the user says so.
 
 ## Rules
 
