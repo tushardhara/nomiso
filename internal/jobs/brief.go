@@ -188,8 +188,10 @@ func PrepareMeeting(ctx context.Context, st *store.Store, ms Meetings, loc *time
 			return pb, fmt.Errorf("prepare meeting: brief %d: %w", latest.ID, err)
 		}
 		if now.Before(stored.Add(MeetingBriefFresh)) {
-			ids := slices.Concat(latest.EntryIDs, store.CitedIDs(latest.BodyMD))
-			ok, err := st.AllShared(ctx, ids)
+			// entry_ids holds every entry the brief lists or cites
+			// (store.CreateDigest); a written brief's citations were
+			// checked against that same set.
+			ok, err := st.AllShared(ctx, latest.EntryIDs)
 			if err != nil {
 				return pb, fmt.Errorf("prepare meeting: %w", err)
 			}

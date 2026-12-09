@@ -120,6 +120,7 @@ Every variable `nomisod` (and the packages it imports) or `litestream.yml` reads
 | `NOMISO_LLM_DAILY_TOKENS` | `config.env`, optional | no | Daily token cap across all LLM jobs. Unset: 300000 (PRD 15) |
 | `NOMISO_LLM_DAILY_TOKENS_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW`, `_DIGEST` | `config.env`, optional | no | A kind's own daily cap. Unset: none |
 | `NOMISO_LLM_PRICES` | `config.env`, optional | no | Prices for `nomisod admin usage`. Unset: tokens without cost |
+| `NOMISO_MEETINGS` | `config.env`, optional | no | Weekly meetings, India time, such as `mon 10:00, thu 16:00`; the brief is emailed 30 minutes before each (PRD 14). Unset: no brief by email |
 | `R2_BUCKET`, `R2_ENDPOINT` | `config.env` | no (private) | The bucket and `<ACCOUNT_ID>.r2.cloudflarestorage.com` |
 | `RESEND_API_KEY` | `secrets.env` | **yes** | Sending key. Empty: no mail |
 | `ANTHROPIC_API_KEY` | `secrets.env`, empty at first | **yes** | Empty until live calls are approved |

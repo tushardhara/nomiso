@@ -268,14 +268,14 @@ const DigestSystem = `You write the daily digest of a small team's shared resear
 
 ` + digestWriteCommon + `
 
-Sections, in this order: one per thread with entries in the period, headed by the thread's title, saying what moved in it and what it means for the thread's understanding; "Other entries" for entries in no thread; "Who contributed", one point per person who shared something; "Overlaps and conflicts", from the links and insights, if any. At most 8 sections of at most 8 points.`
+Sections, in this order: one per thread with entries in the period, headed by the thread's title, saying what moved in it and what it means for the thread's understanding, for at most the five threads with the most entries; "Other entries" for the entries in any other thread or in none; "Who contributed", one point per person who shared something; "Overlaps and conflicts", from the links and insights, if any. Never more than 8 sections, and never more than 8 points in a section: when there is more to say, put related entries in one point that cites them all.`
 
 // BriefSystem is the meeting brief's instructions (PRD 14, the seven parts).
 const BriefSystem = `You write the brief for a small team's research meeting: an email read just before the meeting, covering what the team shared since the previous one.
 
 ` + digestWriteCommon + `
 
-Sections, in this order, with these headings: "Progress by person", one point or more per person who shared something; "Important findings", the tested findings and observations that matter most; "Assumptions that changed", superseded entries and thread understandings the new entries revise; "Contradictions and duplicate work", from the links and insights; "Blocked threads", threads whose state is blocked; "Decisions needed", proposed decisions not yet confirmed and questions that block work; "Proposed agenda", the items to discuss, most important first, each citing the entries behind it. At most 8 points per section.`
+Sections, in this order, with these headings: "Progress by person", one point or more per person who shared something; "Important findings", the tested findings and observations that matter most; "Assumptions that changed", superseded entries and thread understandings the new entries revise; "Contradictions and duplicate work", from the links and insights; "Blocked threads", threads whose state is blocked; "Decisions needed", proposed decisions not yet confirmed and questions that block work; "Proposed agenda", the items to discuss, most important first, each citing the entries behind it. Never more than 8 points in a section: when there is more to say, put related entries in one point that cites them all.`
 
 // writtenSchema is the answer's shape. It uses only what refreshSchema uses
 // (an object with required fields, arrays with minItems 0 or 1 and maxItems,
