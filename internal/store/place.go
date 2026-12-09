@@ -262,6 +262,13 @@ func init() {
 // FTSQuery's form (quoted prefix terms, ORed), over the text's words in
 // order, each once, without stopWords, at most 16.
 func MatchQuery(text string) string {
+	return FTSQuery(strings.Join(ContentWords(text, 16), " "))
+}
+
+// ContentWords returns text's words in order, in lower case, each once,
+// without stopWords and words of fewer than two letters or digits: the
+// words MatchQuery searches for. max > 0 keeps at most max of them.
+func ContentWords(text string, max int) []string {
 	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
@@ -273,11 +280,11 @@ func MatchQuery(text string) string {
 		}
 		seen[w] = true
 		keep = append(keep, w)
-		if len(keep) == 16 {
+		if len(keep) == max {
 			break
 		}
 	}
-	return FTSQuery(strings.Join(keep, " "))
+	return keep
 }
 
 // ThreadByHint finds the thread a hint names (sync_research's thread_hint):
