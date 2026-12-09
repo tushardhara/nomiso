@@ -1,16 +1,14 @@
 package signin
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"html/template"
 	"net/http"
 
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// setSecurityHeaders applies to every sign-in response. Pages that run the
-// poll script replace the CSP with one that allows their nonce.
+// setSecurityHeaders applies to every sign-in response. The pages run no
+// script.
 func setSecurityHeaders(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -46,23 +44,8 @@ button{font:inherit;padding:.5rem 1rem;cursor:pointer}.note{color:#555;font-size
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" required autofocus>
 <button>Sign in</button>
 </form>
-<form id="continue" method="post" action="/signin/continue">
-<p class="note">Or open the link from the email, on any device. This tab continues by itself.
-<button>Continue</button></p>
-</form>
-<script nonce="{{.Nonce}}">
-(function(){var t=setInterval(function(){fetch("/signin/status",{credentials:"same-origin"}).then(function(r){return r.json()}).then(function(s){
-if(s.state==="confirmed"){clearInterval(t);document.getElementById("continue").submit()}
-else if(s.state!=="pending"){clearInterval(t)}}).catch(function(){})},2000)})();
-</script></body></html>{{end}}
-
-{{define "confirm"}}{{template "head"}}{{template "client" .Req}}
-<p>Confirm the sign-in you asked for at {{.Created}} (UTC).</p>
-<p class="note">Only confirm if you just started signing in to Nōmiso yourself.</p>
-<form method="post" action="/signin/link">
-<input type="hidden" name="t" value="{{.Token}}">
-<button>Confirm sign-in</button>
-</form></body></html>{{end}}
+<p class="note">The link in the email works only in this browser. On another device, type the code here instead.</p>
+</body></html>{{end}}
 
 {{define "message"}}{{template "head"}}<h2>{{.Title}}</h2><p>{{.Msg}}</p></body></html>{{end}}
 `))
@@ -81,25 +64,10 @@ func (h *Handler) renderEmailForm(w http.ResponseWriter, req Request, msg string
 }
 
 func (h *Handler) renderWait(w http.ResponseWriter, req Request, msg string) {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	nonce := base64.RawURLEncoding.EncodeToString(b)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+
-		"'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	render(w, http.StatusOK, "wait", struct {
-		Req        Request
-		Msg, Nonce string
-	}{req, msg, nonce})
-}
-
-func (h *Handler) renderConfirm(w http.ResponseWriter, req Request, token, created string) {
-	if len(created) >= 16 {
-		created = created[:10] + " " + created[11:16]
-	}
-	render(w, http.StatusOK, "confirm", struct {
-		Req            Request
-		Token, Created string
-	}{req, token, created})
+		Req Request
+		Msg string
+	}{req, msg})
 }
 
 func (h *Handler) renderMessage(w http.ResponseWriter, title, msg string) {

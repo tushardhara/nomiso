@@ -160,15 +160,12 @@ func TestUnknownAddressLooksTheSame(t *testing.T) {
 	wrong := url.Values{"code": {"000000"}}
 	steps := []step{
 		{"POST", "/signin", nil}, // filled in per address below
-		{"GET", "/signin/status", nil},
-		{"POST", "/signin/continue", nil},
 		{"POST", "/signin/code", wrong},
 		{"POST", "/signin/code", wrong},
 		{"POST", "/signin/code", wrong},
 		{"POST", "/signin/code", wrong},
-		{"GET", "/signin/status", nil},
 		{"POST", "/signin/code", wrong},
-		{"GET", "/signin/status", nil},
+		{"POST", "/signin/code", wrong},
 	}
 	walk := func(email string) []string {
 		b := e.browser()
@@ -215,11 +212,6 @@ func TestUnknownAddressLooksTheSame(t *testing.T) {
 	kb.start("ada@example.com")
 	ub.start("nobody@example.com")
 	e.advance(TTL + time.Second)
-	for _, path := range []string{"/signin/status"} {
-		if k, u := kb.do("GET", path, nil).Body.String(), ub.do("GET", path, nil).Body.String(); k != u {
-			t.Fatalf("expiry differs: %s vs %s", k, u)
-		}
-	}
 	k, u := kb.do("POST", "/signin/code", wrong), ub.do("POST", "/signin/code", wrong)
 	if k.Code != u.Code || k.Body.String() != u.Body.String() {
 		t.Fatalf("expired code differs: %d %s vs %d %s", k.Code, k.Body, u.Code, u.Body)
@@ -319,11 +311,8 @@ func TestExpiry(t *testing.T) {
 	if w := b.do("POST", "/signin/code", url.Values{"code": {code}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "expired") {
 		t.Fatalf("expired code: %d %s", w.Code, w.Body)
 	}
-	if w := b.do("POST", "/signin/link", url.Values{"t": {token}}); w.Code != http.StatusBadRequest {
+	if w := b.do("GET", "/signin/link?t="+token, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("expired link: %d", w.Code)
-	}
-	if w := b.do("GET", "/signin/status", nil); !strings.Contains(w.Body.String(), `"expired"`) {
-		t.Fatalf("status = %s", w.Body)
 	}
 }
 
@@ -348,47 +337,85 @@ func TestLinkInSameBrowser(t *testing.T) {
 	b := e.browser()
 	b.start("ada@example.com")
 	_, token := e.lastMail()
-
-	// The GET only shows a button: a mail scanner fetching it changes nothing.
-	w := b.do("GET", "/signin/link?t="+token, nil)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Confirm sign-in") {
-		t.Fatalf("link page: %d %s", w.Code, w.Body)
-	}
-	if st, _ := e.st.SigninState(context.Background(), hash(b.cookies[browserCookie])); st != "pending" {
-		t.Fatalf("GET changed state to %s", st)
-	}
-	wantSession(t, b, b.do("POST", "/signin/link", url.Values{"t": {token}}))
-}
-
-func TestLinkInOtherBrowserConfirmsFirstTab(t *testing.T) {
-	e := newEnv(t)
-	first, phone := e.browser(), e.browser()
-	first.start("ada@example.com")
-	_, token := e.lastMail()
-
-	if w := first.do("GET", "/signin/status", nil); !strings.Contains(w.Body.String(), `"pending"`) {
-		t.Fatalf("status before = %s", w.Body)
-	}
-	if w := first.do("POST", "/signin/continue", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Not confirmed yet") {
-		t.Fatalf("continue before confirm: %d %s", w.Code, w.Body)
-	}
-
-	w := phone.do("POST", "/signin/link", url.Values{"t": {token}})
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Go back to the tab") {
-		t.Fatalf("phone confirm: %d %s", w.Code, w.Body)
-	}
-	if _, ok := phone.cookies[SessionCookie]; ok {
-		t.Fatal("the other browser got a session")
-	}
-	if w := first.do("GET", "/signin/status", nil); !strings.Contains(w.Body.String(), `"confirmed"`) {
-		t.Fatalf("status after = %s", w.Body)
-	}
-	wantSession(t, first, first.do("POST", "/signin/continue", nil))
-
-	// The link is spent.
-	if w := phone.do("POST", "/signin/link", url.Values{"t": {token}}); w.Code != http.StatusBadRequest {
+	wantSession(t, b, b.do("GET", "/signin/link?t="+token, nil))
+	if w := b.do("GET", "/signin/link?t="+token, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("second use of link: %d", w.Code)
 	}
+}
+
+func TestLinkInOtherBrowserIsRefused(t *testing.T) {
+	e := newEnv(t)
+	first, phone, scanner := e.browser(), e.browser(), e.browser()
+	first.start("ada@example.com")
+	code, token := e.lastMail()
+
+	phone.start("bo@example.com") // the phone has its own, unrelated browser token
+	for _, b := range []*browser{phone, scanner} {
+		w := b.do("GET", "/signin/link?t="+token, nil)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "only works in the browser where you asked") {
+			t.Fatalf("other browser: %d %s", w.Code, w.Body)
+		}
+		if _, ok := b.cookies[SessionCookie]; ok {
+			t.Fatal("another browser got a session")
+		}
+	}
+	// Nothing was spent: the first tab can still use the code, or the link.
+	wantSession(t, first, first.do("POST", "/signin/code", url.Values{"code": {code}}))
+}
+
+func TestDailyWrongCodeCap(t *testing.T) {
+	e := newEnv(t)
+	wrongFor := func(code string) string {
+		if code == "000000" {
+			return "111111"
+		}
+		return "000000"
+	}
+	// Two sign-ins, five wrong codes each: ten wrong codes today.
+	for range 2 {
+		b := e.browser()
+		b.start("ada@example.com")
+		code, _ := e.lastMail()
+		for range store.MaxCodeAttempts {
+			b.do("POST", "/signin/code", url.Values{"code": {wrongFor(code)}})
+		}
+		e.advance(31 * time.Minute)
+	}
+	sent := len(e.mailer.Sent())
+	b := e.browser()
+	b.start("ada@example.com")
+	if len(e.mailer.Sent()) != sent {
+		t.Fatal("email sent after ten wrong codes today")
+	}
+
+	// An unknown address hits the same wall at the same point.
+	k, u := e.browser(), e.browser()
+	k.start("ada@example.com")
+	u.start("nobody@example.com")
+	for range store.MaxCodeAttempts {
+		u.do("POST", "/signin/code", url.Values{"code": {"000000"}})
+	}
+	u2 := e.browser()
+	u2.start("nobody@example.com")
+	for range store.MaxCodeAttempts {
+		u2.do("POST", "/signin/code", url.Values{"code": {"000000"}})
+	}
+	u3 := e.browser()
+	u3.start("nobody@example.com")
+	kw, uw := k.do("POST", "/signin/code", url.Values{"code": {"000000"}}), u3.do("POST", "/signin/code", url.Values{"code": {"000000"}})
+	if kw.Code != uw.Code || kw.Body.String() != uw.Body.String() || !strings.Contains(kw.Body.String(), "Too many wrong codes") {
+		t.Fatalf("capped answers differ or are wrong:\n%d %s\n%d %s", kw.Code, kw.Body, uw.Code, uw.Body)
+	}
+
+	// A day later, mail flows again and a code works.
+	e.advance(24 * time.Hour)
+	b = e.browser()
+	b.start("ada@example.com")
+	if len(e.mailer.Sent()) != sent+1 {
+		t.Fatal("no email a day later")
+	}
+	code, _ := e.lastMail()
+	wantSession(t, b, b.do("POST", "/signin/code", url.Values{"code": {code}}))
 }
 
 func TestNoLinkOrCodeInLogs(t *testing.T) {

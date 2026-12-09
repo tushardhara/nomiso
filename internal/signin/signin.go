@@ -1,11 +1,12 @@
 // Package signin implements sign-in by email (PRD 9.1): one email carries a
 // link and a 6-digit code, and either completes the sign-in.
 //
-// The tab that asks for the email (the "first tab") gets a random browser
-// token in a cookie. Typing the code there completes the sign-in. Opening the
-// link in the same browser completes it too. Opening the link in another
-// browser (say, the phone's mail app) only confirms it: the first tab notices
-// by polling and continues by itself, so an OAuth redirect always happens in
+// The tab that asks for the email gets a random browser token in a cookie.
+// Typing the code there completes the sign-in, and so does opening the link
+// in the same browser. The link refuses to work in any other browser (Tushar,
+// 9 Dec 2026): otherwise someone who knows a founder's address could start a
+// sign-in and have the founder confirm it from the email. On another device,
+// the person types the code instead. So an OAuth redirect always happens in
 // the browser that started it.
 //
 // Link, code and browser token are stored only as sha256 hashes and are
@@ -97,8 +98,7 @@ func (h *Handler) logf(format string, args ...any) {
 // mailer. For tests and graceful shutdown.
 func (h *Handler) Wait() { h.mailWG.Wait() }
 
-// ServeHTTP routes /signin, /signin/code, /signin/status, /signin/continue
-// and /signin/link.
+// ServeHTTP routes /signin, /signin/code and /signin/link.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	setSecurityHeaders(w)
 	if r.Method == http.MethodPost && !h.sameOrigin(r) {
@@ -117,19 +117,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "/signin/code":
 		h.only(w, r, http.MethodPost, h.code)
-	case "/signin/status":
-		h.only(w, r, http.MethodGet, h.status)
-	case "/signin/continue":
-		h.only(w, r, http.MethodPost, h.cont)
 	case "/signin/link":
-		switch r.Method {
-		case http.MethodGet:
-			h.linkPage(w, r)
-		case http.MethodPost:
-			h.linkConfirm(w, r)
-		default:
-			methodNotAllowed(w, "GET, POST")
-		}
+		h.only(w, r, http.MethodGet, h.link)
 	default:
 		http.NotFound(w, r)
 	}
@@ -230,9 +219,8 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request) {
 	h.renderWait(w, req, "")
 }
 
-// maybeSend always records a sign-in for this browser, so that the status
-// poll, wrong codes and expiry look the same whoever the address belongs
-// to. It emails only an enabled, registered address under its hourly
+// maybeSend always records a sign-in for this browser, so that wrong codes,
+// expiry and the daily cap look the same whoever the address belongs to. It emails only an enabled, registered address under its hourly
 // limit; otherwise the row is a decoy whose code and link can never match.
 func (h *Handler) maybeSend(ctx context.Context, email, browserHash, raw string) error {
 	p, err := h.Store.PersonByEmail(ctx, email)
@@ -247,6 +235,16 @@ func (h *Handler) maybeSend(ctx context.Context, email, browserHash, raw string)
 		}
 		if n >= MaxEmailsPerHour {
 			h.logf("signin: hourly email limit reached for person %d", p.ID)
+			send = false
+		}
+	}
+	if send {
+		wrong, err := h.Store.WrongCodesSince(ctx, p.Email, h.now().Add(-24*time.Hour))
+		if err != nil {
+			return err
+		}
+		if wrong >= store.MaxWrongCodesPerDay {
+			h.logf("signin: daily wrong-code limit reached for person %d", p.ID)
 			send = false
 		}
 	}
@@ -283,7 +281,8 @@ func (h *Handler) maybeSend(ctx context.Context, email, browserHash, raw string)
 
 func emailText(code, link string) string {
 	return "Your Nōmiso sign-in code is:\n\n    " + code + "\n\n" +
-		"Type it into the Nōmiso tab that is waiting for it, or open this link:\n\n    " + link + "\n\n" +
+		"Type it into the Nōmiso tab that is waiting for it, or open this link\n" +
+		"in the same browser:\n\n    " + link + "\n\n" +
 		"The code and the link work once and expire in 10 minutes.\n" +
 		"If you did not just ask to sign in, ignore this email.\n"
 }
@@ -317,21 +316,12 @@ func (h *Handler) code(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// status answers the first tab's poll.
-func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
-	state, err := h.Store.SigninState(r.Context(), h.browserHash(r))
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	fmt.Fprintf(w, `{"state":%q}`, state)
-}
-
-// cont finishes in the first tab after the link was confirmed elsewhere.
-func (h *Handler) cont(w http.ResponseWriter, r *http.Request) {
-	si, out, err := h.Store.ContinueConfirmed(r.Context(), h.browserHash(r))
+// link handles the emailed link. In the browser that asked it completes
+// the sign-in; anywhere else it changes nothing and says to type the code.
+// Mail scanners that fetch links have no browser cookie, so they cannot use
+// it either.
+func (h *Handler) link(w http.ResponseWriter, r *http.Request) {
+	si, out, err := h.Store.UseLink(r.Context(), hash(r.URL.Query().Get("t")), h.browserHash(r))
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -339,50 +329,9 @@ func (h *Handler) cont(w http.ResponseWriter, r *http.Request) {
 	switch out {
 	case store.SigninComplete:
 		h.finish(w, r, si)
-	case store.SigninNone:
-		h.renderWait(w, Request{}, "Not confirmed yet. Type the code, or open the link from the email.")
-	default:
-		h.renderEnded(w, out)
-	}
-}
-
-// linkPage shows a confirmation button for the emailed link. A GET never
-// changes anything, so mail scanners that fetch links cannot confirm a
-// sign-in.
-func (h *Handler) linkPage(w http.ResponseWriter, r *http.Request) {
-	t := r.URL.Query().Get("t")
-	si, err := h.Store.PeekLink(r.Context(), hash(t))
-	if errors.Is(err, store.ErrNotFound) || t == "" {
-		h.renderEnded(w, store.SigninNone)
-		return
-	}
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	if si.State != "pending" && si.State != "confirmed" {
-		h.renderEnded(w, map[string]store.SigninOutcome{"used": store.SigninUsed, "dead": store.SigninDead}[si.State])
-		return
-	}
-	h.renderConfirm(w, h.requestFor(si), t, si.Created)
-}
-
-// linkConfirm acts on the confirmation button.
-func (h *Handler) linkConfirm(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	si, out, err := h.Store.UseLink(r.Context(), hash(r.PostForm.Get("t")), h.browserHash(r))
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	switch out {
-	case store.SigninComplete:
-		h.finish(w, r, si)
-	case store.SigninConfirmed:
-		h.renderMessage(w, "Confirmed", "Go back to the tab where you started signing in. It continues by itself.")
+	case store.SigninOtherBrowser:
+		h.renderMessage(w, "Use the code on this device",
+			"This link only works in the browser where you asked to sign in. Here, go back to the Nōmiso tab and type the 6-digit code from the email.")
 	default:
 		h.renderEnded(w, out)
 	}

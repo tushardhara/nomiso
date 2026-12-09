@@ -23,17 +23,22 @@ type Signin struct {
 // MaxCodeAttempts is how many wrong codes kill a sign-in (PRD 9.1).
 const MaxCodeAttempts = 5
 
+// MaxWrongCodesPerDay caps wrong codes per address over 24 hours, across
+// sign-ins and decoys alike (Tushar, 9 Dec 2026). Over it, every code check
+// for the address fails and no sign-in email is sent until the day is over.
+const MaxWrongCodesPerDay = 10
+
 // SigninOutcome says what a code or link check did.
 type SigninOutcome int
 
 const (
-	SigninNone      SigninOutcome = iota // no live sign-in for this browser or link
-	SigninExpired                        // too late
-	SigninWrongCode                      // attempts left
-	SigninDead                           // too many wrong codes, or already dead
-	SigninUsed                           // already used: single use
-	SigninConfirmed                      // link opened in another browser: the first tab may continue
-	SigninComplete                       // signed in; the caller finishes (session or OAuth)
+	SigninNone         SigninOutcome = iota // no live sign-in for this browser or link
+	SigninExpired                           // too late
+	SigninWrongCode                         // attempts left
+	SigninDead                              // too many wrong codes, or already dead
+	SigninUsed                              // already used: single use
+	SigninOtherBrowser                      // link opened in a browser that did not ask: nothing changes
+	SigninComplete                          // signed in; the caller finishes (session or OAuth)
 )
 
 // NewSignin is what CreateSignin stores.
@@ -57,6 +62,25 @@ func (s *Store) CountSigninsSince(ctx context.Context, email string, t time.Time
 		return 0, fmt.Errorf("store: count signins: %w", err)
 	}
 	return n, nil
+}
+
+// WrongCodesSince counts wrong codes typed for an address since t, decoys
+// included, for the daily cap.
+func (s *Store) WrongCodesSince(ctx context.Context, email string, t time.Time) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(attempts), 0) FROM signins WHERE email = ? AND created >= ?`,
+		email, t.UTC().Format(TimeLayout)).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("store: wrong codes: %w", err)
+	}
+	return n, nil
+}
+
+func wrongCodesSince(ctx context.Context, tx *sql.Tx, email string, t time.Time) (int, error) {
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(attempts), 0) FROM signins WHERE email = ? AND created >= ?`,
+		email, t.UTC().Format(TimeLayout)).Scan(&n)
+	return n, err
 }
 
 // CountAllSigninsSince counts every sign-in, decoys included, since t: a
@@ -104,27 +128,6 @@ func latestForBrowser(ctx context.Context, tx *sql.Tx, browserHash string) (Sign
 	return si, codeHash, err
 }
 
-// SigninState returns the state of this browser's newest sign-in, for the
-// waiting tab's poll: "none", "pending", "confirmed", "used", "dead" or
-// "expired".
-func (s *Store) SigninState(ctx context.Context, browserHash string) (string, error) {
-	if browserHash == "" {
-		return "none", nil
-	}
-	si, err := scanSignin(s.DB.QueryRowContext(ctx, `SELECT `+signinCols+` FROM signins
-		WHERE browser_hash = ? ORDER BY id DESC LIMIT 1`, browserHash))
-	if errors.Is(err, sql.ErrNoRows) {
-		return "none", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("store: signin state: %w", err)
-	}
-	if (si.State == "pending" || si.State == "confirmed") && s.Now() >= si.Expires {
-		return "expired", nil
-	}
-	return si.State, nil
-}
-
 // TryCode checks a typed code against this browser's newest sign-in. A right
 // code completes it (single use); a wrong one counts, and the fifth wrong one
 // kills it.
@@ -152,6 +155,15 @@ func (s *Store) TryCode(ctx context.Context, browserHash, codeHash string) (Sign
 			out = SigninExpired
 			return nil
 		}
+		wrong, err := wrongCodesSince(ctx, tx, si.Email, s.now().Add(-24*time.Hour))
+		if err != nil {
+			return err
+		}
+		if wrong >= MaxWrongCodesPerDay {
+			out = SigninDead
+			_, err := tx.ExecContext(ctx, `UPDATE signins SET state = 'dead' WHERE id = ?`, si.ID)
+			return err
+		}
 		if subtle.ConstantTimeCompare([]byte(want), []byte(codeHash)) == 1 {
 			out = SigninComplete
 			_, err := tx.ExecContext(ctx, `UPDATE signins SET state = 'used' WHERE id = ?`, si.ID)
@@ -172,9 +184,8 @@ func (s *Store) TryCode(ctx context.Context, browserHash, codeHash string) (Sign
 	return si, out, nil
 }
 
-// UseLink handles a confirmed click on the emailed link. In the browser that
-// started the sign-in it completes; in any other browser it only confirms,
-// and the first tab continues with ContinueConfirmed.
+// UseLink handles the emailed link. In the browser that started the sign-in
+// it completes; in any other browser it changes nothing.
 func (s *Store) UseLink(ctx context.Context, linkHash, browserHash string) (Signin, SigninOutcome, error) {
 	var si Signin
 	out := SigninNone
@@ -200,66 +211,16 @@ func (s *Store) UseLink(ctx context.Context, linkHash, browserHash string) (Sign
 			return nil
 		}
 		same := browserHash != "" && owner.Valid && subtle.ConstantTimeCompare([]byte(owner.String), []byte(browserHash)) == 1
-		state := "confirmed"
-		out = SigninConfirmed
-		if same {
-			state, out = "used", SigninComplete
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE signins SET state = ? WHERE id = ?`, state, si.ID)
-		return err
-	})
-	if err != nil {
-		return Signin{}, SigninNone, fmt.Errorf("store: use link: %w", err)
-	}
-	return si, out, nil
-}
-
-// PeekLink returns the sign-in behind a link without changing it, so the
-// confirmation page can say what is being confirmed.
-func (s *Store) PeekLink(ctx context.Context, linkHash string) (Signin, error) {
-	si, err := scanSignin(s.DB.QueryRowContext(ctx, `SELECT `+signinCols+` FROM signins WHERE link_hash = ?`, linkHash))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Signin{}, ErrNotFound
-	}
-	if err != nil {
-		return Signin{}, fmt.Errorf("store: peek link: %w", err)
-	}
-	return si, nil
-}
-
-// ContinueConfirmed completes this browser's newest sign-in once its link was
-// confirmed elsewhere.
-func (s *Store) ContinueConfirmed(ctx context.Context, browserHash string) (Signin, SigninOutcome, error) {
-	var si Signin
-	out := SigninNone
-	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		var err error
-		si, _, err = latestForBrowser(ctx, tx, browserHash)
-		if errors.Is(err, sql.ErrNoRows) || browserHash == "" {
+		if !same {
+			out = SigninOtherBrowser
 			return nil
-		}
-		if err != nil {
-			return err
-		}
-		switch {
-		case si.State == "used":
-			out = SigninUsed
-			return nil
-		case si.State == "dead":
-			out = SigninDead
-			return nil
-		case s.Now() >= si.Expires:
-			out = SigninExpired
-			return nil
-		case si.State != "confirmed":
-			return nil // still pending
 		}
 		out = SigninComplete
 		_, err = tx.ExecContext(ctx, `UPDATE signins SET state = 'used' WHERE id = ?`, si.ID)
 		return err
 	})
 	if err != nil {
-		return Signin{}, SigninNone, fmt.Errorf("store: continue signin: %w", err)
+		return Signin{}, SigninNone, fmt.Errorf("store: use link: %w", err)
 	}
 	return si, out, nil
 }
