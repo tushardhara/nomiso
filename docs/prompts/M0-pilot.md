@@ -4,7 +4,7 @@ You are working in the `nomiso` repository on branch `m0-stub`. Read `AGENTS.md`
 
 The stub is hosted on a fixed address (`docs/HOSTING.md`). The host's values are in `~/nomiso-private/` on my Mac, outside the repo. **This repo is public:** never write the address, the server or anything from `~/nomiso-private/` into a file, commit or PR. The quick tunnel is only the fallback.
 
-**Already done on 9 Dec 2026, on the hosted stub:** the Claude connector, and one Claude sync (runbook 0.5). Repeat them only if the stub was restarted since then.
+**The whole pilot was done on 9 Dec 2026, on the hosted stub** (Claude, ChatGPT, Codex and Claude Code hooks; see `m0-results/checklist.md` and `docs/M0-report.md`). Use this prompt again only to re-run it, for example after a stub restart or a new Codex version.
 
 ## Goal
 

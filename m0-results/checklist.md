@@ -18,16 +18,16 @@ Test date: 2026-12-09 (Tushar's pilot)
 | Item | Result |
 |---|---|
 | Claude plan | Ultra |
-| ChatGPT plan | |
+| ChatGPT plan | Pro |
 | Claude: did OAuth complete? | yes: registration, sign-in and token; after 1 h Claude renewed the pass by itself (`refresh_token`, no new sign-in) |
 | Claude: were both tools listed? | yes: "Search Nōmiso" (read-only) and "Sync research to Nōmiso" (write/delete) |
 | Claude: default permission for `sync_research` / `search_brain` | Needs approval / Needs approval |
 | Claude: approval prompt before `sync_research`? | no. The chat was in Auto mode; the Permissions page says Auto mode may act without asking even for tools set to "Needs approval" ("Always ask" forces a prompt) |
 | Claude: was the connector already on in a new chat, before you touched it? | yes |
-| ChatGPT: could you add a custom MCP server? (exact message if not) | |
-| ChatGPT: did OAuth complete? | |
-| ChatGPT: was `sync_research` usable as a write tool? | |
-| ChatGPT: approval prompt before `sync_research`? | |
+| ChatGPT: could you add a custom MCP server? (exact message if not) | yes, on Pro: chatgpt.com/plugins, Add custom MCP server, created as a plugin |
+| ChatGPT: did OAuth complete? | yes: registration (client name "ChatGPT"), sign-in and token as tushar. Token renewal not seen yet |
+| ChatGPT: was `sync_research` usable as a write tool? | yes: one call, saved as tushar with status shared |
+| ChatGPT: approval prompt before `sync_research`? | yes: "Allow ChatGPT to use Nomiso M0?" with Always allow, Deny, Allow once. Clicked Allow once |
 | ChatGPT: was the plugin already active in a new chat, before you touched it? | |
 | Earlier chats: Claude (could see them / synced them / what it said) | |
 | Earlier chats: ChatGPT | |

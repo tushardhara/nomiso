@@ -21,18 +21,22 @@ When you're done, tell the agent **"tests done"**. It runs `go run ./m0/summariz
 
 ### 0.1 Finish the Codex hook test
 
-Codex skipped the repo's hooks because this project isn't trusted yet. See `m0-results/hooks.md`.
+Done on 9 Dec 2026; the results are in `m0-results/hooks.md`. Repeat only to re-check a new Codex version.
 
-1. In a new terminal, go to the repo root (the checkout on branch `m0-stub`) and run `codex`.
+In a linked git worktree, Codex reads the repo's hooks from the main checkout, not the worktree. Run this in a plain clone of `m0-stub`, or in a main checkout on `m0-stub`.
+
+1. In a new terminal, go to the repo root of that checkout and run `codex`.
 2. If Codex asks whether to trust this folder, choose **trust**.
 3. Type `/hooks`.
    - If two hooks from `.codex/hooks.json` are listed (`Stop` and `SessionEnd`, both running `scripts/hook-probe.sh`), trust both.
-   - If they aren't listed, write that in the checklist. If this checkout is a linked git worktree, Codex may read hooks from the main checkout instead. That is a finding in itself.
+   - If they aren't listed, write that in the checklist.
 4. Type `say hi in five words` and wait for the reply.
-5. Type `/exit`.
+5. Type `/exit`. This only disconnects the session ("Any running work continues"); `SessionEnd` follows later.
 6. In the checklist, record what `/hooks` showed.
 
 ### 0.2 Claude Code interactive exit (1 minute)
+
+Done on 9 Dec 2026 (`reason: prompt_input_exit`, see `m0-results/hooks.md`).
 
 1. At the repo root, run `claude`.
 2. Type `say hi in five words`.
@@ -100,7 +104,7 @@ Before you send the URL to Akshay and Akhil, do these yourself:
 
 If Claude sign-in or the sync fails, stop there and tell the agent. It can read the server logs and fix the stub, and nobody else's time is spent.
 
-The Claude part was done on the hosted stub on 9 Dec 2026. Sign-in worked, and one `nomiso sync` made exactly one `sync_research` call, which was saved as `tushar`. The ChatGPT part is still open.
+Done on the hosted stub on 9 Dec 2026, on Claude Ultra and ChatGPT Pro. In both, sign-in worked and one `nomiso sync` made exactly one `sync_research` call, saved as `tushar`. Claude ran it without a prompt (Auto mode); ChatGPT asked first. Results are in `m0-results/checklist.md`.
 
 ### 0.6 Schedule the full run
 
@@ -116,7 +120,7 @@ Prerequisite: each founder signs in to **their own** Claude account, never a sha
 
 ## Step 1: Claude connector (each founder, about 5 minutes)
 
-1. Go to <https://claude.ai/customize/connectors>.
+1. Go to <https://claude.ai/customize/connectors>. The sidebar now calls this **Plugins**.
 2. Select **Add**, then **Add custom connector**.
 3. Fill in the dialog:
    - **Name:** `Nomiso M0`
@@ -128,7 +132,7 @@ Prerequisite: each founder signs in to **their own** Claude account, never a sha
 7. Record in the checklist:
    - Did sign-in complete and return you to Claude? (yes/no, plus any error text)
    - Are `sync_research` and `search_brain` listed?
-   - Open the connector's **tool permissions**. What default does each tool show: Always allow, Needs approval or Blocked?
+   - Open the connector's **Permissions** tab. What default does each tool show: Always allow, Needs approval or Blocked?
 
 If sign-in fails, screenshot the error into `m0-results/screens/` and continue with step 2. The server log will show where it stopped.
 
@@ -169,6 +173,7 @@ Do this in Claude. If step 2 worked, do it in ChatGPT as well.
 4. Paste the opener for this attempt's topic (below) and wait for the answer.
 5. Have a stopwatch ready. Type `nomiso sync`, press Enter and start the stopwatch at the same moment.
 6. If an approval prompt appears, approve it with **Allow once**, not "Always allow", so every attempt is measured the same way. Then mark `confirm_prompt` as `y`.
+   - **Claude:** in the notes, write the chat's mode, shown at the bottom right of the message box: `auto` or `manual`. In Auto mode Claude may run the tool without asking, even when it is set to "Needs approval".
 7. Stop the stopwatch when the assistant says the entries were saved.
 8. Add one row to `m0-results/sync-timings.csv`:
 

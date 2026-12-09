@@ -1,19 +1,20 @@
 # M0 report: capture feasibility
 
-**Status: interim (9 Dec 2026).** Everything an agent can do is finished:
+**Status: interim (9 Dec 2026).** Done so far:
 - docs verified,
-- stub built and tested,
-- Claude Code hooks verified,
-- test kit written.
+- stub built, tested and hosted (`docs/HOSTING.md`),
+- Claude Code and Codex hooks verified,
+- test kit written,
+- Tushar's solo pilot (runbook step 0): one Claude and one ChatGPT connector, one sync in each.
 
-The founder tests in `docs/M0-runbook.md` have not been run. **Every row that depends on them is marked untested.** The final verdict on the gate and the go/no-go decision come after that run.
+The founder run with Akshay and Akhil has not happened. **Rows marked Yes hold for Tushar's account and plans only** (Claude Ultra, ChatGPT Pro). Everything else that depends on the run is marked untested. The gate verdict and the go/no-go decision come after that run.
 
 ## Summary
 
-- **Claude:** every documented requirement for a custom connector is implemented in `m0/stub` and covered by tests. Claude Pro allows custom connectors. Whether the handshake works against the real Claude is **untested**.
-- **ChatGPT:** this is the main risk. OpenAI's help center lists custom MCP servers only for Business and Enterprise/Edu. The founders are believed to be on Plus, which is unconfirmed. If Plus can't add the server, route B (paste) is the ChatGPT route, as the PRD already plans.
-- **Claude Code hooks** work. `Stop` and `SessionEnd` both deliver `transcript_path`, the transcript is readable, and the final reply is already in it at `Stop`.
-- **Codex hooks** are not verified yet. The repo's hooks only run once a person has trusted the project and then each hook.
+- **Claude works** on Tushar's Ultra account: sign-in, both tools listed, `sync_research` saved, and the connector was already on in a new chat. Claude refreshed its 1-hour token by itself. Both tools default to "Needs approval", but in Auto mode Claude ran the write without asking.
+- **ChatGPT works on Pro**, even though OpenAI's help center lists custom MCP servers only for Business and Enterprise/Edu. Sign-in and one write worked; ChatGPT asked "Allow ChatGPT to use Nomiso M0?" before the write. **Plus is still the open risk.** If Akshay or Akhil is on Plus and can't add the server, route B (paste) is their ChatGPT route, as the PRD already plans.
+- **Claude Code hooks** work. `Stop` and `SessionEnd` both deliver `transcript_path`, the transcript is readable, and the final reply is already in it at `Stop`. An interactive `/exit` gives `reason: prompt_input_exit`.
+- **Codex hooks** work once the project and each hook are trusted, but not from a linked git worktree: there Codex reads hooks from the main checkout. `/exit` only disconnects a Codex session, so `SessionEnd` comes later; capture on `Stop`.
 
 ## Matrix
 
@@ -21,24 +22,26 @@ The source of truth is `docs/M0-matrix.md`. Its state today:
 
 | # | Capability | Result | Evidence |
 |---|---|---|---|
-| 1 | Claude web/desktop: custom connector, read and write tools | **Untested** | runbook step 1 |
-| 2 | Claude: OAuth handshake completes against our server | **Untested** live. The stub implements every requirement in the Claude docs, and its tests pass | `docs/M0-notes.md` §2, `m0/stub` tests |
-| 3 | Claude: asks for confirmation before a write tool | **Untested**. The default is not documented | runbook step 1 |
+| 1 | Claude web/desktop: custom connector, read and write tools | **Yes** for Tushar (Ultra). `search_brain` listed, not called yet | `m0-results/checklist.md`, `raw/calls.jsonl` |
+| 2 | Claude: OAuth handshake completes against our server | **Yes** for Tushar, including a token refresh | `raw/oauth.jsonl` |
+| 3 | Claude: asks for confirmation before a write tool | Default "Needs approval". **No prompt in Auto mode**; Manual mode untested | `m0-results/checklist.md` |
 | 4 | Claude mobile: connector usable | **Untested** | runbook step 5 |
-| 5 | ChatGPT web: custom connector | **Untested**. Docs: Business and Enterprise/Edu only. "Developer mode" is no longer a step | runbook step 2 |
-| 6 | ChatGPT web: write tool works on our plans | **Untested**. The docs don't mention Plus or Pro | runbook step 2 |
-| 7 | ChatGPT: OAuth handshake completes | **Untested** live. Implemented to the OpenAI docs: S256, `iss`, `resource`, DCR, `offline_access` | `docs/M0-notes.md` §3 |
-| 8 | ChatGPT: asks for confirmation before a write tool | **Untested**. Docs: yes, by default, in every new conversation | runbook step 3 |
+| 5 | ChatGPT web: custom connector | **Yes on Pro** (Tushar). Plus untested. Docs: Business and Enterprise/Edu only | `m0-results/checklist.md` |
+| 6 | ChatGPT web: write tool works on our plans | **Yes on Pro** (Tushar). Plus untested | `raw/calls.jsonl` |
+| 7 | ChatGPT: OAuth handshake completes | **Yes** for Tushar. Refresh not seen yet | `raw/oauth.jsonl` |
+| 8 | ChatGPT: asks for confirmation before a write tool | **Yes** | `m0-results/checklist.md` |
 | 9 | ChatGPT mobile: connector usable | **Untested**. Docs: "No - web only" for connecting | runbook step 5 |
 | 10 | Claude: sync from earlier chats today | **Untested** | runbook step 4 |
 | 11 | ChatGPT: sync from earlier chats today | **Untested** | runbook step 4 |
 | 12 | Claude Code Stop hook | **Yes** | `m0-results/hooks.md` |
-| 13 | Claude Code SessionEnd hook | **Yes** for `-p`. Interactive `/exit` untested | `m0-results/hooks.md` |
-| 14 | Codex hooks | **Untested**. Skipped because the project was untrusted | `m0-results/hooks.md` |
+| 13 | Claude Code SessionEnd hook | **Yes**, for `-p` and for an interactive `/exit` | `m0-results/hooks.md` |
+| 14 | Codex hooks | **Yes** in a plain clone. Not loaded from a linked worktree | `m0-results/hooks.md` |
 | 15 | Go MCP SDK | **Yes** (v1.9.1) | `docs/M0-notes.md` §1 |
 | 16 | modernc.org/sqlite FTS5 | **Yes** (v1.64.0) | `m0/fts5/fts5_test.go` |
 
 Sync reliability, the paste route and the gate per founder are all **untested**. After the run, `go run ./m0/summarize` produces those tables from `m0-results/`.
+
+The pilot was one untimed sync per tool, so it adds nothing to the sync-reliability table. Its three `sync_research` calls (Tushar: two from Claude, one from ChatGPT, all before 17:16 UTC on 9 Dec) are in the server's `calls.jsonl`, which `summarize` counts per person and tool. Subtract them from Tushar's server-side counts. A stub restart does not clear them: the logs are files on the server's data volume.
 
 ## Gate (PRD section 17), per founder
 
@@ -52,7 +55,7 @@ Sync reliability, the paste route and the gate per founder are all **untested**.
 
 Items 1 to 12 are in `docs/M0-notes.md` under "PRD corrections", with sources. In short:
 
-1. ChatGPT custom MCP servers are documented only for Business and Enterprise/Edu. "Developer mode" is no longer a step (§3, §4).
+1. ChatGPT custom MCP servers are documented only for Business and Enterprise/Edu. "Developer mode" is no longer a step (§3, §4). In the pilot, Pro could add one and write to it.
 2. The auth spec is missing several requirements:
    - a 401 with `resource_metadata`,
    - path-suffixed protected-resource metadata,
@@ -64,8 +67,8 @@ Items 1 to 12 are in `docs/M0-notes.md` under "PRD corrections", with sources. I
 4. Every tool needs both `readOnlyHint` and `destructiveHint`, not only read tools (§8).
 5. ChatGPT asks for confirmation on every write in every new chat. That counts against the 30-second target (§17).
 6. Claude Free allows one custom connector. On Team, an Owner adds the connector and each member signs in (§3).
-7. Codex project hooks need project trust and a manual review of each hook (§11.1).
-8. SessionEnd timing budgets are 1.5 s for Claude Code and 1 to 3 s for Codex. Both fire on extra occasions (§11).
+7. Codex project hooks need project trust and a manual review of each hook (§11.1). In a linked git worktree they are read from the main checkout, not the worktree.
+8. SessionEnd timing budgets are 1.5 s for Claude Code and 1 to 3 s for Codex. Both fire on extra occasions (§11). Codex `/exit` only disconnects, and `SessionEnd` followed under a minute later; the docs allow up to 30 minutes.
 9. The Go version needed is 1.26, not 1.23 (README, AGENTS). Already fixed.
 10. A bare `sk-` secret pattern matches ordinary words. Use anchored regexes (§10.3).
 11. Two cited source URLs have moved (§4).
@@ -95,8 +98,8 @@ Changes to the M1 plan, whatever the run shows:
 2. **Transport:** stateless Streamable HTTP with JSON responses is enough for the seven tools. Prefer it in M1, because it removes session state and works behind any proxy.
 3. **Tools:** set all four annotations explicitly. Keep ignoring unknown arguments such as `author` instead of rejecting them, so a call isn't wasted.
 4. **Route B moves up** if ChatGPT can't write. The paste box and its extraction prompt become the main ChatGPT route, not a fallback.
-5. **Hooks:** `nomiso hook install` must print the Codex trust steps. `nomiso doctor` must detect untrusted or unreviewed hooks.
-6. **Timing:** advise "Always allow" for `sync_research` in Claude once trust is established. In ChatGPT a confirmation click per chat can't be avoided.
+5. **Hooks:** `nomiso hook install` must print the Codex trust steps, and install Codex hooks where Codex reads them: the main checkout's `.codex/` for a linked worktree, or user level. `nomiso doctor` must detect untrusted or unreviewed hooks. For Codex, capture on `Stop`; treat `SessionEnd` as late and optional.
+6. **Timing:** in Claude, either "Always allow" for `sync_research` once trust is established, or Auto mode, which ran the write without a prompt in the pilot. In ChatGPT a confirmation click per chat can't be avoided.
 
 Security gaps that are acceptable in the dummy-data stub and must be closed in M1. They come from the PR #1 review, and each was checked against the code:
 
@@ -142,6 +145,7 @@ The sync test is a best case. The chats are short and made up, with clean, struc
 
 ## Untested, and why
 
-- Everything that needs a signed-in founder account: rows 1–11, sync reliability, the paste route and the gate. Pending the runbook.
-- Codex hook payloads. The project trust and hook review steps belong to a person. An agent-side per-run bypass was refused by policy.
-- Interactive Claude Code `SessionEnd`, triggered by `/exit`, `/clear` or `/resume`.
+- Akshay's and Akhil's accounts and plans: every row 1–11 for them, sync reliability, the paste route and the gate. Pending the founder run.
+- For Tushar: phone apps (rows 4, 9), earlier chats (rows 10, 11), a `search_brain` call, a Claude prompt in Manual mode, and a ChatGPT token refresh.
+- ChatGPT Plus.
+- Claude Code `SessionEnd` from `/clear` and `/resume`.
