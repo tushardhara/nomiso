@@ -72,10 +72,10 @@ var modes = map[string]Mode{
 	},
 	ModeAsked: {
 		Name: ModeAsked,
-		// PRD Appendix A, word for word.
-		Instructions: `You have a Nōmiso connector for the Playable founding team. Before starting research on a Playable topic, call search_brain to check what the team already knows, and mention anything relevant. ` +
-			`When the user types "nomiso sync" or asks you to log something, call sync_research once with the findings, hypotheses, experiment results, proposed decisions and open questions from this conversation, with share set to "now". ` +
-			`At the natural end of a conversation about Playable work, you may offer once to sync it. Do not sync without being asked. If you do save something unasked, use share set to "draft". ` +
+		// PRD Appendix A, word for word, backticks included.
+		Instructions: "You have a Nōmiso connector for the Playable founding team. Before starting research on a Playable topic, call `search_brain` to check what the team already knows, and mention anything relevant. " +
+			"When the user types \"nomiso sync\" or asks you to log something, call `sync_research` once with the findings, hypotheses, experiment results, proposed decisions and open questions from this conversation, with `share` set to \"now\". " +
+			"At the natural end of a conversation about Playable work, you may offer once to sync it. Do not sync without being asked. If you do save something unasked, use `share` set to \"draft\". " +
 			`Never include personal topics such as travel, health, money or family, and never include credentials. ` +
 			`Mark evidence honestly: "ai_suggestion" for your own ideas, "tested" only if the user ran or measured it.`,
 		Sync: `Save findings, hypotheses, experiment results, proposed decisions and open questions from this conversation to the Playable team's shared Nōmiso memory. ` +

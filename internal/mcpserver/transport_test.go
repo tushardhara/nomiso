@@ -6,10 +6,25 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
+
+// The instructions each mode serves are PRD Appendix A, word for word.
+func TestInstructionsMatchPRD(t *testing.T) {
+	prd, err := os.ReadFile("../../docs/PRD.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{ModeAsk, ModeAsked} {
+		m, _ := ModeFor(name)
+		if !strings.Contains(string(prd), "> "+m.Instructions+"\n") {
+			t.Errorf("mode %s: instructions are not in PRD Appendix A as written", name)
+		}
+	}
+}
 
 // A full round trip over HTTP with a token from the real OAuth flow:
 // initialize, tools/list and tools/call, each a separate POST with no

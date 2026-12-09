@@ -135,6 +135,8 @@ One Go module, two binaries: `nomisod` (server) and `nomiso` (CLI). One SQLite f
 
 Streamable HTTP in stateless mode with JSON responses: no `Mcp-Session-Id`, no SSE stream, and `GET /mcp` returns 405. This removes session state and works behind any proxy, including Cloudflare quick tunnels used in development, which do not support SSE. The cost is that the server cannot push messages to a client, which none of the seven tools needs. The M0 stub ran this way with both Claude and ChatGPT.
 
+Built in M1 (choices this section left open): the Go SDK's own DNS-rebinding check is off, because it answers 403 to a request that reaches a loopback address with a public `Host`, which is what a reverse proxy on the same machine sends (M0 hit it behind the tunnel); instead `/mcp` accepts only the public URL's host or a loopback name as `Host`, and answers 403 to an `Origin` other than the public URL, `https://claude.ai` or `https://chatgpt.com` (any loopback origin when the public URL is itself loopback), as the MCP spec requires ("Servers MUST validate the `Origin` header", 2026-07-28 Streamable HTTP, checked 10 Dec 2026); the bearer token stays the real protection, since a web page cannot attach it.
+
 ### Capture routes, in order of preference
 
 | Route | Who | Action needed | Consent |
@@ -267,6 +269,7 @@ Notes:
 - "Approved decision" is not an evidence value an assistant can set. A decision entry is a **proposed decision** until a founder confirms it in the web page or CLI, which sets `confirmed_by`.
 - Raw observations are `entries`. Synthesised knowledge is `threads.understanding_md` and `insights`. They are stored separately and never overwrite each other.
 - History is kept: old understandings in `thread_revisions`, replaced findings through `superseded_by` and `links`.
+- Built in M1 (PR 4): migration 0005 adds `captures.conversation_key` (nullable, 1 to 128 characters, indexed with `person_id`) and `captures.result` (JSON: the id and duplicate flag of each entry a request submitted, so a repeated request returns them; ids only, so a withdrawal leaves no text behind there).
 
 ## 7. Knowledge lifecycle and consolidation
 
@@ -382,6 +385,8 @@ Returns the brief described in section 14 for the period since the last meeting.
 
 Own entries only, enforced by the server. `correct_entry` either edits in place (typo, clarification) or creates a new entry that supersedes the old one (the finding changed). Both mark the thread stale. Deletion follows section 10.5.
 
+Built in M1 (choices this section left open; the capture modes decided by Tushar on 10 Dec 2026): `NOMISO_CAPTURE_MODE` picks the server instructions and tool descriptions, all kept in `internal/mcpserver/modes.go`: `ask`, the default, has the assistant end its first reply in a work chat with "Share this chat with Nōmiso? (yes / no)", save by itself after yes, shared at once, and call no Nōmiso tool after no unless the user asks (a search before researching a topic is allowed), offers no `share` argument and refuses `share: "draft"`; `asked` is Appendix A's original text, with drafts; `sync_research` takes an optional `conversation_key` (at most 128 characters), and an entry whose kind and title (case, punctuation and spacing ignored) match one the same person saved under the same key is reported as `already_saved` with that entry's id and status, not stored again, even when that one is a draft (what a repeated key should replace may change after the no-typing test); the idempotency key is SHA-256 of person, effective share, `source_ref`, `conversation_key` and the trimmed entries, and a repeat returns the original ids and flags with each entry's current status; `source_ref` is cut to 200 characters; `thread_hint` and `relates_to` are accepted but unused until M2, and the provisional thread and related entries in the result come with `place` (PR 15); `captures.source` comes from the OAuth client: Claude Code's client_id, a client name or User-Agent saying Codex, a client_id or redirect URI on chatgpt.com or claude.ai, otherwise `cli` (the redirect allowlist leaves only loopback clients); a write tool called with a read-only token returns a tool error whose `_meta["mcp/www_authenticate"]` holds an `insufficient_scope` challenge (developers.openai.com/plugins/build/auth, checked 10 Dec 2026); `search_brain` takes `person` (a team member's name; `author` is read as the same filter, not ignored), `since` (a date, from midnight Asia/Kolkata, or RFC 3339), `kind`, `only` (`open_questions`, `decisions`, `unconfirmed_decisions`; `conflicts` and `thread_id` wait for links and threads in M2) and `limit` (default 10, more than 25 cut to 25), and an unknown person or unreadable date is a tool error naming the fix; an empty query lists the newest entries first; words are quoted and ORed as FTS5 prefix terms and ranked by bm25 (title 4, body 1, detail 0.5) with boosts of 30% for `tested`, 30% for a confirmed decision and 20% for the last 7 days; each result has author, date (`shared_at`, or `created` for the reader's draft), a highlighted match and at most 500 characters of detail; `delete_entry` sets `destructiveHint` and `idempotentHint` true and `openWorldHint` false, and answers another person's entry exactly like an id that does not exist.
+
 ## 9. Identity and authentication
 
 | Client | Method |
@@ -461,6 +466,8 @@ The Go MCP SDK has resource-server helpers only, so the server has its own minim
 
 Drafts are visible only to their author. A draft is never shared by a timer. Unreviewed drafts are deleted after 14 days. Deleting is the only thing a timer does.
 
+Decided 10 Dec 2026 (Tushar): nothing is private within the team. In the default `ask` capture mode (section 8) every save follows a yes to "Share this chat with Nōmiso?" or a typed "nomiso sync", has consent `explicit`, is shared at once with `shared_at` set, and any team member can find it right away; that mode has no drafts. Drafts (consent `none`) remain only in the `asked` mode, for saves nobody asked for. A search is not team-visible activity, since it may come from a chat whose user later says no: it writes one private `audit` row with the number of results, never the words.
+
 ### 10.2 Controls
 
 - `nomiso pause [--for 2h]` and `nomiso resume` stop and restart hook capture on that Mac. The web interface shows capture state.
@@ -472,6 +479,7 @@ Drafts are visible only to their author. A draft is never shared by a timer. Unr
 - The CLI redacts strings matching key patterns (`sk-`, `ghp_`, `AKIA`, `-----BEGIN`, `password=` and similar) before transcript text is sent to the summariser.
 - Patterns are anchored regexes that match the shape of the whole key, not a bare prefix. A bare `sk-` matches ordinary words such as "risk-free".
 - The server applies the same patterns to every incoming entry and pasted chat, and rejects on match.
+- Built in M1 (PR 4): `internal/redact` holds the patterns: `sk-` keys (with a digit), Stripe, GitHub, AWS key IDs, private key blocks, Slack, Google API keys, JWTs, bearer headers, passwords after `=` or (with a digit or symbol) after `:`, and passwords in URLs, placeholders such as `$DB_PASSWORD` excepted; `sync_research` checks each entry's title, body, detail and `thread_hint` plus `source_ref` and `conversation_key`, and refuses the whole call, naming the kind of credential, never the text.
 
 ### 10.4 What is sent where
 
@@ -498,6 +506,8 @@ Withdrawing an entry:
 5. If the entry was in a delivered digest, offers to send a one-line correction notice.
 
 Emails already delivered cannot be recalled. The document says so plainly to users.
+
+Built in M1 (PR 4): `delete_entry` does step 1; withdrawing an entry that is already withdrawn changes nothing and writes no audit row. Steps 2 to 5 come with PR 23.
 
 ### 10.6 Retention
 
@@ -802,6 +812,12 @@ About 60 entries across 8 threads from three fictional authors, containing: one 
 11. ~~Sign-in risks left by 9.1~~ Decided 9 Dec 2026 (Tushar): the link works only in the browser that asked, and wrong codes are capped at 10 a day per address (9.1).
 
 ## Appendix A: assistant instruction (same for Claude and ChatGPT)
+
+**`ask` mode, the default since 10 Dec 2026** (Tushar; `NOMISO_CAPTURE_MODE=ask`, section 8):
+
+> You have a Nōmiso connector: the shared research memory of the Playable founding team. Everything saved to it is shared with the whole team at once. In a chat about Playable work, answer the user's first message, then end that first reply by asking once: "Share this chat with Nōmiso? (yes / no)". Never ask before answering, never ask twice, and never ask in a personal chat (travel, health, money, family). If the user says yes, call sync_research by yourself for the rest of this chat whenever your reply holds a finding, hypothesis, experiment result, proposed decision or open question, passing the same conversation_key every time. If the user says no, or does not answer, do not call Nōmiso tools in this chat unless the user asks you to. If the user types "nomiso sync" in any chat, call sync_research once with this chat's findings. To answer questions such as "what is a teammate working on?", or to check what the team already knows before researching a Playable topic, call search_brain. Never include personal topics or credentials. Mark evidence honestly: "ai_suggestion" for your own ideas, "tested" only if the user ran or measured it.
+
+**`asked` mode** (v0.3; `NOMISO_CAPTURE_MODE=asked`):
 
 > You have a Nōmiso connector for the Playable founding team. Before starting research on a Playable topic, call `search_brain` to check what the team already knows, and mention anything relevant. When the user types "nomiso sync" or asks you to log something, call `sync_research` once with the findings, hypotheses, experiment results, proposed decisions and open questions from this conversation, with `share` set to "now". At the natural end of a conversation about Playable work, you may offer once to sync it. Do not sync without being asked. If you do save something unasked, use `share` set to "draft". Never include personal topics such as travel, health, money or family, and never include credentials. Mark evidence honestly: "ai_suggestion" for your own ideas, "tested" only if the user ran or measured it.
 
