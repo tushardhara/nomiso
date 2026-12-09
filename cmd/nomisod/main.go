@@ -26,6 +26,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
 	"github.com/tushardhara/nomiso/internal/version"
+	"github.com/tushardhara/nomiso/internal/web"
 )
 
 func main() {
@@ -68,24 +69,31 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// LLM jobs (PRD 7.2) arrive from PR 7 on; for now the client is only
-	// built, so start-up says whether it is configured and what its caps
+	// LLM jobs (PRD 7.2). Paste extraction (job kind extract) is the first
+	// to use it; start-up says whether it is configured and what its caps
 	// are. Every job reaches the model through the caps.
 	brain, err := capLLM(os.Getenv, chooseLLM(os.Getenv, st, log.Printf), st, team, log.Printf)
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
 	}
-	_ = brain
 
 	// The MCP endpoint (PRD sections 5 and 8). The capture mode decides what
 	// assistants are told about saving: "ask" (the default) or "asked".
-	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: *publicURL,
-		Mode: os.Getenv(mcpserver.EnvCaptureMode), Zone: team})
+	mode, err := mcpserver.ModeFor(os.Getenv(mcpserver.EnvCaptureMode))
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
 	}
+	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: *publicURL,
+		Mode: mode.Name, Zone: team})
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+	// My page, the paste box, About and sign-out (PRD section 13).
+	pages := web.New(web.Config{Store: st, Sessions: signins, PublicURL: *publicURL, LLM: brain,
+		CaptureMode: mode.Name, Zone: team, Logf: log.Printf})
 	queue := &jobs.Queue{Store: st}
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
 	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}
@@ -103,7 +111,8 @@ func main() {
 		Addr: *listen,
 		// The CLI's API takes the same tokens as /mcp (PRD 9: nomiso login
 		// gets ordinary OAuth tokens for <public-url>/mcp).
-		Handler:           server.New(server.Config{Signin: signins, OAuth: auth, API: auth.RequireBearer(api.New()), MCP: mcpHandler}),
+		Handler: server.New(server.Config{Signin: signins, OAuth: auth, API: auth.RequireBearer(api.New()), MCP: mcpHandler,
+			Web: pages}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

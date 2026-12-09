@@ -89,3 +89,25 @@ func TestMCPMounted(t *testing.T) {
 		t.Fatalf("MCP handler saw %v; /mcp/other: %d", hit, rec.Code)
 	}
 }
+
+func TestWebMounted(t *testing.T) {
+	var hit []string
+	h := New(Config{
+		Web:    http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = append(hit, r.Method+" "+r.URL.Path) }),
+		Signin: http.NotFoundHandler(),
+	})
+	for _, p := range []string{"/", "/about", "/paste", "/paste/share", "/entries/3/withdraw", "/signout"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+	}
+	if len(hit) != 6 {
+		t.Fatalf("web handler saw %v", hit)
+	}
+	// "/" is My page only: other paths stay 404, and /healthz and /signin
+	// keep their own handlers.
+	for _, p := range []string{"/nope", "/healthz", "/signin"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+	}
+	if len(hit) != 6 {
+		t.Fatalf("web handler saw %v", hit)
+	}
+}
