@@ -372,8 +372,17 @@ func TestPasteTooLong(t *testing.T) {
 	}
 }
 
+// noUsage is a usage counter with nothing used today.
+type noUsage struct{}
+
+func (noUsage) LLMTokensSince(context.Context, time.Time) (map[string]int64, error) {
+	return map[string]int64{}, nil
+}
+
 func TestPasteWithoutAnLLM(t *testing.T) {
-	for name, m := range map[string]llm.LLM{"nil": nil, "disabled": llm.Disabled{}} {
+	for name, m := range map[string]llm.LLM{"nil": nil, "disabled": llm.Disabled{},
+		// nomisod puts the token caps in front of whatever LLM it chose.
+		"disabled behind the caps": &llm.Capped{Next: llm.Disabled{}, Caps: llm.Caps{Daily: 1_000_000}, Usage: noUsage{}}} {
 		e := newEnv(t, func(c *Config) { c.LLM = m })
 		ada := e.signedIn(e.ada)
 		w := ada.do("GET", "/paste", nil)
@@ -399,6 +408,49 @@ func TestPasteWithoutAnLLM(t *testing.T) {
 	}
 	if n := e.count(`SELECT COUNT(*) FROM captures`); n != 0 {
 		t.Fatalf("captures = %d", n)
+	}
+}
+
+// TestPasteAtTheTokenCap: extraction goes through the token caps (PRD 7.3),
+// as nomisod wires it. A call the caps refuse never reaches the model; the
+// page says the day's limit is reached and to try tomorrow, and the capture
+// and its text are gone, as after any failed extraction.
+func TestPasteAtTheTokenCap(t *testing.T) {
+	for name, caps := range map[string]llm.Caps{
+		"daily cap":          {Daily: 1},
+		"extract's own cap":  {Daily: 10_000_000, Kind: map[llm.JobKind]int64{llm.Extract: 1}},
+		"another kind's cap": {Daily: 10_000_000, Kind: map[llm.JobKind]int64{llm.Digest: 1}},
+	} {
+		e := newEnv(t, func(c *Config) { c.LLM = &llm.Capped{Next: c.LLM, Caps: caps, Usage: c.Store} })
+		ada := e.signedIn(e.ada)
+		if w := ada.do("GET", "/paste", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<textarea class="chat"`) {
+			t.Fatalf("%s: a capped model is still available: %d %s", name, w.Code, w.Body)
+		}
+		w := ada.post("/paste", url.Values{"chat": {chat(t, "onboarding")}})
+		body := w.Body.String()
+		if name == "another kind's cap" {
+			// Only extract's caps and the daily one apply to extraction.
+			if w.Code != http.StatusOK || e.llm.calls() != 1 || !strings.Contains(body, `name="capture"`) {
+				t.Fatalf("%s: %d, LLM calls %d: %s", name, w.Code, e.llm.calls(), body)
+			}
+			continue
+		}
+		if w.Code != notDone || !strings.Contains(body, "daily limit") || !strings.Contains(body, "Try again tomorrow") ||
+			!strings.Contains(body, "nothing was stored") {
+			t.Fatalf("%s: %d %s", name, w.Code, body)
+		}
+		if e.llm.calls() != 0 {
+			t.Fatalf("%s: the model was called %d times past the cap", name, e.llm.calls())
+		}
+		if n := e.count(`SELECT COUNT(*) FROM captures`); n != 0 {
+			t.Fatalf("%s: captures = %d", name, n)
+		}
+		if n := e.count(`SELECT COUNT(*) FROM llm_usage`); n != 0 {
+			t.Fatalf("%s: llm_usage rows = %d", name, n)
+		}
+		if logs := e.logText(); !strings.Contains(logs, "token cap") || strings.Contains(logs, "tutorial") {
+			t.Fatalf("%s: log: %s", name, logs)
+		}
 	}
 }
 

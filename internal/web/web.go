@@ -60,8 +60,9 @@ type Config struct {
 	Store     *store.Store
 	Sessions  Sessions // *signin.Handler
 	PublicURL string   // e.g. https://nomiso.example.com, no trailing slash
-	// LLM runs extractions. Nil or llm.Disabled: the paste box says
-	// extraction is not available, and nothing is stored.
+	// LLM runs extractions. Nil or llm.Disabled, alone or behind
+	// llm.Capped: the paste box says extraction is not available, and
+	// nothing is stored.
 	LLM            llm.LLM
 	ExtractTimeout time.Duration  // default DefaultExtractTimeout
 	CaptureMode    string         // the MCP capture mode's name, shown on About; "" is "ask"

@@ -24,7 +24,8 @@ import (
 //     shaped like a key or password, is refused before it is stored or
 //     sent, and is not echoed back.
 //  3. Store it (store.CreatePaste: consent 'none', raw text kept).
-//  4. Extract, inline, within ExtractTimeout.
+//  4. Extract, inline, within ExtractTimeout, through the token caps when
+//     nomisod set them: a call past a cap is refused before it is sent.
 //  5. Clear the raw text, whatever happened, with a context the request's
 //     end cannot cancel. If extraction failed or found nothing, delete the
 //     capture row too.
@@ -43,10 +44,16 @@ type pasteData struct {
 }
 
 func (h *Handler) available() bool {
-	if h.cfg.LLM == nil {
+	m := h.cfg.LLM
+	// nomisod puts the token caps in front of whatever LLM it chose; the
+	// model behind them decides whether extraction can run at all.
+	if c, ok := m.(*llm.Capped); ok && c != nil {
+		m = c.Next
+	}
+	if m == nil {
 		return false
 	}
-	_, off := h.cfg.LLM.(llm.Disabled)
+	_, off := m.(llm.Disabled)
 	return !off
 }
 
@@ -157,6 +164,10 @@ func credentialLines(text string) string {
 
 func extractFailure(err error) string {
 	switch {
+	case errors.Is(err, llm.ErrCapReached):
+		// Refused before anything was sent (PRD 7.3). The cap resets at
+		// midnight in the team's zone.
+		return "The language model's daily limit has been reached, so extraction is off for today. Try again tomorrow."
 	case errors.Is(err, llm.ErrNotConfigured), errors.Is(err, llm.ErrNoModel):
 		return "Extraction is not available on this server: no language model is configured for it."
 	case errors.Is(err, context.DeadlineExceeded):
