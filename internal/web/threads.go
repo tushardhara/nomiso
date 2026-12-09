@@ -1,0 +1,156 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/tushardhara/nomiso/internal/store"
+)
+
+type threadRow struct {
+	ID                                     int64
+	Title, State, Contributors, LastActive string
+	Entries                                int
+	Stale                                  bool
+}
+
+// threads is the list of research threads (PRD 13): each with what the
+// reader may see of it, most recently active first.
+func (h *Handler) threads(w http.ResponseWriter, r request) {
+	ts, err := h.cfg.Store.Threads(r.Context(), store.ThreadQuery{ReaderID: r.person.ID})
+	if err != nil {
+		h.fail(w, "load the threads", err)
+		return
+	}
+	rows := make([]threadRow, len(ts))
+	for i, t := range ts {
+		rows[i] = threadRow{ID: t.ID, Title: t.Title, State: t.State, Contributors: strings.Join(t.Contributors, ", "),
+			LastActive: h.when(t.LastActivity), Entries: t.Entries, Stale: t.Stale}
+	}
+	render(w, http.StatusOK, "threads", struct {
+		base
+		Threads []threadRow
+	}{r.base("Threads"), rows})
+}
+
+type threadEntryRow struct {
+	ID                                                int64
+	Author, Kind, Evidence, Title, Body, Detail, When string
+	Proposed                                          bool // an unconfirmed decision
+	Draft, Resolved                                   bool
+	SupersededBy                                      int64
+}
+
+type threadLinkRow struct {
+	ID, From, To                               int64
+	FromTitle, ToTitle, Relation, Origin, Note string
+	Proposed                                   bool
+	// An end outside this thread links to its own thread (0: none).
+	FromElsewhere, ToElsewhere bool
+	FromThread, ToThread       int64
+}
+
+type threadPage struct {
+	base
+	Msg                                      string
+	ID                                       int64
+	Objective, State, Understanding, Updated string
+	Contributors                             string
+	Stale                                    bool
+	Revisions                                []string
+	Entries                                  []threadEntryRow
+	Links                                    []threadLinkRow
+}
+
+// threadMessages are the notes the thread page shows after a link action,
+// picked by name, with the link id; nothing else from the URL reaches the
+// page.
+var threadMessages = map[string]string{
+	"link-confirmed": "Link #%d is confirmed.",
+	"link-dismissed": "Link #%d is dismissed. It will not be proposed again.",
+	"link-already":   "Link #%d was already like that, so nothing changed.",
+	"link-final":     "Link #%d was dismissed earlier and stays dismissed. Nothing changed.",
+}
+
+// thread is one thread's page (PRD 13): objective, state, contributors,
+// understanding, entries in time order, links and revision dates. It shows
+// the same view get_thread returns (store.ViewThread), whole, with Confirm
+// and Dismiss on each proposed link.
+func (h *Handler) thread(w http.ResponseWriter, r request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		h.noThread(w, r)
+		return
+	}
+	v, err := h.cfg.Store.ViewThread(r.Context(), r.person.ID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		h.noThread(w, r)
+		return
+	}
+	if err != nil {
+		h.fail(w, "load the thread", err)
+		return
+	}
+	p := threadPage{base: r.base(v.Title), ID: v.ID, Objective: v.Objective, State: v.State, Understanding: v.Understanding,
+		Updated: h.when(v.LastActivity), Contributors: strings.Join(v.Contributors, ", "), Stale: v.Stale}
+	if f, ok := threadMessages[r.URL.Query().Get("done")]; ok {
+		if n, err := strconv.ParseInt(r.URL.Query().Get("n"), 10, 64); err == nil && n > 0 {
+			p.Msg = fmt.Sprintf(f, n)
+		}
+	}
+	for _, rev := range v.Revisions {
+		p.Revisions = append(p.Revisions, h.when(rev))
+	}
+	for _, e := range v.Entries {
+		p.Entries = append(p.Entries, threadEntryRow{ID: e.ID, Author: e.Author, Kind: e.Kind, Evidence: e.Evidence, Title: e.Title,
+			Body: e.Body, Detail: e.Detail, When: h.when(e.Date), Proposed: e.Kind == "decision" && !e.Confirmed,
+			Draft: e.Status == store.StatusDraft, Resolved: e.Resolved, SupersededBy: e.SupersededBy})
+	}
+	for _, l := range v.Links {
+		p.Links = append(p.Links, threadLinkRow{ID: l.ID, From: l.From, To: l.To, FromTitle: l.FromTitle, ToTitle: l.ToTitle,
+			Relation: l.Relation, Origin: l.Origin, Note: l.Note, Proposed: l.State == store.LinkProposed,
+			FromElsewhere: l.FromThread != v.ID, ToElsewhere: l.ToThread != v.ID, FromThread: l.FromThread, ToThread: l.ToThread})
+	}
+	render(w, http.StatusOK, "thread", p)
+}
+
+func (h *Handler) noThread(w http.ResponseWriter, r request) {
+	h.messageFor(w, r, http.StatusNotFound, "Not found", "There is no such research thread. See the list of threads.")
+}
+
+// setLink confirms or dismisses a link from the thread page. Any team member
+// may (PRD 7.3; everything shared is visible to all, 10.1), but only a link
+// whose two entries they can see (store.SetLinkState); any other answers
+// like a link that does not exist. The form's thread field only says which
+// thread page to return to.
+func (h *Handler) setLink(state string) handlerFunc {
+	return func(w http.ResponseWriter, r request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			http.NotFound(w, r.Request)
+			return
+		}
+		changed, err := h.cfg.Store.SetLinkState(r.Context(), store.Actor{PersonID: r.person.ID, Via: "web"}, id, state)
+		done := "link-" + state
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			h.messageFor(w, r, http.StatusNotFound, "Not found", fmt.Sprintf("Link #%d does not exist. Nothing changed.", id))
+			return
+		case errors.Is(err, store.ErrTransition):
+			done = "link-final"
+		case err != nil:
+			h.fail(w, "change the link", err)
+			return
+		case !changed:
+			done = "link-already"
+		}
+		back := "/threads"
+		if t, err := strconv.ParseInt(r.PostForm.Get("thread"), 10, 64); err == nil && t > 0 {
+			back = fmt.Sprintf("/threads/%d", t)
+		}
+		http.Redirect(w, r.Request, fmt.Sprintf("%s?done=%s&n=%d", back, done, id), http.StatusSeeOther)
+	}
+}

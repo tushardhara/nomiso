@@ -628,7 +628,8 @@ func TestPostChecks(t *testing.T) {
 		t.Fatalf("LLM calls = %d, want only the allowed one", e.llm.calls())
 	}
 	// Every POST route checks the token.
-	for _, target := range []string{"/paste/share", "/entries/1/withdraw", "/entries/1/share", "/entries/share-all", "/signout"} {
+	for _, target := range []string{"/paste/share", "/entries/1/withdraw", "/entries/1/share", "/entries/share-all",
+		"/links/1/confirm", "/links/1/dismiss", "/signout"} {
 		if w := ada.do("POST", target, url.Values{"csrf": {"x"}}); w.Code != http.StatusForbidden {
 			t.Errorf("%s without token: %d", target, w.Code)
 		}
@@ -641,7 +642,7 @@ func TestPostChecks(t *testing.T) {
 func TestNotSignedIn(t *testing.T) {
 	e := newEnv(t)
 	anon := e.anonymous()
-	for _, target := range []string{"/", "/paste"} {
+	for _, target := range []string{"/", "/paste", "/threads", "/threads/1"} {
 		w := anon.do("GET", target, nil)
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/signin" {
 			t.Errorf("GET %s: %d %q", target, w.Code, w.Header().Get("Location"))

@@ -36,7 +36,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 </style>
 </head><body>
 <header><strong>Nōmiso</strong>
-<nav>{{if .Person}}<a href="/">My page</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
+<nav>{{if .Person}}<a href="/">My page</a><a href="/threads">Threads</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
 <form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out ({{.Person}})</button></form>
 {{else}}<a href="/about">About</a><a href="/signin">Sign in</a>{{end}}</nav></header>
 <main>{{end}}
@@ -50,7 +50,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 {{define "me"}}{{template "head" .}}
 <h1>My page</h1>
 {{if .Msg}}<p class="ok">{{.Msg}}</p>{{end}}
-<p>Everything you share is visible to all three founders. <a href="/paste">Paste a chat</a> to share items from it.</p>
+<p>Everything you share is visible to all three founders. <a href="/paste">Paste a chat</a> to share items from it. See what the team knows, topic by topic, in the <a href="/threads">research threads</a>.</p>
 
 <h2>Capture status</h2>
 {{if .Captures}}<p class="note">Your last capture from each source, as the team sees it in the digest:</p>
@@ -74,6 +74,47 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 <details><summary>Withdraw…</summary><p class="note">Withdrawing removes the title and text for good and takes the entry out of search. Digests already emailed cannot be recalled.</p>
 <form method="post" action="/entries/{{.ID}}/withdraw"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Withdraw #{{.ID}}</button></form></details>
 </div>{{end}}{{else}}<p>You have not shared anything yet.</p>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "threads"}}{{template "head" .}}
+<h1>Research threads</h1>
+<p>Nōmiso files each shared entry in a research thread within a minute. Counts include your own drafts, which only you can see.</p>
+{{if .Threads}}<table><tr><th>Thread</th><th>State</th><th>Entries</th><th>Contributors</th><th>Last activity</th></tr>
+{{range .Threads}}<tr><td><a href="/threads/{{.ID}}">{{.Title}}</a></td><td>{{.State}}{{if .Stale}} <span class="tag">needs refresh</span>{{end}}</td><td>{{.Entries}}</td><td>{{.Contributors}}</td><td>{{.LastActive}}</td></tr>
+{{end}}</table>
+{{else}}<p>No research threads yet.</p>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "thread"}}{{template "head" .}}
+<p><a href="/threads">All threads</a></p>
+<h1>{{.Title}}</h1>
+{{if .Msg}}<p class="ok">{{.Msg}}</p>{{end}}
+<p class="meta">Thread #{{.ID}} · <span class="tag">{{.State}}</span> · last activity {{.Updated}} · contributors: {{if .Contributors}}{{.Contributors}}{{else}}none yet{{end}}</p>
+<h2>Objective</h2>
+<p>{{.Objective}}</p>
+<h2>Current understanding</h2>
+{{if .Understanding}}<pre>{{.Understanding}}</pre>
+{{if .Stale}}<p class="note">Entries changed since this was written. It is refreshed nightly.</p>{{end}}
+{{else}}<p class="note">Not summarised yet. The entries below are everything the team has shared here.</p>{{end}}
+{{if .Revisions}}<p class="note">Earlier understandings were replaced on: {{range $i, $r := .Revisions}}{{if $i}}, {{end}}{{$r}}{{end}}.</p>{{end}}
+
+<h2>Entries</h2>
+{{range .Entries}}<div class="item" id="e{{.ID}}"><h3>{{.Title}}</h3>
+<div class="meta">{{template "kindtags" .}}{{if .Draft}}<span class="tag">draft: only you see it</span>{{end}}{{if .Resolved}}<span class="tag">resolved</span>{{end}} #{{.ID}} · {{.Author}} · {{.When}}{{if .SupersededBy}} · <strong>superseded by #{{.SupersededBy}}</strong>{{end}}</div>
+<pre>{{.Body}}</pre>{{if .Detail}}<details><summary>Detail</summary><pre>{{.Detail}}</pre></details>{{end}}
+</div>{{else}}<p>No entries you can see.</p>{{end}}
+
+<h2>Links</h2>
+{{if .Links}}{{range .Links}}<div class="item{{if .Proposed}} proposal{{end}}">
+<div class="meta">{{if .Proposed}}<span class="tag proposal">{{if eq .Origin "ai"}}AI proposal{{else}}proposal{{end}}, not confirmed</span>{{else}}<span class="tag">confirmed</span>{{end}} link #{{.ID}}</div>
+<p>#{{.From}} {{.FromTitle}}{{if .FromElsewhere}} ({{if .FromThread}}<a href="/threads/{{.FromThread}}">another thread</a>{{else}}in no thread{{end}}){{end}}
+<strong>{{if .Proposed}}may {{end}}{{.Relation}}</strong>
+#{{.To}} {{.ToTitle}}{{if .ToElsewhere}} ({{if .ToThread}}<a href="/threads/{{.ToThread}}">another thread</a>{{else}}in no thread{{end}}){{end}}</p>
+{{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+{{if .Proposed}}<form class="inline" method="post" action="/links/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="thread" value="{{$.ID}}"><button>Confirm</button></form>
+<form class="inline" method="post" action="/links/{{.ID}}/dismiss"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="thread" value="{{$.ID}}"><button>Dismiss</button></form>{{end}}
+</div>{{end}}
+{{else}}<p>No links yet.</p>{{end}}
 {{template "foot"}}{{end}}
 
 {{define "paste"}}{{template "head" .}}
