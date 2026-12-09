@@ -1,32 +1,19 @@
-// Command nomiso is the Nōmiso CLI.
-//
-// Only "version" works so far. The commands described in docs/PRD.md are
-// added from milestone M1.
+// Command nomiso is the Nōmiso CLI. The commands live in internal/cli; so
+// far they are login, whoami, logout and version (docs/PRD.md sections 9
+// and 11).
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
 
-	"github.com/tushardhara/nomiso/internal/version"
+	"github.com/tushardhara/nomiso/internal/cli"
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(2)
-	}
-	switch os.Args[1] {
-	case "version", "--version", "-v":
-		fmt.Println("nomiso", version.Version)
-	case "help", "--help", "-h":
-		usage()
-	default:
-		fmt.Fprintf(os.Stderr, "nomiso: %q is not implemented yet, see docs/PRD.md\n", os.Args[1])
-		os.Exit(1)
-	}
-}
-
-func usage() {
-	fmt.Fprintln(os.Stderr, "usage: nomiso <command>\n\ncommands:\n  version   print the version")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := cli.Run(ctx, os.Args[1:], cli.Env{})
+	stop()
+	os.Exit(code)
 }
