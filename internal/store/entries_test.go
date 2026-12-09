@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -94,6 +95,74 @@ func TestSaveCaptureSharedAndDraft(t *testing.T) {
 	}
 	if strings.Contains(target, "Pricing") || !strings.Contains(target, "shared") {
 		t.Fatalf("audit target = %q", target)
+	}
+}
+
+// The time a save is stamped with is read inside its write transaction. A
+// digest whose period ends at time T commits while the save waits for the
+// write lock; the save must then be stamped at T or later, so the next
+// period (which starts at T) has it. Stamped before the wait, it would fall
+// in a period that is already closed, and no digest would ever list it.
+func TestSaveCaptureTimeTakenInsideTransaction(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	clock := testNow
+	read := make(chan struct{}, 1)
+	s, err := Open(ctx, t.TempDir()+"/n.db", WithClock(func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		select {
+		case read <- struct{}{}:
+		default:
+		}
+		return clock
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ada := addPeople(t, s, "ada")[0]
+	select {
+	case <-read:
+	default:
+	}
+
+	// _txlock=immediate: this holds the write lock, like a digest being made.
+	blocker, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type saved struct {
+		res CaptureResult
+		err error
+	}
+	done := make(chan saved, 1)
+	go func() {
+		r, err := s.SaveCapture(ctx, capture(ada, "race", true, finding("Shared while a digest runs", "b")))
+		done <- saved{r, err}
+	}()
+	// Before the fix the save reads the clock at once, before it waits for the
+	// lock; after it, the clock is not read until the lock is won.
+	select {
+	case <-read:
+	case <-time.After(200 * time.Millisecond):
+	}
+	mu.Lock()
+	clock = clock.Add(time.Minute)
+	mu.Unlock()
+	if err := blocker.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	want := fmtTime(testNow.Add(time.Minute))
+	if n := countRows(t, s, `SELECT COUNT(*) FROM entries e JOIN captures c ON c.id = e.capture_id
+		WHERE e.id = ? AND e.shared_at = ? AND e.created = ? AND c.created = ?`, got.res.Entries[0].ID, want, want, want); n != 1 {
+		var sharedAt string
+		_ = s.DB.QueryRow(`SELECT shared_at FROM entries WHERE id = ?`, got.res.Entries[0].ID).Scan(&sharedAt)
+		t.Fatalf("shared_at = %s, want %s (the time the save won the write lock)", sharedAt, want)
 	}
 }
 

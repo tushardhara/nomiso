@@ -105,13 +105,17 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 	case nc.ConversationKey != "" && nc.DedupeKey == nil:
 		return CaptureResult{}, errors.New("store: save capture: a conversation key needs DedupeKey")
 	}
-	now := s.Now()
-	status, sharedAt := StatusDraft, any(nil)
-	if nc.Share {
-		status, sharedAt = StatusShared, now
-	}
 	var res CaptureResult
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		// The time is read once the write lock is held (_txlock=immediate),
+		// not before: a digest that commits while this save waits for the
+		// lock has closed its period, and an entry stamped earlier than
+		// that would fall in no digest at all.
+		now := s.Now()
+		status, sharedAt := StatusDraft, any(nil)
+		if nc.Share {
+			status, sharedAt = StatusShared, now
+		}
 		var owner int64
 		var prior sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT id, person_id, result FROM captures WHERE idempotency_key = ?`, nc.IdempotencyKey).
