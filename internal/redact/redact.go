@@ -66,11 +66,11 @@ var patterns = []pattern{
 	// (redis://:secret@cache:6379).
 	{"password in a URL", regexp.MustCompile(`\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@]*:([^\s/@]{3,})@`), notPlaceholder},
 	// NAME=value or name: value where the name holds api_key, secret or
-	// token (RESEND_API_KEY=, AWS_SECRET_ACCESS_KEY=, client_secret:,
-	// ?token=, x-api-key:). Such names also hold numbers and words
-	// (max_tokens=4096, tokenizer: cl100k_base), so the value must be at
-	// least 8 characters with letters and digits mixed like a key's.
-	{"API key, secret or token", regexp.MustCompile(`(?i)\b[a-z0-9_-]*(?:api[_-]?key|secret|token)[a-z0-9_-]*["']?\s*[=:]\s*(["']?[^\s"'&,;]{8,})`),
+	// token as a whole part (RESEND_API_KEY=, AWS_SECRET_ACCESS_KEY=,
+	// client_secret:, ?token=, x-api-key:), not tokens, tokenizer or
+	// secretary. Even then the value may be a number or a name, so it must
+	// be at least 8 characters with letters and digits mixed like a key's.
+	{"API key, secret or token", regexp.MustCompile(`(?i)\b[a-z0-9_-]*(?:api[_-]?key|secret|token)(?:[_-][a-z0-9_-]*)?["']?\s*[=:]\s*(["']?[^\s"'&,;]{8,})`),
 		func(s string) bool { return notPlaceholder(s) && !looksLikeCode(s) && looksRandom(s) }},
 }
 
