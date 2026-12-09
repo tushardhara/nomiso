@@ -54,16 +54,23 @@ func (h *Handler) pasteForm(w http.ResponseWriter, r request) {
 	h.renderPaste(w, r, http.StatusOK, "")
 }
 
+// notDone is the status of a page that says extraction is not available,
+// failed or took too long. Not a 5xx: Cloudflare, in front of the server,
+// replaces an origin's 502 or 504 with its own branded page ("Cloudflare
+// returns a Cloudflare-branded HTTP 502 or 504 error",
+// https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502-504/,
+// checked 10 Dec 2026), and its 503 page does not say either way, so the
+// person would never read the message. The page is the paste form again,
+// with the message, as for any other refused form.
+const notDone = http.StatusOK
+
 func (h *Handler) renderPaste(w http.ResponseWriter, r request, status int, msg string) {
-	if !h.available() && status == http.StatusOK {
-		status = http.StatusServiceUnavailable
-	}
 	render(w, status, "paste", pasteData{base: r.base("Paste a chat"), Msg: msg, Available: h.available(), MaxKB: MaxPasteBytes / 1000})
 }
 
 func (h *Handler) paste(w http.ResponseWriter, r request) {
 	if !h.available() {
-		h.renderPaste(w, r, http.StatusServiceUnavailable, "")
+		h.renderPaste(w, r, notDone, "")
 		return
 	}
 	chat := extract.Normalize(r.PostForm.Get("chat"))
@@ -87,18 +94,26 @@ func (h *Handler) paste(w http.ResponseWriter, r request) {
 		h.fail(w, "store the chat", err)
 		return
 	}
+	// The text goes whatever happens, even if the model call panics; the
+	// clean-up writes use a context the request's end cannot cancel.
+	cleared := false
+	defer func() {
+		if !cleared {
+			h.clearRawText(r, id)
+		}
+	}()
 	ctx, cancel := context.WithTimeout(r.Context(), h.cfg.ExtractTimeout)
 	items, runErr := extract.Run(ctx, h.cfg.LLM, chat)
 	cancel()
 	h.clearRawText(r, id)
+	cleared = true
 	if runErr != nil || len(items) == 0 {
 		h.discard(r, id)
 	}
 	if runErr != nil {
 		// llm errors never quote the chat or the answer.
 		h.cfg.Logf("web: extraction for capture %d failed: %v", id, runErr)
-		status, msg := extractFailure(runErr)
-		h.renderPaste(w, r, status, msg+" The pasted text was deleted and nothing was stored.")
+		h.renderPaste(w, r, notDone, extractFailure(runErr)+" The pasted text was deleted and nothing was stored.")
 		return
 	}
 	if len(items) == 0 {
@@ -140,16 +155,16 @@ func credentialLines(text string) string {
 	return strings.Join(parts, ", ")
 }
 
-func extractFailure(err error) (int, string) {
+func extractFailure(err error) string {
 	switch {
 	case errors.Is(err, llm.ErrNotConfigured), errors.Is(err, llm.ErrNoModel):
-		return http.StatusServiceUnavailable, "Extraction is not available on this server: no language model is configured for it."
+		return "Extraction is not available on this server: no language model is configured for it."
 	case errors.Is(err, context.DeadlineExceeded):
-		return http.StatusGatewayTimeout, "Extraction took too long. Try again, or paste a shorter part of the chat."
+		return "Extraction took too long. Try again, or paste a shorter part of the chat."
 	case errors.Is(err, llm.ErrBadOutput):
-		return http.StatusBadGateway, "The language model's answer could not be used. Try again."
+		return "The language model's answer could not be used. Try again."
 	}
-	return http.StatusBadGateway, "Extraction failed. Try again in a minute."
+	return "Extraction failed. Try again in a minute."
 }
 
 func (h *Handler) clearRawText(r request, id int64) {

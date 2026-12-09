@@ -128,7 +128,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 <ul>
 <li><strong>From Claude or ChatGPT.</strong> {{if eq .Mode "ask"}}In a work chat, the assistant asks once, at the end of its first reply: "Share this chat with Nōmiso? (yes / no)". After yes it saves what the chat finds, shared at once; after no it leaves the chat alone. Typing "nomiso sync" in any chat saves that chat's findings.{{else}}Type "nomiso sync" and the assistant saves the chat's findings, shared at once. Anything an assistant saves without being asked is a draft that only you can see.{{end}} This server runs in the <code>{{.Mode}}</code> capture mode.</li>
 <li><strong>The paste box.</strong> Paste a chat, tick the items to share, press Share. Only the ticked items are stored. A chat that looks like it holds a key or password is refused before anything is stored or sent.</li>
-<li><strong>Repo hooks.</strong> In a work repo where you installed the Nōmiso hook, Claude Code and Codex sessions are summarised on your Mac and shared.</li>
+<li><strong>Repo hooks</strong> (not available yet). In a work repo where you install the Nōmiso hook, Claude Code and Codex sessions will be summarised on your Mac and shared.</li>
 </ul>
 
 <h2>What is sent where</h2>

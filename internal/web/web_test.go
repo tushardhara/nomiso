@@ -377,11 +377,11 @@ func TestPasteWithoutAnLLM(t *testing.T) {
 		e := newEnv(t, func(c *Config) { c.LLM = m })
 		ada := e.signedIn(e.ada)
 		w := ada.do("GET", "/paste", nil)
-		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "Extraction is not available") || strings.Contains(w.Body.String(), "<textarea") {
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Extraction is not available") || strings.Contains(w.Body.String(), "<textarea") {
 			t.Fatalf("%s: form: %d %s", name, w.Code, w.Body)
 		}
 		w = ada.post("/paste", url.Values{"chat": {chat(t, "onboarding")}})
-		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "Extraction is not available") {
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Extraction is not available") {
 			t.Fatalf("%s: extract: %d %s", name, w.Code, w.Body)
 		}
 		if n := e.count(`SELECT COUNT(*) FROM captures`); n != 0 {
@@ -394,7 +394,7 @@ func TestPasteWithoutAnLLM(t *testing.T) {
 		c.LLM = &llm.Claude{Config: llm.Config{APIKey: "test-key"}, Usage: nopUsage{}, BaseURL: "http://127.0.0.1:1"}
 	})
 	w := e.signedIn(e.ada).post("/paste", url.Values{"chat": {chat(t, "onboarding")}})
-	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "no language model is configured") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "no language model is configured") {
 		t.Fatalf("no model: %d %s", w.Code, w.Body)
 	}
 	if n := e.count(`SELECT COUNT(*) FROM captures`); n != 0 {
@@ -418,7 +418,7 @@ func TestPasteExtractionFails(t *testing.T) {
 	// No recording for this chat: the fake fails as a model call would.
 	text := "User: a made-up chat with no recording about level 3 balance"
 	w := e.signedIn(e.ada).post("/paste", url.Values{"chat": {text}})
-	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "nothing was stored") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "nothing was stored") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if n := e.count(`SELECT COUNT(*) FROM captures`); n != 0 {
@@ -432,11 +432,43 @@ func TestPasteExtractionFails(t *testing.T) {
 func TestPasteTimeout(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.LLM = blockingLLM{}; c.ExtractTimeout = 20 * time.Millisecond })
 	w := e.signedIn(e.ada).post("/paste", url.Values{"chat": {chat(t, "onboarding")}})
-	if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "took too long") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "took too long") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	if n := e.count(`SELECT COUNT(*) FROM captures`); n != 0 {
 		t.Fatalf("captures = %d", n)
+	}
+}
+
+// cancellingLLM ends the request itself, as a browser that goes away does,
+// and then fails.
+type cancellingLLM struct{ cancel context.CancelFunc }
+
+func (c cancellingLLM) Complete(context.Context, llm.Request) (json.RawMessage, llm.Usage, error) {
+	c.cancel()
+	return nil, llm.Usage{}, context.Canceled
+}
+
+// TestCleanUpAfterTheRequestEnds: the raw text and the capture go even when
+// the request's own context is over by the time extraction returns.
+func TestCleanUpAfterTheRequestEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := newEnv(t, func(c *Config) { c.LLM = cancellingLLM{cancel} })
+	ada := e.signedIn(e.ada)
+	form := url.Values{"chat": {chat(t, "onboarding")}, "csrf": {ada.csrf()}}
+	r := httptest.NewRequest("POST", publicURL+"/paste", strings.NewReader(form.Encode())).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(&http.Cookie{Name: signin.SessionCookie, Value: ada.token})
+	e.mux.ServeHTTP(httptest.NewRecorder(), r)
+	if ctx.Err() == nil {
+		t.Fatal("the request was not cancelled")
+	}
+	if n := e.count(`SELECT COUNT(*) FROM captures`); n != 0 {
+		t.Fatalf("captures left after a cancelled request = %d", n)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM audit WHERE action = 'capture.discard'`); n != 1 {
+		t.Fatalf("discard audit rows = %d", n)
 	}
 }
 
