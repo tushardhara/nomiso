@@ -2,28 +2,28 @@
 
 Fill this in while following `docs/M0-runbook.md`. Write `yes`, `no`, `blocked`, or the exact message you saw. Put any screenshots in `screens/`.
 
-Test date: ____
+Test date: 2026-12-09 (Tushar's pilot)
 
 ## Step 0 (Tushar)
 
 | Item | Result |
 |---|---|
-| Codex: did `/hooks` list the two repo hooks (Stop, SessionEnd)? | |
-| Codex: did you trust them, and did the session run? | |
-| Claude Code: did you finish the interactive `/exit` session? | |
-| Tunnel URL used (it is not secret, it changes every run) | |
+| Codex: did `/hooks` list the two repo hooks (Stop, SessionEnd)? | not in the `m0-stub` worktree, even when trusted: Codex reads a linked worktree's hooks from the main checkout (on `main`, no `.codex/`). Yes in a plain clone of `m0-stub`. See `hooks.md` |
+| Codex: did you trust them, and did the session run? | yes, in the plain clone. `Stop` fired at once with the transcript readable. `/exit` only disconnects ("Any running work continues"); `SessionEnd` (`reason: other`) fired under a minute after that |
+| Claude Code: did you finish the interactive `/exit` session? | yes: `Stop`, then `SessionEnd` with `reason: prompt_input_exit`, transcript readable at both |
+| Tunnel URL used (it is not secret, it changes every run) | not used: hosted stub (`docs/HOSTING.md`), address sent privately |
 
 ## Tushar
 
 | Item | Result |
 |---|---|
-| Claude plan | |
+| Claude plan | Ultra |
 | ChatGPT plan | |
-| Claude: did OAuth complete? | |
-| Claude: were both tools listed? | |
-| Claude: default permission for `sync_research` / `search_brain` | |
-| Claude: approval prompt before `sync_research`? | |
-| Claude: was the connector already on in a new chat, before you touched it? | |
+| Claude: did OAuth complete? | yes: registration, sign-in and token; after 1 h Claude renewed the pass by itself (`refresh_token`, no new sign-in) |
+| Claude: were both tools listed? | yes: "Search Nōmiso" (read-only) and "Sync research to Nōmiso" (write/delete) |
+| Claude: default permission for `sync_research` / `search_brain` | Needs approval / Needs approval |
+| Claude: approval prompt before `sync_research`? | no. The chat was in Auto mode; the Permissions page says Auto mode may act without asking even for tools set to "Needs approval" ("Always ask" forces a prompt) |
+| Claude: was the connector already on in a new chat, before you touched it? | yes |
 | ChatGPT: could you add a custom MCP server? (exact message if not) | |
 | ChatGPT: did OAuth complete? | |
 | ChatGPT: was `sync_research` usable as a write tool? | |
