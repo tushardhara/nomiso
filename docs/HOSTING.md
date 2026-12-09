@@ -33,7 +33,7 @@ Claude / ChatGPT
 | `/opt/nomiso/REVISION` | The git commit the binary was built from |
 | `/opt/nomiso/Caddyfile.fragment` | The block that step 8 appends, with the real host name filled in |
 | `/opt/nomiso/nomiso.env` | Test passphrases. Mode 0600, owner root. Only Tushar types into it |
-| `/opt/nomiso/data/` | The stub's logs: `calls.jsonl`, `oauth.jsonl`, `http.jsonl`. Owner 10003, mode 0700 |
+| `/opt/nomiso/data/` | The stub's logs: `calls.jsonl`, `oauth.jsonl`, `http.jsonl`. Owner 10100, mode 0700 |
 | `/opt/nomiso/backups/<UTC time>/` | Copies of the proxy's Caddyfile and Compose override, taken before each change. Mode 0700 |
 
 The Docker objects are:
@@ -48,7 +48,7 @@ The Docker objects are:
 - **Hard limits:**
   - 256 MB memory, 0.5 CPU, 64 processes;
   - read-only root filesystem, all capabilities dropped, `no-new-privileges`;
-  - UID 10003. Step 0 checks that no other container uses it.
+  - UID 10100. Step 0 checks that no other container uses it.
 
   Tested locally on 9 Dec 2026. Healthy behind Caddy 2.11.7. No route out. Root filesystem read-only. 401 with `resource_metadata`.
 - **Separate Compose project.** `docker compose` in `/opt/nomiso` can't touch the neighbour's containers, and the reverse holds too.

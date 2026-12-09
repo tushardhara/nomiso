@@ -49,7 +49,10 @@ uname -m; nproc; free -m; df -h / | tail -1
 docker version --format 'docker {{.Server.Version}}'; docker compose version --short
 docker compose config --help | grep -c -- --no-env-resolution
 docker ps --format '{{.Names}}\t{{.Image}}\t{{.Status}}'
-docker ps -q | xargs -r docker inspect -f '{{.Name}} user={{.Config.User}}'
+docker ps -aq | xargs -r docker inspect -f '{{.Name}} user={{.Config.User}}'
+getent passwd 10100; getent group 10100; echo "getent done"
+find /opt -maxdepth 4 \( -uid 10100 -o -gid 10100 \) -print 2>/dev/null | head -5
+find /var/lib/docker/volumes -maxdepth 3 \( -uid 10100 -o -gid 10100 \) -print 2>/dev/null | head -5
 docker network ls --format '{{.Name}} internal={{.Internal}}'
 ls -ln "$PROXY_DIR/$PROXY_CADDYFILE" "$PROXY_DIR/$PROXY_OVERRIDE"; ls -d /opt/nomiso 2>&1
 EOF
@@ -66,7 +69,7 @@ Never open the neighbour app's secret env files.
 
 Requirements:
 - **Compose 2.30 or later,** and `1` for `--no-env-resolution`. With that flag, `docker compose config` validates the neighbour's project without reading its env files. If it prints `0`, stop and ask first.
-- **UID 10003 is unused**, the network `nomiso_access` doesn't exist, `/opt/nomiso` doesn't exist, and `$NOMISO_HOST` has no DNS answer.
+- **UID 10100 is unused**: by no container (`docker ps -a`), no user or group (`getent`), and no file under `/opt` or the Docker volumes. Also check that the network `nomiso_access` doesn't exist, `/opt/nomiso` doesn't exist, and `$NOMISO_HOST` has no DNS answer.
 
 Compare the rest with the private host notes. **If anything differs, stop and re-plan.**
 
@@ -105,7 +108,7 @@ set -eu
 test ! -e /opt/nomiso
 install -d -m 0750 /opt/nomiso
 install -d -m 0700 /opt/nomiso/backups
-install -d -o 10003 -g 10003 -m 0700 /opt/nomiso/data
+install -d -o 10100 -g 10100 -m 0700 /opt/nomiso/data
 EOF
 scp -r bin/vps/build bin/vps/compose.yaml bin/vps/Caddyfile.fragment bin/vps/REVISION "$SERVER:/opt/nomiso/"
 remote <<'EOF'
