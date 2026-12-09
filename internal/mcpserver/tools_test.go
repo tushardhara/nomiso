@@ -264,6 +264,31 @@ func TestWithdrawnStaysWithdrawn(t *testing.T) {
 	}
 }
 
+// The same rule for an identical replay, which is answered from the first
+// call's result before anything else: after a withdrawal it reports the
+// entry as withdrawn, plainly, not as saved.
+func TestReplayAfterWithdrawal(t *testing.T) {
+	e := newEnv(t, "")
+	ada := e.session(e.connect("ada", "read write"), "")
+	args := syncArgs(entry("finding", "observation", "Churn secret plan", "Made-up plan."), entry("question", "observation", "Who owns retention?", "New."))
+	first := ok[SyncOutput](t, ada, "sync_research", args)
+	ok[DeleteOutput](t, ada, "delete_entry", map[string]any{"entry_id": first.Entries[0].ID})
+
+	again := ok[SyncOutput](t, ada, "sync_research", args)
+	if w := again.Entries[0]; !again.Repeated || w.ID != first.Entries[0].ID || !w.Withdrawn || w.Status != store.StatusWithdrawn || w.Title != "" {
+		t.Fatalf("replay after withdrawal = %+v", again)
+	}
+	if again.Entries[1].Withdrawn || again.Entries[1].Status != store.StatusShared {
+		t.Fatalf("other entry = %+v", again.Entries[1])
+	}
+	if !strings.Contains(again.Note, "nothing new was saved") || !strings.Contains(again.Note, "1 were withdrawn earlier and were not saved again") {
+		t.Fatalf("note = %q", again.Note)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM entries`); n != 2 {
+		t.Fatalf("entries = %d", n)
+	}
+}
+
 // "What is bo working on?": person, since and an empty query.
 func TestSearchPersonSinceAndRecent(t *testing.T) {
 	e := newEnv(t, ModeAsk)

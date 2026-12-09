@@ -476,7 +476,10 @@ func syncOutput(author string, share bool, res store.CaptureResult) SyncOutput {
 	if dups > 0 && !res.Repeated {
 		out.Note += fmt.Sprintf(" %d were already saved from this chat and were not saved again.", dups)
 	}
-	if withdrawn > 0 && !res.Repeated {
+	// A replay answers from the first call's result, whatever has happened
+	// since; an entry withdrawn since is said to be withdrawn, in the same
+	// words, so the assistant never reads it as saved.
+	if withdrawn > 0 {
 		out.Note += fmt.Sprintf(" %d were withdrawn earlier and were not saved again: a withdrawn entry stays withdrawn.", withdrawn)
 	}
 	return out
