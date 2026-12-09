@@ -56,4 +56,4 @@ Proceed to M1 if every founder has at least one route that works at least 8 time
 | Akshay | | |
 | Akhil | | |
 
-Decision: ____
+Decision: gate not evaluated yet (needs all three founders). Tushar decided on 9 Dec 2026 to proceed to M1 to M3 and run the founder tests later; see `docs/M0-report.md`, Recommendation.
