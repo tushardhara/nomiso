@@ -153,6 +153,7 @@ Route E is not built in the MVP. It is evaluated only if the deferred M0 founder
 CREATE TABLE people (
   id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL,
   email TEXT UNIQUE NOT NULL,           -- sign-in address (§9.1). No password or passphrase is stored
+  disabled INTEGER NOT NULL DEFAULT 0,  -- `nomisod admin person disable`: no sign-in, every credential revoked
   last_seen TEXT, created TEXT NOT NULL
 );
 
@@ -256,6 +257,8 @@ CREATE TABLE audit (id INTEGER PRIMARY KEY, person_id INTEGER, via TEXT NOT NULL
 
 Notes:
 
+- The schema is built by numbered migrations in `internal/store/migrations`, recorded in `schema_migrations`. M1 creates every table above except `threads`, `thread_revisions`, `links` and `insights`. M2 adds those, and adds `entries.thread_id` with `ALTER TABLE` (allowed because the column defaults to NULL).
+- Times are stored as UTC text in one fixed-width layout (`2026-12-09T12:00:00.000Z`), so they compare correctly as strings.
 - An experiment is an entry with kind `experiment`. Hypothesis, method and result go in `detail` under those headings.
 - "Approved decision" is not an evidence value an assistant can set. A decision entry is a **proposed decision** until a founder confirms it in the web page or CLI, which sets `confirmed_by`.
 - Raw observations are `entries`. Synthesised knowledge is `threads.understanding_md` and `insights`. They are stored separately and never overwrite each other.
