@@ -203,7 +203,8 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 
 	// Paused (PRD 10.2): what is written now is never captured, so the
 	// checkpoint moves past it, and nothing is spooled.
-	if paused, _ := isPaused(paths, env.Now()); paused {
+	ps := loadPause(paths)
+	if ps.paused(env.Now()) {
 		if err := skipToEnd(p.TranscriptPath, &cp, log, key); err != nil {
 			return nil // no transcript: nothing to skip
 		}
@@ -223,6 +224,16 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 	if skipped > 0 {
 		cp.Offset += skipped
 		return save()
+	}
+	// A pause that ended since the last capture: its lines are left out
+	// even though no hook ran during it.
+	if wins := ps.windows(env.Now()); len(wins) > 0 && len(body) > 0 {
+		timed := blankPaused(body, wins)
+		if !timed && ps.endedAfter(env.Now(), cp.Updated) {
+			log.Printf("capture %s: a pause ended since the last capture and these lines carry no time; %d bytes skipped", key, len(body))
+			cp.Offset += int64(len(body))
+			return save()
+		}
 	}
 	h.Gen, h.Start, h.End = cp.Gen, cp.Offset, cp.Offset+int64(len(body))
 	h.Lines = bytes.Count(body, []byte{'\n'})
@@ -430,70 +441,4 @@ func errClass(err error) string {
 		return "permission denied"
 	}
 	return "unreadable"
-}
-
-// pauseState is the paused file (nomiso pause, PRD 10.2).
-type pauseState struct {
-	Until time.Time `json:"until,omitzero"` // zero: until nomiso resume
-}
-
-func isPaused(p localPaths, now time.Time) (bool, time.Time) {
-	var s pauseState
-	if err := readJSON(p.pausedFile(), &s); err != nil {
-		return false, time.Time{}
-	}
-	if !s.Until.IsZero() && !now.Before(s.Until) {
-		return false, time.Time{}
-	}
-	return true, s.Until
-}
-
-// runPause is `nomiso pause [--for 2h]`: hook capture on this Mac stops
-// until `nomiso resume`, or for the given time. Already spooled captures
-// are still flushed.
-func runPause(env Env, args []string) error {
-	var d time.Duration
-	for i := 0; i < len(args); i++ {
-		v, ok := strings.CutPrefix(args[i], "--for=")
-		if !ok && args[i] == "--for" && i+1 < len(args) {
-			i++
-			v, ok = args[i], true
-		}
-		if !ok {
-			return fmt.Errorf("usage: nomiso pause [--for 2h]")
-		}
-		var err error
-		if d, err = time.ParseDuration(v); err != nil || d <= 0 {
-			return fmt.Errorf("--for takes a duration such as 2h or 30m")
-		}
-	}
-	paths, err := pathsFor(env.Getenv)
-	if err != nil {
-		return err
-	}
-	s := pauseState{}
-	if d > 0 {
-		s.Until = env.Now().Add(d).UTC().Truncate(time.Second)
-	}
-	if err := writeJSON(paths.pausedFile(), s); err != nil {
-		return err
-	}
-	if s.Until.IsZero() {
-		fmt.Fprintln(env.Stdout, "Capture paused on this computer until `nomiso resume`.")
-	} else {
-		fmt.Fprintf(env.Stdout, "Capture paused on this computer until %s.\n", s.Until.Local().Format("2 Jan 15:04"))
-	}
-	return nil
-}
-
-func runResume(env Env) error {
-	paths, err := pathsFor(env.Getenv)
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(paths.pausedFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	fmt.Fprintln(env.Stdout, "Capture is on.")
-	return nil
 }

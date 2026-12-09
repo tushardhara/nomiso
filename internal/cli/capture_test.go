@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -435,7 +436,7 @@ func TestPauseAndResume(t *testing.T) {
 		t.Fatalf("%d chunks while paused", n)
 	}
 	c.clock.advance(2*time.Hour + time.Second) // the pause ran out
-	appendFile(t, tr, ccUser("after the pause")+"\n")
+	appendFile(t, tr, ccUserAt("after the pause", c.clock.now())+"\n")
 	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
 	chunks := c.spoolFiles(".chunk")
 	if len(chunks) != 2 {
@@ -459,7 +460,8 @@ func TestPauseAndResume(t *testing.T) {
 		t.Fatalf("%d chunks while paused indefinitely", n)
 	}
 	Run(t.Context(), []string{"resume"}, c.env(nil))
-	appendFile(t, tr, ccUser("after resume")+"\n")
+	c.clock.advance(time.Second)
+	appendFile(t, tr, ccUserAt("after resume", c.clock.now())+"\n")
 	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
 	chunks = c.spoolFiles(".chunk")
 	if len(chunks) != 3 {
@@ -472,6 +474,152 @@ func TestPauseAndResume(t *testing.T) {
 	}
 	if code := Run(t.Context(), []string{"pause", "--for", "soon"}, c.env(nil)); code == 0 {
 		t.Fatal("pause --for soon accepted")
+	}
+}
+
+// ccUserAt and codexMessageAt carry the timestamp both tools write on
+// their transcript lines.
+func ccUserAt(text string, at time.Time) string {
+	b, _ := json.Marshal(map[string]any{"type": "user", "timestamp": at.UTC().Format(time.RFC3339Nano),
+		"message": map[string]any{"role": "user", "content": text}})
+	return string(b)
+}
+
+func codexMessageAt(role, text string, at time.Time) string {
+	var m map[string]any
+	_ = json.Unmarshal([]byte(codexMessage(role, text)), &m)
+	m["timestamp"] = at.UTC().Format(time.RFC3339Nano)
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// newChunkBodies returns the bodies of chunks not in before.
+func (c *capEnv) newChunkBodies(before []string) string {
+	c.t.Helper()
+	var out []string
+	for _, n := range c.spoolFiles(".chunk") {
+		if !slices.Contains(before, n) {
+			_, body := c.chunk(n)
+			out = append(out, body)
+		}
+	}
+	return strings.Join(out, "")
+}
+
+// Review finding: a pause held only if a hook ran during it. Lines written
+// during a pause are left out when the next hook runs after it, whether
+// the pause was ended by resume or ran out.
+func TestPauseHoldsWithoutAHookDuringIt(t *testing.T) {
+	c := newCapEnv(t)
+	tr := c.transcript("a.jsonl", ccUserAt("before the pause", c.clock.now()))
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	c.clock.advance(time.Minute)
+	Run(t.Context(), []string{"pause"}, c.env(nil))
+	c.clock.advance(time.Minute)
+	appendFile(t, tr, ccUserAt("my medical appointment", c.clock.now())+"\n") // no hook runs
+	c.clock.advance(time.Minute)
+	Run(t.Context(), []string{"resume"}, c.env(nil))
+	c.clock.advance(time.Minute)
+	appendFile(t, tr, ccUserAt("back to the cache work", c.clock.now())+"\n")
+	before := c.spoolFiles(".chunk")
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	got := c.newChunkBodies(before)
+	if strings.Contains(got, "medical") || !strings.Contains(got, "back to the cache work") {
+		t.Fatalf("after resume: %q", got)
+	}
+
+	// A pause that ran out (--for), in a Codex session.
+	d := newCapEnv(t)
+	tr2 := d.transcript("r.jsonl", codexMessageAt("user", "before", d.clock.now()))
+	d.run(codexStop(sess, tr2, d.repo, "x"), "capture")
+	Run(t.Context(), []string{"pause", "--for", "1h"}, d.env(nil))
+	d.clock.advance(10 * time.Minute)
+	appendFile(t, tr2, codexMessageAt("user", "my travel plans", d.clock.now())+"\n")
+	d.clock.advance(2 * time.Hour)
+	appendFile(t, tr2, codexMessageAt("user", "pool size question", d.clock.now())+"\n")
+	before = d.spoolFiles(".chunk")
+	d.run(codexStop(sess, tr2, d.repo, "x"), "capture")
+	got = d.newChunkBodies(before)
+	if strings.Contains(got, "travel") || !strings.Contains(got, "pool size question") {
+		t.Fatalf("after the pause ran out: %q", got)
+	}
+}
+
+// Lines with no timestamp cannot be placed before or after a pause: when a
+// pause ended since the last capture, they are skipped, not captured.
+func TestPauseSkipsUntimedLines(t *testing.T) {
+	c := newCapEnv(t)
+	tr := c.transcript("a.jsonl", ccUser("before"))
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	Run(t.Context(), []string{"pause"}, c.env(nil))
+	appendFile(t, tr, ccUser("during, no timestamp")+"\n")
+	c.clock.advance(time.Minute)
+	Run(t.Context(), []string{"resume"}, c.env(nil))
+	before := c.spoolFiles(".chunk")
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	if got := c.newChunkBodies(before); strings.Contains(got, "during") {
+		t.Fatalf("untimed line from the pause captured: %q", got)
+	}
+	c.clock.advance(time.Minute)
+	appendFile(t, tr, ccUser("later, no timestamp")+"\n")
+	before = c.spoolFiles(".chunk")
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	if got := c.newChunkBodies(before); !strings.Contains(got, "later, no timestamp") {
+		t.Fatalf("a line after the next capture was lost: %q", got)
+	}
+}
+
+// A session that starts after a pause is captured whole.
+func TestPauseLeavesLaterSessionsAlone(t *testing.T) {
+	c := newCapEnv(t)
+	Run(t.Context(), []string{"pause"}, c.env(nil))
+	c.clock.advance(time.Minute)
+	Run(t.Context(), []string{"resume"}, c.env(nil))
+	c.clock.advance(time.Hour)
+	tr := c.transcript("new.jsonl", ccUserAt("first question", c.clock.now()), ccBookkeeping, ccUserAt("second question", c.clock.now()))
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	got := c.newChunkBodies(nil)
+	if !strings.Contains(got, "first question") || !strings.Contains(got, "second question") || !strings.Contains(got, "last-prompt") {
+		t.Fatalf("new session: %q", got)
+	}
+}
+
+// Review finding: a paused file that cannot be read failed open. It now
+// counts as paused, until nomiso resume.
+func TestPauseFailsClosed(t *testing.T) {
+	c := newCapEnv(t)
+	if err := os.MkdirAll(c.paths.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.paths.pausedFile(), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := c.transcript("a.jsonl", ccUserAt("while the pause file is broken", c.clock.now()))
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	if n := len(c.spoolFiles(".chunk")); n != 0 {
+		t.Fatalf("%d chunks with a corrupt pause file", n)
+	}
+	if code := Run(t.Context(), []string{"resume"}, c.env(nil)); code != 0 {
+		t.Fatalf("resume: exit %d, %s", code, c.stderr)
+	}
+	c.clock.advance(time.Minute)
+	appendFile(t, tr, ccUserAt("after resume", c.clock.now())+"\n")
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
+	if got := c.newChunkBodies(nil); strings.Contains(got, "broken") || !strings.Contains(got, "after resume") {
+		t.Fatalf("after resume: %q", got)
+	}
+	if os.Getuid() == 0 {
+		return // root reads any file
+	}
+	d := newCapEnv(t)
+	os.MkdirAll(d.paths.state, 0o700)
+	if err := os.WriteFile(d.paths.pausedFile(), []byte(`{"paused":true}`), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	tr = d.transcript("a.jsonl", ccUserAt("unreadable pause file", d.clock.now()))
+	d.run(claudeStop(sess, tr, d.repo, "x"), "capture")
+	if n := len(d.spoolFiles(".chunk")); n != 0 {
+		t.Fatalf("%d chunks with an unreadable pause file", n)
 	}
 }
 
