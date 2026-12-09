@@ -11,10 +11,19 @@ import (
 	"github.com/tushardhara/nomiso/internal/version"
 )
 
+// Config holds the parts the router mounts. Nil parts are not mounted.
+type Config struct {
+	Signin http.Handler // email sign-in pages under /signin (PRD 9.1)
+}
+
 // New returns the root handler.
-func New() http.Handler {
+func New(cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
+	if cfg.Signin != nil {
+		mux.Handle("/signin", cfg.Signin)
+		mux.Handle("/signin/", cfg.Signin)
+	}
 	return mux
 }
 

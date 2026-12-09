@@ -162,6 +162,7 @@ CREATE TABLE signins (                  -- pending email sign-ins (§9.1)
   link_hash TEXT UNIQUE NOT NULL,       -- sha256 of the link token
   code_hash TEXT NOT NULL,              -- sha256 of the 6-digit code. Plain link and code are never stored
   oauth_request TEXT,                   -- the OAuth authorize request this sign-in belongs to (JSON), if any
+  browser_hash TEXT,                    -- sha256 of a cookie token in the tab that started it, so that tab can continue by itself
   attempts INTEGER NOT NULL DEFAULT 0,  -- wrong codes. After 5 the request is dead
   state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','confirmed','used','dead')),
   expires TEXT NOT NULL,                -- 10 minutes after creation. Single use
@@ -393,10 +394,11 @@ Decided by Tushar on 9 Dec 2026 (`docs/M0-report.md`). It replaces passphrases. 
 
 - The person enters their email on the Nōmiso sign-in page. Only the three registered founder addresses are accepted. Any other address gets the same "check your email" page and no mail, so the page does not reveal who is registered.
 - One email, sent through Resend, carries a link and a 6-digit code. Either one completes the sign-in.
-- **Why the code as well:** the link may open in a different browser from the one that started the connector setup, for example the mail app on a phone while Claude is open on the laptop. The OAuth redirect would then land in the wrong browser and fail. Typing the code into the tab that is already open avoids that.
-- A link opened in a different browser only confirms the sign-in and tells the person to return to the first tab, which continues by itself. It never completes the OAuth redirect there.
+- **Why the code as well:** the link may open in a different browser from the one that started the connector setup, for example the mail app on a phone while Claude is open on the laptop. Typing the code into the tab that is already open works from any device.
+- **Changed 9 Dec 2026 (Tushar), while building M1:** the link works only in the browser that asked. Opened anywhere else it changes nothing and says to type the code instead. The first version let a link opened in another browser confirm the sign-in, but then anyone who knew a founder's address could start a sign-in and have the founder confirm it from the email.
 - Link and code are single use, expire after 10 minutes, and are stored only as hashes (`signins`, section 6).
-- Limits: 5 emails an hour per address, and 5 wrong codes per request, after which the request is dead.
+- Limits: 5 emails an hour per address, and 5 wrong codes per request, after which the request is dead. Added 9 Dec 2026 (Tushar): at most 10 wrong codes a day per address; after that every code fails and no sign-in email goes to that address until the 24 hours are over.
+- Built in M1 (choices the decision left open): a web session lasts 30 days with scope `read write`; the server accepts at most 500 sign-in requests an hour in total and answers "try later" to everyone beyond that; a request for an unknown, disabled or over-limit address is stored as a decoy that behaves like a real one but can never complete, so no page reveals who is registered; mail scanners that fetch the link have no browser cookie, so they cannot use it.
 
 Considered and not chosen: Google sign-in (no email service needed, but a Google Cloud project and one more outside dependency) and passphrases (nothing to set up, but someone has to hand them out and the server has to store them).
 
@@ -750,6 +752,7 @@ About 60 entries across 8 threads from three fictional authors, containing: one 
 8. Which model writes the daily digest and the meeting brief: the small one or the stronger one? The 9 Dec decision covers extraction, `place`, `refresh` and `review` only.
 9. When do daily use and the trial (M4) start? The founder run now follows M3. §2.3 started daily use at M1 because thread and synthesis prompts cannot be tuned without real entries. Until the founder run, M2 and M3 prompts are tuned on the seeded dataset only.
 10. Codex hooks at user level. Section 11.1 allows installing Codex hooks at user level, but standing consent (section 10.1) is given per repo. If the hooks are installed at user level, how does capture stay limited to the repos the person chose?
+11. ~~Sign-in risks left by 9.1~~ Decided 9 Dec 2026 (Tushar): the link works only in the browser that asked, and wrong codes are capped at 10 a day per address (9.1).
 
 ## Appendix A: assistant instruction (same for Claude and ChatGPT)
 
