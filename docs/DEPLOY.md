@@ -117,6 +117,9 @@ Every variable `nomisod` (and the packages it imports) or `litestream.yml` reads
 | `NOMISO_CLIENT_IP_HEADER` | `compose.yaml`: `Nomiso-Client-IP` | no | See [Client IP](#client-ip) |
 | `NOMISO_MAIL_FROM` | `config.env` | no (private) | Sender on the Resend-verified domain |
 | `NOMISO_LLM_MODEL_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW`, `_DIGEST` | `config.env`, empty at first | no | Model per job kind (PRD 7.3) |
+| `NOMISO_LLM_DAILY_TOKENS` | `config.env`, optional | no | Daily token cap across all LLM jobs. Unset: 300000 (PRD 15) |
+| `NOMISO_LLM_DAILY_TOKENS_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW`, `_DIGEST` | `config.env`, optional | no | A kind's own daily cap. Unset: none |
+| `NOMISO_LLM_PRICES` | `config.env`, optional | no | Prices for `nomisod admin usage`. Unset: tokens without cost |
 | `R2_BUCKET`, `R2_ENDPOINT` | `config.env` | no (private) | The bucket and `<ACCOUNT_ID>.r2.cloudflarestorage.com` |
 | `RESEND_API_KEY` | `secrets.env` | **yes** | Sending key. Empty: no mail |
 | `ANTHROPIC_API_KEY` | `secrets.env`, empty at first | **yes** | Empty until live calls are approved |
@@ -676,13 +679,19 @@ The timed restore drill into a fresh server (PRD 11.5, an M1 exit) is separate: 
 
 ## Later: turn on LLM jobs
 
-Only after the user approves live calls that spend money (PR 6). Pick the model per job kind (PRD 7.3, PRD 19 question 8). On the server, edit the `NOMISO_LLM_MODEL_*` lines in `/opt/nomisod/config.env`, set `ANTHROPIC_API_KEY` as in [Change one secret](#change-one-secret), then:
+Only after the user approves live calls that spend money (PR 6). Pick the model per job kind (PRD 7.3, PRD 19 question 8) and the token caps (PRD 15). On the server, edit the `NOMISO_LLM_MODEL_*` lines in `/opt/nomisod/config.env` and add `NOMISO_LLM_DAILY_TOKENS`, any `NOMISO_LLM_DAILY_TOKENS_<KIND>` and `NOMISO_LLM_PRICES` lines (formats and the 10 Dec 2026 prices in `deploy/nomisod/config.env.example`). Then set `ANTHROPIC_API_KEY` as in [Change one secret](#change-one-secret), then:
 
 ```sh
 remote <<< 'cd /opt/nomisod && docker compose up -d --wait --wait-timeout 180 && docker compose logs --no-log-prefix --since 2m | grep llm:'
 ```
 
-Expect `llm: Claude API configured; models …`.
+Expect `llm: Claude API configured; models …` and `llm: daily token cap …; prices for …`. If a cap or price value does not parse, `nomisod` does not start and the log names the variable.
+
+The weekly cost (PRD 18) from `llm_usage`, with the caps and prices of the running container:
+
+```sh
+remote <<< 'cd /opt/nomisod && docker compose exec -T nomisod nomisod admin usage -days 7 </dev/null'
+```
 
 ## Later: the M1 connector
 

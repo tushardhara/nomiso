@@ -311,6 +311,7 @@ All three receive data and return JSON only. They have no tools. The server vali
 - AI-proposed links and insights are labelled as proposals everywhere they appear. A founder can confirm or dismiss them.
 - Inferred statements are worded as inference ("may conflict with") and are visually distinct from cited findings.
 - Built in M1 (choices this section left open): the key comes from `ANTHROPIC_API_KEY` and each kind's model from `NOMISO_LLM_MODEL_<KIND>` (`EXTRACT`, `PLACE`, `REFRESH`, `REVIEW`, `DIGEST`), with no defaults: a kind without a model fails when called, and without a key nothing is sent (`NOMISO_DEV_LLM_REPLAY` replays recorded outputs, in development only); one call's output is capped at 16,000 tokens unless the job sets its own cap, and thinking counts toward it; output is validated against the job's full schema on the server, while the API gets a copy without the constraints it rejects (such as `maxItems`, noted in the description instead); `llm_usage.in_tokens` counts all input tokens, cache reads and writes included, and every billed response writes a row even when its output is rejected, while a failed call writes none; the client retries 429, 5xx and 529 twice (waiting at most 60 seconds) and leaves longer waits to the job queue (11.3).
+- Built in M3 (PR 20), with the details in section 15: the caps are daily, across all kinds and optionally per kind. The per-run cap above is met by the per-call output cap (16,000 tokens unless the job sets less) and the kind's daily cap, with no separate per-run count. "Wait until the next day" is met by ending the run without a retry: a capped job fails at once and its next scheduled run picks the work up, and the cap error carries the reset time for a job that reschedules itself (PR 15's `place`).
 
 ## 8. MCP tools
 
@@ -598,6 +599,11 @@ If the LLM is unavailable or over budget, the template version from v0.1 is sent
 
 Built in M1 (choices this section left open): the template digest is job `digest` at 20:00 Asia/Kolkata, the time in the heading above. It lists shared entries whose `shared_at` is at or after the previous daily digest's `period_end` and before its own (the first covers 24 hours), so an entry shared exactly at 20:00 is in the next digest only; drafts, withdrawn entries, `detail`, `source_ref` and raw pasted text never appear. Entries are grouped by author, decisions first, each line citing its entry id; an unconfirmed decision reads "Proposed decision". The capture status leaves out captures with consent `none` (unasked saves), whose time would tell everyone a draft exists. A day with nothing shared still sends a short digest, with "nothing new" in the subject and the capture status, so a quiet day looks different from a failed one. The `digests` row is written first, then one email goes to each enabled person with an `Idempotency-Key` made from kind, `period_end` and a hash of the address, then `delivered_at` is set; a retry resends the stored text, and Resend does not deliver a repeated key twice within 24 hours. A digest that never reaches everyone stays undelivered, and its entries are not carried into the next one. A 20:00 missed while the server was down is caught up on start and covers everything since the last digest.
 
+Fallback hook, built in M3 (PR 20, used by PR 21):
+- The LLM digest is written outside the database write, from the period's input read beforehand.
+- If writing fails for any reason (token cap, no LLM, rejected output, API error), or the period's entries changed meanwhile, the template is stored instead. It carries one fixed line saying why, and is sent as usual.
+- `digests.synthesis` records which was stored. A retry resends the stored text and never writes it again.
+
 ### Meeting brief (30 minutes before each configured meeting, and on demand)
 
 Covers the period since the previous meeting. Contains:
@@ -636,9 +642,34 @@ Assumed daily volume: 30 shared entries, 6 pasted chats, 8 stale threads.
 | digest and brief | 2 | 16,000 | 3,000 |
 | **Total per day** | | **about 250,000** | **about 26,000** |
 
-That is roughly 7.6 million input and 0.8 million output tokens a month. At an illustrative $1 per million input and $5 per million output for a small model, about $12 a month if every job ran on a small model. In v0.3 `refresh` and `review` (about 58,000 input and 7,900 output tokens a day) run on a stronger model, which costs more per token, so the real figure is higher. Current Claude API prices must be checked and this estimate redone before M3.
+That is roughly 7.6 million input and 0.8 million output tokens a month. At an illustrative $1 per million input and $5 per million output for a small model, about $12 a month if every job ran on a small model. In v0.3 `refresh` and `review` (about 58,000 input and 7,900 output tokens a day) run on a stronger model, which costs more per token, so the real figure is higher. Redone below with current prices.
+
+**Redone 10 Dec 2026 (PR 20)** with the prices on https://platform.claude.com/docs/en/about-claude/pricing that day, in US dollars per million input / output tokens: Claude Haiku 5.5 $0.10 / $0.50 for prompts up to 100,000 tokens ($0.50 / $2.50 over), Claude Sonnet 5.5 $2 / $10. No job's prompt comes near 100,000 tokens (a pasted chat is about 15,000), so Haiku's higher prices do not apply.
+
+| Job | Model (7.3) | Input $/day | Output $/day | Total $/day |
+|---|---|---|---|---|
+| place | Haiku 5.5 | 0.0090 | 0.0045 | 0.0135 |
+| paste extraction | Haiku 5.5 | 0.0090 | 0.0030 | 0.0120 |
+| refresh | Sonnet 5.5 | 0.0960 | 0.0640 | 0.1600 |
+| review | Sonnet 5.5 | 0.0200 | 0.0150 | 0.0350 |
+| digest and brief | Haiku 5.5, or Sonnet 5.5 (section 19, question 8) | 0.0016 or 0.0320 | 0.0015 or 0.0300 | 0.0031 or 0.0620 |
+| **Total** | | | | **0.224 or 0.283** |
+
+That is about **$6.70 a month** with the digest on Haiku 5.5, or **$8.50** on Sonnet 5.5 (30 days). Thinking tokens bill as output and are not in the table: if they doubled every job's output, $9.35 or $12.00. With about $6 of hosting, all-in is about $13 to $18 a month and $3 to $4.20 a week, under the $20 target and section 18's $5 a week. The stronger model's two jobs are 70% to 87% of the cost.
 
 Working target: **under $20 a month all-in**, enforced by the daily token cap. To get near zero, point the jobs at a local model, at the cost of quality.
+
+Built in M3 (PR 20, choices this section left open):
+
+- **What counts:** input plus output tokens from `llm_usage`, thinking included (it is output), cache reads and writes included (they are input).
+- **The day:** midnight to midnight in Asia/Kolkata, the zone of every other schedule. Nightly jobs after midnight start with a fresh budget and the 20:00 digest comes last, so under pressure the digest is what falls back to the template, as 7.3 says (UTC would reset at 05:30 and put the nightly jobs last). Asia/Kolkata has no DST, so every day is 24 hours.
+- **Caps:** `NOMISO_LLM_DAILY_TOKENS` across all kinds, and optionally `NOMISO_LLM_DAILY_TOKENS_<KIND>` for one kind. A value that is not a whole number above 0 stops start-up. There is no unlimited setting.
+- **Default:** 300,000 tokens a day when unset, which is the estimate above (about 280,000) rounded up, and provisional until Tushar sets the values. At the estimate's mix that is about $0.24 a day ($7.20 a month). The worst case is every token on Sonnet 5.5 at the estimate's input-to-output ratio: about $0.82 a day ($25 a month). A token cap does not bound dollars across a 20-fold price spread, so the per-kind caps on the stronger model's kinds are what keep the worst case under target. For example, refresh 80,000 and review 40,000 hold it to about $0.35 a day.
+- **Refusal:** a call is checked before it is sent. With what calls in flight reserved, it must fit under the daily cap and its kind's cap. A reservation is the input estimated at half a token per byte plus 1,000, and the whole output allowance (`max_tokens`, 16,000 unless the job sets less), which the API never exceeds.
+- **Bound:** a day can overshoot a cap only by what the input estimates of calls in flight fell short (one call with the single job worker). A call that timed out after being billed writes no row and is not counted. The price of the bound: within one reservation of a cap, calls are refused.
+- **Over the cap:** the call fails with `ErrCapReached` (numbers and the reset time only). The job queue ends that run at once, with no retry. The digest sends the template instead, labelled "It replaces today's written digest, which was not made: the daily LLM token cap was reached", and the job succeeds. The same fallback, with its own reason, applies when no LLM is configured, the output is rejected or the API fails.
+- **Prices:** prices live only in config, in `NOMISO_LLM_PRICES` (`MODEL=IN/OUT[,>N=IN/OUT]; …`), because model names are config and prices change. The example in `deploy/nomisod/config.env.example` holds the 10 Dec 2026 prices. Each `llm_usage` row is priced on its own, so Haiku's 100,000-token tier is exact. Cache tokens are priced as plain input, so the cost is an estimate. A model with no price shows no cost and is named.
+- **Report:** `nomisod admin usage [-days N]` (server shell; default 7 days, India time) shows calls, tokens and estimated cost by kind and model, by model and in total, and tokens per day against the daily cap. It is the `llm_usage` half of section 18's weekly cost.
 
 ## 16. Scope
 

@@ -406,3 +406,23 @@ Not in the 9 Dec notes:
 - **Prompt caching** (https://platform.claude.com/docs/en/build-with-claude/prompt-caching): the minimum cacheable prompt is 512 tokens on Haiku 5.5 and Sonnet 5.5; shorter prefixes are processed without caching and no error. Not used in PR 6: the job prompts do not exist yet. Revisit with `place` (PR 15), which runs about 30 times a day with the same system prompt and schema.
 - **Token counting** (https://platform.claude.com/docs/en/build-with-claude/token-counting): `POST /v1/messages/count_tokens` takes the same inputs as a message and returns `{"input_tokens": N}`; "The token count is an **estimate**"; "Token counting is **free to use**" with its own per-minute request limits. Not used in PR 6: usage comes from each response. PR 20 (caps) may use it to check a request before sending.
 - **Retries, as built:** the errors page says the SDK follows `x-should-retry` both ways ("If the response has an `x-should-retry` header (`true` or `false`), the SDK follows it"). `internal/llm` lets `false` stop a retry but does not let `true` add one: no 4xx other than 429 is retried.
+
+### Re-checked 10 Dec 2026 (PR 20, `m3-caps`)
+
+Fetched through the Claude docs server on 10 Dec 2026: https://platform.claude.com/docs/en/about-claude/pricing, read in full. Only the pricing page was read for this PR. The token-counting and structured-outputs pages were not re-read; the token-counting notes above are from PR 6.
+
+- **Prices:** unchanged from the PR 6 check.
+  - Haiku 5.5: "for prompts up to 100,000 tokens" $0.10 input / $0.50 output per MTok, and "for prompts over 100,000 tokens" $0.50 / $2.50.
+  - Sonnet 5.5: $2 / $10.
+  - Opus 5.5: $4 / $20.
+- **Long context pricing:** "Claude Haiku 5.5 is priced by prompt length: a request whose prompt is over 100,000 tokens pays higher prices. A request's prompt length counts all of its input tokens, including cache reads and cache writes. Each request is priced on its own". So the tier is decided per call, from the same total that `llm_usage.in_tokens` stores. Other Claude 4.6 and later models charge the same rate across the full 1M context.
+- **Cache prices:**
+  - "5-minute cache write | 1.25x base input price"; "1-hour cache write | 2x base input price".
+  - Cache hits on Sonnet 5.5 are "0.05x the base input price" ($0.10 per MTok). Haiku 5.5 cache hits cost $0.01, or $0.05 over 100,000 tokens.
+  - `llm_usage` does not separate cache tokens, so the cost report prices every input token as plain input.
+- **Tool-use overhead:** "the API also automatically includes a special system prompt for the model that enables tool use": 286 tokens on Haiku 5.5 and Sonnet 5.5 (tool choice auto or none).
+  - The page lists no such figure for structured outputs.
+  - Inference: the caps' reservation allows 1,000 tokens of overhead per request.
+- **Tokenizer:** Claude 4.7 and later models use "a newer tokenizer" that "produces approximately 30% more tokens for the same text". The reservation's half a token per byte is meant to stay above that for prose and JSON. It is an estimate, not a bound.
+- **Data residency:** "specifying US-only inference through the `inference_geo` parameter incurs a 1.1x multiplier on all token pricing categories". `internal/llm` does not set `inference_geo`, so global (standard) pricing applies.
+- **Not used:** `count_tokens`. Admitting a call would then need a network call, it does not work with the replaying fake, and its count is also "an estimate". The caps estimate the input from the request's size instead.
