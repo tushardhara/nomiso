@@ -1,0 +1,183 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+func oauthFixture(t *testing.T) (*Store, Person) {
+	t.Helper()
+	s := openTest(t)
+	p, err := s.AddPerson(context.Background(), "ada", "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateOAuthClient(context.Background(), OAuthClient{ID: "nmc_1", Name: "Claude", RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"}}); err != nil {
+		t.Fatal(err)
+	}
+	return s, p
+}
+
+func countAudit(t *testing.T, s *Store, action string) int {
+	t.Helper()
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM audit WHERE action = ?`, action).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestOAuthClients(t *testing.T) {
+	s, _ := oauthFixture(t)
+	ctx := context.Background()
+	c, err := s.OAuthClientByID(ctx, "nmc_1")
+	if err != nil || c.Name != "Claude" || len(c.RedirectURIs) != 1 {
+		t.Fatalf("client = %+v, %v", c, err)
+	}
+	if _, err := s.OAuthClientByID(ctx, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown client: %v", err)
+	}
+	if countAudit(t, s, "oauth.client.register") != 1 {
+		t.Fatal("registration not audited")
+	}
+	cimd := OAuthClient{ID: "https://chatgpt.com/oauth/client.json", Name: "ChatGPT", RedirectURIs: []string{"https://chatgpt.com/connector_platform_oauth_redirect"}}
+	for range 2 {
+		if err := s.SaveCIMDClient(ctx, cimd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cimd.Name = "ChatGPT 2"
+	if err := s.SaveCIMDClient(ctx, cimd); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.OAuthClientByID(ctx, cimd.ID); got.Name != "ChatGPT 2" {
+		t.Fatalf("CIMD client not updated: %+v", got)
+	}
+	if n := countAudit(t, s, "oauth.client.cimd"); n != 1 {
+		t.Fatalf("CIMD client audited %d times, want once", n)
+	}
+}
+
+func TestOAuthCodeSingleUse(t *testing.T) {
+	s, p := oauthFixture(t)
+	ctx := context.Background()
+	code := NewOAuthCode{CodeHash: "h1", ClientID: "nmc_1", PersonID: p.ID, Challenge: "c", RedirectURI: "r", Scope: "read", Resource: "https://x.example.com/mcp", TTL: time.Minute}
+	if err := s.CreateOAuthCode(ctx, code); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.TakeOAuthCode(ctx, "h1")
+	if err != nil || got.Expired || got.PersonID != p.ID || got.Resource != code.Resource {
+		t.Fatalf("take = %+v, %v", got, err)
+	}
+	if _, err := s.TakeOAuthCode(ctx, "h1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second take: %v", err)
+	}
+	code.CodeHash, code.TTL = "h2", 0
+	if err := s.CreateOAuthCode(ctx, code); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.TakeOAuthCode(ctx, "h2"); err != nil || !got.Expired {
+		t.Fatalf("expired code = %+v, %v", got, err)
+	}
+	if countAudit(t, s, "oauth.code") != 2 {
+		t.Fatal("codes not audited")
+	}
+}
+
+func issue(t *testing.T, s *Store, p Person, family, access, refresh string) {
+	t.Helper()
+	if err := s.IssueOAuthTokens(context.Background(), NewOAuthTokens{
+		PersonID: p.ID, ClientID: "nmc_1", Scope: "read write", Resource: "https://x.example.com/mcp", Family: family,
+		AccessHash: access, RefreshHash: refresh, AccessTTL: time.Hour, RefreshTTL: 24 * time.Hour,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func rotate(s *Store, old, access, refresh string, check func(RefreshGrant) error) (RefreshGrant, error) {
+	return s.RotateRefresh(context.Background(), Rotation{OldHash: old, Check: check,
+		AccessHash: access, RefreshHash: refresh, AccessTTL: time.Hour, RefreshTTL: 24 * time.Hour})
+}
+
+func TestRotateRefreshReuseRevokesFamily(t *testing.T) {
+	s, p := oauthFixture(t)
+	ctx := context.Background()
+	issue(t, s, p, "fam", "a1", "r1")
+	issue(t, s, p, "other", "a9", "r9") // another connection of the same person
+
+	g, err := rotate(s, "r1", "a2", "r2", nil)
+	if err != nil || g.Person.ID != p.ID || g.Family != "fam" || g.Scope != "read write" {
+		t.Fatalf("rotate = %+v, %v", g, err)
+	}
+	if _, err := rotate(s, "r1", "a3", "r3", nil); !errors.Is(err, ErrRefreshReused) {
+		t.Fatalf("reuse: %v", err)
+	}
+	for _, h := range []string{"a1", "a2", "a3"} {
+		if _, err := s.LookupBearer(ctx, h); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("access %s still live after reuse: %v", h, err)
+		}
+	}
+	if _, err := rotate(s, "r2", "a4", "r4", nil); !errors.Is(err, ErrRefreshReused) {
+		t.Fatalf("newest refresh token after reuse: %v", err)
+	}
+	if _, err := s.LookupBearer(ctx, "a9"); err != nil {
+		t.Fatalf("other family revoked too: %v", err)
+	}
+	if n := countAudit(t, s, "oauth.refresh.reuse"); n != 1 {
+		t.Fatalf("reuse audited %d times, want 1", n)
+	}
+}
+
+func TestRotateRefreshCheckLeavesTokenLive(t *testing.T) {
+	s, p := oauthFixture(t)
+	issue(t, s, p, "fam", "a1", "r1")
+	refuse := errors.New("wrong client")
+	if _, err := rotate(s, "r1", "a2", "r2", func(RefreshGrant) error { return refuse }); !errors.Is(err, refuse) {
+		t.Fatalf("check error = %v", err)
+	}
+	if _, err := rotate(s, "r1", "a2", "r2", nil); err != nil {
+		t.Fatalf("token died after a refused check: %v", err)
+	}
+	if _, err := rotate(s, "unknown", "a3", "r3", nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown token: %v", err)
+	}
+}
+
+func TestDisabledPersonGetsNoTokens(t *testing.T) {
+	s, p := oauthFixture(t)
+	issue(t, s, p, "fam", "a1", "r1")
+	if _, err := s.DisablePerson(context.Background(), "ada"); err != nil {
+		t.Fatal(err)
+	}
+	err := s.IssueOAuthTokens(context.Background(), NewOAuthTokens{PersonID: p.ID, ClientID: "nmc_1", Scope: "read",
+		Family: "f2", AccessHash: "a5", RefreshHash: "r5", AccessTTL: time.Hour, RefreshTTL: time.Hour})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("issue to disabled person: %v", err)
+	}
+	if _, err := s.LookupBearer(context.Background(), "a1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disabled person's token: %v", err)
+	}
+}
+
+func TestLookupBearerKinds(t *testing.T) {
+	s, p := oauthFixture(t)
+	ctx := context.Background()
+	issue(t, s, p, "fam", "a1", "r1")
+	if _, err := s.CreateCredential(ctx, NewCredential{PersonID: p.ID, Kind: KindCLI, TokenHash: "c1", Scope: "read write", TTL: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateCredential(ctx, NewCredential{PersonID: p.ID, Kind: "web_session", TokenHash: "w1", Scope: "read write", TTL: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	for hash, want := range map[string]bool{"a1": true, "c1": true, "r1": false, "w1": false} {
+		c, err := s.LookupBearer(ctx, hash)
+		if (err == nil) != want {
+			t.Errorf("LookupBearer(%s) = %+v, %v; want found=%v", hash, c, err, want)
+		}
+		if want && c.Expires == "" {
+			t.Errorf("%s: no expiry returned", hash)
+		}
+	}
+}

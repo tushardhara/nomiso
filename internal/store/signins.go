@@ -233,13 +233,28 @@ type NewCredential struct {
 	ClientID  string
 	Scope     string
 	Resource  string
+	Family    string        // OAuth tokens from one authorization code (migration 0003)
 	TTL       time.Duration // 0: no expiry
 }
 
 // CreateCredential stores a hashed token and marks the person as seen.
 func (s *Store) CreateCredential(ctx context.Context, c NewCredential) (int64, error) {
-	now := s.now().UTC()
-	var expires, client, resource any
+	var id int64
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		id, err = insertCredential(ctx, tx, s.now().UTC(), c)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: create credential: %w", err)
+	}
+	return id, nil
+}
+
+// insertCredential inserts one credential inside tx and marks its person as
+// seen.
+func insertCredential(ctx context.Context, tx *sql.Tx, now time.Time, c NewCredential) (int64, error) {
+	var expires, client, resource, family any
 	if c.TTL > 0 {
 		expires = now.Add(c.TTL).Format(TimeLayout)
 	}
@@ -249,23 +264,20 @@ func (s *Store) CreateCredential(ctx context.Context, c NewCredential) (int64, e
 	if c.Resource != "" {
 		resource = c.Resource
 	}
-	var id int64
-	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO credentials (person_id, kind, token_hash, client_id, scope, resource, expires, created)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, c.PersonID, c.Kind, c.TokenHash, client, c.Scope, resource, expires, now.Format(TimeLayout))
-		if err != nil {
-			return err
-		}
-		if id, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE people SET last_seen = ? WHERE id = ?`, now.Format(TimeLayout), c.PersonID)
-		return err
-	})
-	if err != nil {
-		return 0, fmt.Errorf("store: create credential: %w", err)
+	if c.Family != "" {
+		family = c.Family
 	}
-	return id, nil
+	res, err := tx.ExecContext(ctx, `INSERT INTO credentials (person_id, kind, token_hash, client_id, scope, resource, family, expires, created)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.PersonID, c.Kind, c.TokenHash, client, c.Scope, resource, family, expires, now.Format(TimeLayout))
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE people SET last_seen = ? WHERE id = ?`, now.Format(TimeLayout), c.PersonID)
+	return id, err
 }
 
 // Credential is a live token's owner and grant.
@@ -276,27 +288,34 @@ type Credential struct {
 	ClientID string
 	Scope    string
 	Resource string
+	Expires  string // "" if it never expires
+}
+
+const credentialCols = `c.id, c.kind, COALESCE(c.client_id, ''), c.scope, COALESCE(c.resource, ''), COALESCE(c.expires, ''),
+	p.id, p.name, p.email, p.disabled, COALESCE(p.last_seen, ''), p.created`
+
+func scanCredential(row *sql.Row) (Credential, error) {
+	var c Credential
+	err := row.Scan(&c.ID, &c.Kind, &c.ClientID, &c.Scope, &c.Resource, &c.Expires,
+		&c.Person.ID, &c.Person.Name, &c.Person.Email, &c.Person.Disabled, &c.Person.LastSeen, &c.Person.Created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Credential{}, ErrNotFound
+	}
+	return c, err
 }
 
 // LookupCredential returns the live credential of this kind with this token
 // hash: not revoked, not expired, and owned by an enabled person. Anything
 // else is ErrNotFound.
 func (s *Store) LookupCredential(ctx context.Context, kind, tokenHash string) (Credential, error) {
-	var c Credential
-	err := s.DB.QueryRowContext(ctx, `SELECT c.id, c.kind, COALESCE(c.client_id, ''), c.scope, COALESCE(c.resource, ''),
-			p.id, p.name, p.email, p.disabled, COALESCE(p.last_seen, ''), p.created
+	c, err := scanCredential(s.DB.QueryRowContext(ctx, `SELECT `+credentialCols+`
 		FROM credentials c JOIN people p ON p.id = c.person_id
 		WHERE c.token_hash = ? AND c.kind = ? AND c.revoked = 0 AND p.disabled = 0
-		  AND (c.expires IS NULL OR c.expires > ?)`, tokenHash, kind, s.Now()).
-		Scan(&c.ID, &c.Kind, &c.ClientID, &c.Scope, &c.Resource,
-			&c.Person.ID, &c.Person.Name, &c.Person.Email, &c.Person.Disabled, &c.Person.LastSeen, &c.Person.Created)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Credential{}, ErrNotFound
-	}
-	if err != nil {
+		  AND (c.expires IS NULL OR c.expires > ?)`, tokenHash, kind, s.Now()))
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Credential{}, fmt.Errorf("store: lookup credential: %w", err)
 	}
-	return c, nil
+	return c, err
 }
 
 // RevokeCredential revokes one credential by token hash. Revoking an unknown
