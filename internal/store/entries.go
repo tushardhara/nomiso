@@ -444,6 +444,12 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved`
 	var query string
 	if match := FTSQuery(q.Text); match != "" {
+		// bm25 uses FTS5's index statistics (how many entries hold a word,
+		// their average length), which count every indexed entry, drafts
+		// included: the order of results could hint that a word is in
+		// someone's draft. Accepted (PRD 10.1, decided 10 Dec 2026): nothing
+		// is private within the team, and ask mode, the default, keeps no
+		// drafts.
 		query = `SELECT ` + cols + `, snippet(entries_fts, -1, '[', ']', '…', 12)
 			FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid JOIN people p ON p.id = e.author_id
 			WHERE entries_fts MATCH ? AND ` + strings.Join(where, " AND ") + `

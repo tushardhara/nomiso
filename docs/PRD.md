@@ -468,6 +468,8 @@ Drafts are visible only to their author. A draft is never shared by a timer. Unr
 
 Decided 10 Dec 2026 (Tushar): nothing is private within the team. In the default `ask` capture mode (section 8) every save follows a yes to "Share this chat with Nōmiso?" or a typed "nomiso sync", has consent `explicit`, is shared at once with `shared_at` set, and any team member can find it right away; that mode has no drafts. Drafts (consent `none`) remain only in the `asked` mode, for saves nobody asked for. A search is not team-visible activity, since it may come from a chat whose user later says no: it writes one private `audit` row with the number of results, never the words.
 
+Accepted with that decision (after the M1 review): search ranks by FTS5 `bm25`, whose statistics (how many entries hold a word) count every indexed entry, drafts included, so the order of results could hint that a word is in a teammate's draft; drafts exist only in the `asked` mode.
+
 ### 10.2 Controls
 
 - `nomiso pause [--for 2h]` and `nomiso resume` stop and restart hook capture on that Mac. The web interface shows capture state.
