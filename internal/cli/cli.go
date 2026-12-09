@@ -1,6 +1,7 @@
 // Package cli is the nomiso command line (PRD 11): sign-in (`nomiso login`,
-// `logout`, `whoami`; PRD 9, M1 PR 8) and hook capture (`nomiso capture`,
-// `flush`, `pause`, `resume`; PRD 11, M1 PR 9).
+// `logout`, `whoami`; PRD 9, M1 PR 8), hook capture (`nomiso capture`,
+// `flush`, `pause`, `resume`; PRD 11, M1 PR 9) and its setup (`nomiso hook`;
+// PRD 11.1, M1 PR 10).
 //
 // It imports only the standard library and the stdlib-only internal/version,
 // internal/redact and internal/entrycheck, so the CLI binary does not carry
@@ -37,6 +38,8 @@ type Env struct {
 	Getenv         func(string) string    // nil: os.Getenv
 	Now            func() time.Time       // nil: time.Now
 	LoginTimeout   time.Duration          // zero: DefaultLoginTimeout
+	// Executable is the running binary, which the hooks' link points at.
+	Executable func() (string, error) // nil: os.Executable
 }
 
 const usage = `usage: nomiso <command>
@@ -52,6 +55,11 @@ commands:
                          and upload the entries; --now skips the 30-minute idle rule
   pause [--for 2h]       stop hook capture on this computer
   resume                 start it again
+  hook install [--repo PATH] [--tool claude-code|codex|both] [--review]
+                         opt a repo in to capture and add the Claude Code and Codex
+                         hooks to its main checkout; --review makes entries drafts
+  hook uninstall [--repo PATH]
+                         remove exactly what hook install added, and the opt-in
   version                print the version
 
 Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
@@ -89,6 +97,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 0
 	case "flush":
 		if err := runFlush(ctx, env, rest); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
+	case "hook":
+		if err := runHook(ctx, env, rest); err != nil {
 			return fail(env.Stderr, err)
 		}
 		return 0
@@ -164,6 +177,9 @@ func (e Env) withDefaults() Env {
 	}
 	if e.LoginTimeout <= 0 {
 		e.LoginTimeout = DefaultLoginTimeout
+	}
+	if e.Executable == nil {
+		e.Executable = os.Executable
 	}
 	return e
 }
