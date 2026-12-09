@@ -53,6 +53,9 @@ func TestUsageErrors(t *testing.T) {
 		{"person", "list", "extra"},
 		{"seed", "extra"},
 		{"seed", "-bogus"},
+		{"place"},
+		{"place", "--all", "extra"},
+		{"place", "-bogus"},
 	} {
 		if code, _, errOut := run(t, db, args...); code != 2 || !strings.Contains(errOut, "usage:") {
 			t.Errorf("%v: code=%d err=%q", args, code, errOut)
@@ -94,5 +97,21 @@ func TestSeed(t *testing.T) {
 	// Seeding again says which way it was loaded.
 	if code, out, _ := run(t, db, "seed", "-force"); code != 0 || !strings.Contains(out, "already loaded") || !strings.Contains(out, "unplaced") {
 		t.Fatalf("seed after an unplaced seed: code=%d out=%q", code, out)
+	}
+}
+
+// place --all queues every shared entry still waiting, once: the draft, the
+// withdrawn entry and entries with a queued job are left out.
+func TestPlaceAll(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "scratch.db")
+	if code, _, errOut := run(t, db, "seed", "-unplaced"); code != 0 {
+		t.Fatalf("seed: %s", errOut)
+	}
+	code, out, errOut := run(t, db, "place", "--all")
+	if code != 0 || !strings.Contains(out, "queued 58 shared entries") {
+		t.Fatalf("place --all: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, out, _ := run(t, db, "place", "-all"); code != 0 || !strings.Contains(out, "queued 0 ") {
+		t.Fatalf("second place --all: code=%d out=%q", code, out)
 	}
 }

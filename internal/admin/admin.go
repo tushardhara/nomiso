@@ -14,6 +14,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/seed"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -21,6 +22,7 @@ import (
 const usage = `usage: nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] usage [-days N]
        nomisod admin [-db FILE] seed [-dataset m2] [-unplaced] [-force]
+       nomisod admin [-db FILE] place --all
 
 commands:
   person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
@@ -35,6 +37,10 @@ commands:
                           changes nothing. -unplaced leaves out threads and links (the input
                           for scoring job place). -force loads beside other people, which a
                           real team's database must never get.
+  place --all             queue job place for every shared entry still waiting to be placed
+                          that has no place job queued or running (for example after its
+                          answer was rejected six times). A running nomisod places them
+                          within a minute; nomisod also does this at every start.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -69,6 +75,9 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	}
 	if len(rest) >= 1 && rest[0] == "seed" {
 		return runSeed(ctx, *dbPath, rest[1:], stdout, stderr)
+	}
+	if len(rest) >= 1 && rest[0] == "place" {
+		return runPlace(ctx, *dbPath, rest[1:], stdout, stderr, now)
 	}
 	if len(rest) < 2 || rest[0] != "person" {
 		fs.Usage()
@@ -190,5 +199,35 @@ func runSeed(ctx context.Context, dbPath string, args []string, stdout, stderr i
 		fmt.Fprintf(stdout, "refused capture %s (entries %s): it matches the secret patterns (%s), as the server would refuse it\n",
 			r.Capture, strings.Join(r.Entries, ", "), strings.Join(r.Kinds, ", "))
 	}
+	return 0
+}
+
+// runPlace is `nomisod admin place --all`: queue job place for the shared
+// entries still waiting. It sends nothing to a model itself, so every call
+// goes through the server's LLM and its caps.
+func runPlace(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer, now func() time.Time) int {
+	fs := flag.NewFlagSet("nomisod admin place", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, usage) }
+	all := fs.Bool("all", false, "every shared entry still waiting to be placed")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if !*all || fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	s, err := store.Open(ctx, dbPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer s.Close()
+	n, err := jobs.EnqueueUnplaced(ctx, s, now())
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "queued %d shared entries for job place; a running nomisod places them within a minute, or nomisod does at its next start\n", n)
 	return 0
 }
