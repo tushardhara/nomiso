@@ -80,8 +80,15 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, clientID s
 		oauthError(w, http.StatusBadRequest, "invalid_request", "code is required")
 		return
 	}
-	ac, err := s.store.TakeOAuthCode(r.Context(), hashToken(code)) // single use, whatever happens next
+	// Single use, whatever happens next. A second use revokes the tokens the
+	// first one got (RFC 6749 4.1.2), so the family is fixed before the take.
+	family := randomToken()
+	ac, err := s.store.TakeOAuthCode(r.Context(), hashToken(code), family)
 	switch {
+	case errors.Is(err, store.ErrCodeReused):
+		s.logf("oauth: token grant=authorization_code client_id=%q error=invalid_grant reason=code reused; tokens issued from it revoked", clientID)
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "code is unknown or already used")
+		return
 	case errors.Is(err, store.ErrNotFound):
 		fail("code is unknown or already used")
 		return
@@ -107,9 +114,13 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, clientID s
 	access, refresh := randomToken(), randomToken()
 	err = s.store.IssueOAuthTokens(r.Context(), store.NewOAuthTokens{
 		PersonID: ac.PersonID, ClientID: ac.ClientID, Scope: ac.Scope, Resource: ac.Resource,
-		Family: randomToken(), AccessHash: hashToken(access), RefreshHash: hashToken(refresh),
-		AccessTTL: AccessTTL, RefreshTTL: RefreshTTL,
+		Family: family, AccessHash: hashToken(access), RefreshHash: hashToken(refresh),
+		AccessTTL: AccessTTL, RefreshTTL: RefreshTTL, CodeHash: hashToken(code),
 	})
+	if errors.Is(err, store.ErrCodeReused) {
+		fail("code is unknown or already used")
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		fail("the person is disabled")
 		return

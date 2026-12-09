@@ -85,22 +85,126 @@ func TestOAuthCodeSingleUse(t *testing.T) {
 	if err := s.CreateOAuthCode(ctx, code); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.TakeOAuthCode(ctx, "h1")
+	got, err := s.TakeOAuthCode(ctx, "h1", "f1")
 	if err != nil || got.Expired || got.PersonID != p.ID || got.Resource != code.Resource {
 		t.Fatalf("take = %+v, %v", got, err)
 	}
-	if _, err := s.TakeOAuthCode(ctx, "h1"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.TakeOAuthCode(ctx, "h1", "f2"); !errors.Is(err, ErrCodeReused) {
 		t.Fatalf("second take: %v", err)
+	}
+	if _, err := s.TakeOAuthCode(ctx, "nope", "f3"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown code: %v", err)
 	}
 	code.CodeHash, code.TTL = "h2", 0
 	if err := s.CreateOAuthCode(ctx, code); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.TakeOAuthCode(ctx, "h2"); err != nil || !got.Expired {
+	if got, err := s.TakeOAuthCode(ctx, "h2", "f4"); err != nil || !got.Expired {
 		t.Fatalf("expired code = %+v, %v", got, err)
 	}
 	if countAudit(t, s, "oauth.code") != 2 {
 		t.Fatal("codes not audited")
+	}
+}
+
+// A second use of a code revokes the tokens issued from it, once, and a
+// second use that lands between the first one's take and its issue leaves
+// no live tokens either.
+func TestOAuthCodeReuseRevokesTokens(t *testing.T) {
+	s, p := oauthFixture(t)
+	ctx := context.Background()
+	newCode := func(h string) {
+		if err := s.CreateOAuthCode(ctx, NewOAuthCode{CodeHash: h, ClientID: "nmc_1", PersonID: p.ID, Challenge: "c",
+			RedirectURI: "r", Scope: "read", Resource: "https://x.example.com/mcp", TTL: time.Minute}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	issueFrom := func(code, family, access, refresh string) error {
+		return s.IssueOAuthTokens(ctx, NewOAuthTokens{PersonID: p.ID, ClientID: "nmc_1", Scope: "read", Resource: "https://x.example.com/mcp",
+			Family: family, AccessHash: access, RefreshHash: refresh, AccessTTL: time.Hour, RefreshTTL: time.Hour, CodeHash: code})
+	}
+
+	newCode("h1")
+	if _, err := s.TakeOAuthCode(ctx, "h1", "f1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := issueFrom("h1", "f1", "a1", "r1"); err != nil {
+		t.Fatal(err)
+	}
+	issue(t, s, p, "other", "a9", "r9") // another connection
+	for range 2 {
+		if _, err := s.TakeOAuthCode(ctx, "h1", "f2"); !errors.Is(err, ErrCodeReused) {
+			t.Fatalf("reused code: %v", err)
+		}
+	}
+	if _, err := s.LookupBearer(ctx, "a1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("token from a reused code still live: %v", err)
+	}
+	if _, err := s.LookupBearer(ctx, "a9"); err != nil {
+		t.Fatalf("another connection revoked: %v", err)
+	}
+	if n := countAudit(t, s, "oauth.code.reuse"); n != 1 {
+		t.Fatalf("reuse audited %d times, want 1", n)
+	}
+
+	// The second use arrives before the first one's tokens are stored.
+	newCode("h2")
+	if _, err := s.TakeOAuthCode(ctx, "h2", "f3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeOAuthCode(ctx, "h2", "f4"); !errors.Is(err, ErrCodeReused) {
+		t.Fatalf("reused code: %v", err)
+	}
+	if err := issueFrom("h2", "f3", "a3", "r3"); !errors.Is(err, ErrCodeReused) {
+		t.Fatalf("issue after a reuse: %v", err)
+	}
+	if _, err := s.LookupBearer(ctx, "a3"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("token issued from a reused code: %v", err)
+	}
+	// Nor can tokens be issued under a family other than the take's.
+	newCode("h3")
+	if _, err := s.TakeOAuthCode(ctx, "h3", "f5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := issueFrom("h3", "f6", "a6", "r6"); !errors.Is(err, ErrCodeReused) {
+		t.Fatalf("issue under another family: %v", err)
+	}
+}
+
+// A used code outlives its expiry, so a late second use is still caught,
+// until retention removes it.
+func TestUsedOAuthCodeKeptUntilRetention(t *testing.T) {
+	s, p, advance := clockedOAuthFixture(t)
+	ctx := context.Background()
+	code := NewOAuthCode{CodeHash: "h1", ClientID: "nmc_1", PersonID: p.ID, Challenge: "c", RedirectURI: "r", Scope: "read",
+		Resource: "https://x.example.com/mcp", TTL: time.Minute}
+	if err := s.CreateOAuthCode(ctx, code); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeOAuthCode(ctx, "h1", "f1"); err != nil {
+		t.Fatal(err)
+	}
+	code.CodeHash = "unused"
+	if err := s.CreateOAuthCode(ctx, code); err != nil {
+		t.Fatal(err)
+	}
+	advance(2 * time.Minute)
+	code.CodeHash = "h2" // creating a code clears expired unused ones only
+	if err := s.CreateOAuthCode(ctx, code); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TakeOAuthCode(ctx, "unused", "f2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired unused code: %v", err)
+	}
+	if _, err := s.TakeOAuthCode(ctx, "h1", "f3"); !errors.Is(err, ErrCodeReused) {
+		t.Fatalf("expired used code presented again: %v", err)
+	}
+	n, err := s.PurgeOAuthCodes(ctx, testNow.Add(2*time.Minute))
+	if err != nil || n != 1 {
+		t.Fatalf("purge = %d, %v; want the used code removed", n, err)
+	}
+	if _, err := s.TakeOAuthCode(ctx, "h1", "f4"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("purged code: %v", err)
 	}
 }
 

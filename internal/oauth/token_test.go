@@ -96,6 +96,33 @@ func TestCodeExchangeErrors(t *testing.T) {
 	}
 }
 
+// A code used twice: the second exchange gets invalid_grant and the tokens
+// from the first are revoked (RFC 6749 4.1.2).
+func TestCodeReuseRevokesTokens(t *testing.T) {
+	e := newEnv(t)
+	cb := e.connect(chatgptClientID, chatgptCB, verifier)
+	first := e.exchange(chatgptClientID, chatgptCB, verifier, cb)
+	other := e.exchange(claudeCodeID, "http://127.0.0.1:4000/callback", verifier, e.connect(claudeCodeID, "http://127.0.0.1:4000/callback", verifier))
+
+	for range 2 {
+		if status, body := e.postToken(codeExchange(cb, nil)); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+			t.Fatalf("reused code: %d %v", status, body)
+		}
+	}
+	if _, err := e.srv.Verify(context.Background(), first.access); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("access token from a reused code still works: %v", err)
+	}
+	if status, body := e.refresh(chatgptClientID, first.refresh); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+		t.Fatalf("refresh token from a reused code: %d %v", status, body)
+	}
+	if _, err := e.srv.Verify(context.Background(), other.access); err != nil {
+		t.Fatalf("another connection was revoked: %v", err)
+	}
+	if n := e.auditCount("oauth.code.reuse"); n != 1 {
+		t.Fatalf("code reuse audited %d times, want 1", n)
+	}
+}
+
 func TestPublicClientMayUseBasicAuth(t *testing.T) {
 	e := newEnv(t)
 	cb := e.connect(chatgptClientID, chatgptCB, verifier)

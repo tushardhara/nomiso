@@ -107,11 +107,13 @@ type NewOAuthCode struct {
 }
 
 // CreateOAuthCode stores an authorization code and audits it. Expired codes
-// are deleted on the way.
+// that were never used are deleted on the way. Used ones stay until
+// retention removes them (PurgeOAuthCodes), so that a second use is still
+// recognised in the meantime.
 func (s *Store) CreateOAuthCode(ctx context.Context, c NewOAuthCode) error {
 	now := s.now().UTC()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_codes WHERE expires <= ?`, now.Format(TimeLayout)); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_codes WHERE expires <= ? AND used_at IS NULL`, now.Format(TimeLayout)); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_codes (code_hash, client_id, person_id, code_challenge, redirect_uri, scope, resource, expires)
@@ -138,23 +140,75 @@ type OAuthCode struct {
 	Expired     bool
 }
 
-// TakeOAuthCode deletes the code with this hash and returns it: a code works
-// once, whatever the outcome of the exchange. An unknown or already used code
-// is ErrNotFound; an expired one comes back with Expired set.
-func (s *Store) TakeOAuthCode(ctx context.Context, codeHash string) (OAuthCode, error) {
+// ErrCodeReused means an authorization code was presented after it had
+// already been used. Every token issued from it has been revoked.
+var ErrCodeReused = errors.New("authorization code reused")
+
+// TakeOAuthCode marks the code with this hash used and returns it: a code
+// works once, whatever the outcome of the exchange. family is the
+// credentials.family the exchange will issue tokens under (IssueOAuthTokens
+// with CodeHash set). An unknown code is ErrNotFound; an expired one comes
+// back with Expired set.
+//
+// A code that was already used is a reuse (RFC 6749 4.1.2): the tokens issued
+// from it are revoked, the code is flagged so none can be issued from it
+// later, the first reuse is audited, and ErrCodeReused is returned.
+func (s *Store) TakeOAuthCode(ctx context.Context, codeHash, family string) (OAuthCode, error) {
+	now := s.now().UTC()
 	var c OAuthCode
-	var expires string
-	err := s.DB.QueryRowContext(ctx, `DELETE FROM oauth_codes WHERE code_hash = ?
-		RETURNING client_id, person_id, code_challenge, redirect_uri, scope, resource, expires`, codeHash).
-		Scan(&c.ClientID, &c.PersonID, &c.Challenge, &c.RedirectURI, &c.Scope, &c.Resource, &expires)
-	if errors.Is(err, sql.ErrNoRows) {
+	reused := false
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var expires, usedAt, usedFamily string
+		var alreadyReused bool
+		err := tx.QueryRowContext(ctx, `SELECT client_id, person_id, code_challenge, redirect_uri, scope, resource, expires,
+				COALESCE(used_at, ''), COALESCE(family, ''), reused
+			FROM oauth_codes WHERE code_hash = ?`, codeHash).
+			Scan(&c.ClientID, &c.PersonID, &c.Challenge, &c.RedirectURI, &c.Scope, &c.Resource, &expires,
+				&usedAt, &usedFamily, &alreadyReused)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if usedAt == "" {
+			c.Expired = now.Format(TimeLayout) >= expires
+			_, err := tx.ExecContext(ctx, `UPDATE oauth_codes SET used_at = ?, family = ? WHERE code_hash = ?`,
+				now.Format(TimeLayout), nullIfEmpty(family), codeHash)
+			return err
+		}
+		reused = true
+		if alreadyReused {
+			return nil // revoked and audited the first time
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE oauth_codes SET reused = 1 WHERE code_hash = ?`, codeHash); err != nil {
+			return err
+		}
+		// An exchange that failed issued nothing, and CLI and web
+		// credentials have no family: never revoke on an empty one.
+		if usedFamily != "" {
+			if _, err := tx.ExecContext(ctx, `UPDATE credentials SET revoked = 1 WHERE family = ? AND revoked = 0`, usedFamily); err != nil {
+				return err
+			}
+		}
+		return audit(ctx, tx, now.Format(TimeLayout), &c.PersonID, "mcp", "oauth.code.reuse", c.ClientID)
+	})
+	switch {
+	case err == nil && reused:
+		return OAuthCode{}, ErrCodeReused
+	case errors.Is(err, ErrNotFound):
 		return OAuthCode{}, ErrNotFound
-	}
-	if err != nil {
+	case err != nil:
 		return OAuthCode{}, fmt.Errorf("store: take oauth code: %w", err)
 	}
-	c.Expired = s.Now() >= expires
 	return c, nil
+}
+
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 // NewOAuthTokens is an access and refresh token pair about to be stored.
@@ -169,6 +223,11 @@ type NewOAuthTokens struct {
 	RefreshHash string
 	AccessTTL   time.Duration
 	RefreshTTL  time.Duration
+	// CodeHash, if set, is the authorization code the pair is issued from,
+	// taken by TakeOAuthCode with Family. If that code has been presented
+	// again since, nothing is issued (ErrCodeReused): a second use landing
+	// between the take and the issue must not leave live tokens behind.
+	CodeHash string
 }
 
 // IssueOAuthTokens stores a new token pair from an authorization code and
@@ -176,6 +235,18 @@ type NewOAuthTokens struct {
 func (s *Store) IssueOAuthTokens(ctx context.Context, t NewOAuthTokens) error {
 	now := s.now().UTC()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if t.CodeHash != "" {
+			var reused bool
+			var family string
+			err := tx.QueryRowContext(ctx, `SELECT reused, COALESCE(family, '') FROM oauth_codes WHERE code_hash = ?`, t.CodeHash).
+				Scan(&reused, &family)
+			if errors.Is(err, sql.ErrNoRows) || reused || family != t.Family {
+				return ErrCodeReused
+			}
+			if err != nil {
+				return err
+			}
+		}
 		var disabled bool
 		err := tx.QueryRowContext(ctx, `SELECT disabled FROM people WHERE id = ?`, t.PersonID).Scan(&disabled)
 		if errors.Is(err, sql.ErrNoRows) || disabled {
@@ -189,8 +260,11 @@ func (s *Store) IssueOAuthTokens(ctx context.Context, t NewOAuthTokens) error {
 		}
 		return audit(ctx, tx, now.Format(TimeLayout), &t.PersonID, "mcp", "oauth.token", t.ClientID)
 	})
-	if errors.Is(err, ErrNotFound) {
+	switch {
+	case errors.Is(err, ErrNotFound):
 		return ErrNotFound
+	case errors.Is(err, ErrCodeReused):
+		return ErrCodeReused
 	}
 	if err != nil {
 		return fmt.Errorf("store: issue oauth tokens: %w", err)
