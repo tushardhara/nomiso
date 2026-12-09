@@ -138,13 +138,33 @@ func TestAskedModeShareAndDraft(t *testing.T) {
 	if msg := refused(t, cs, "sync_research", syncArgs(entry("finding", "observation", "No share", "b"))); msg == "" {
 		t.Fatal("missing share accepted in asked mode")
 	}
-	// A later "now" from the same chat that repeats a draft keeps the draft
-	// (reported as already saved); sharing drafts is the My page's job.
+	// "nomiso sync" later in the same chat, after the assistant saved a draft
+	// from it unasked: the user has now asked, so that draft is shared, with
+	// shared_at set then, and the result says so. No second entry is made.
 	d := with(syncArgs(entry("finding", "observation", "Chat finding", "b")), "share", "draft", "conversation_key", "c1")
-	ok[SyncOutput](t, cs, "sync_research", d)
+	drafted := ok[SyncOutput](t, cs, "sync_research", d)
+	e.advance(time.Minute)
 	n := ok[SyncOutput](t, cs, "sync_research", with(d, "share", "now"))
-	if !n.Entries[0].AlreadySaved || n.Entries[0].Status != store.StatusDraft {
+	if got := n.Entries[0]; got.ID != drafted.Entries[0].ID || !got.AlreadySaved || !got.SharedNow || got.Status != store.StatusShared {
 		t.Fatalf("now after draft = %+v", n)
+	}
+	if !strings.Contains(n.Note, "1 were saved earlier from this chat as drafts and are now shared with the team") {
+		t.Fatalf("note = %q", n.Note)
+	}
+	if c := e.count(`SELECT COUNT(*) FROM entries WHERE id = ? AND status = 'shared' AND shared_at = ?`, drafted.Entries[0].ID, e.st.Now()); c != 1 {
+		t.Fatal("draft not shared, or shared_at not the time it was shared")
+	}
+	if c := e.count(`SELECT COUNT(*) FROM entries WHERE title = 'Chat finding'`); c != 1 {
+		t.Fatalf("entries titled Chat finding = %d", c)
+	}
+	bo := e.session(e.connect("bo", "read write"), "")
+	if got := ok[SearchOutput](t, bo, "search_brain", map[string]any{"query": "chat finding"}); len(got.Results) != 1 {
+		t.Fatalf("bo's search for the shared draft = %+v", got)
+	}
+	// A draft call after that changes nothing back.
+	again := ok[SyncOutput](t, cs, "sync_research", with(d, "source_ref", "Same chat, renamed"))
+	if got := again.Entries[0]; !got.AlreadySaved || got.SharedNow || got.Status != store.StatusShared {
+		t.Fatalf("draft after the share = %+v", again)
 	}
 }
 

@@ -73,6 +73,10 @@ type SavedEntry struct {
 	// it matched an entry withdrawn from the conversation: withdrawn stays
 	// withdrawn, so it is never saved again.
 	Duplicate bool
+	// SharedNow: the entry was the person's own draft from the conversation,
+	// and this call, which shares now, shared it (shared_at = the call's
+	// time). Only with Duplicate.
+	SharedNow bool
 	Kind      string
 	Title     string // "" once withdrawn
 	Status    string // draft, shared, withdrawn, or deleted
@@ -94,15 +98,17 @@ var ErrKeyInUse = errors.New("idempotency key already used")
 type outcome struct {
 	ID        int64 `json:"id"`
 	Duplicate bool  `json:"duplicate,omitempty"`
+	SharedNow bool  `json:"shared_now,omitempty"`
 }
 
 // SaveCapture stores a capture and its entries in one write transaction, in
 // this order: a repeated idempotency key returns the original outcome; an
 // entry that duplicates one already saved in the same conversation, or one
-// withdrawn from it, is reported, not stored; the rest are stored as drafts
-// or as shared with shared_at = now; the capture's outcome is recorded; and
-// the write is audited, with ids only. A decision is stored unconfirmed (confirmed_by is
-// set only by a person, PRD section 6).
+// withdrawn from it, is reported, not stored, except that a call that shares
+// now shares a duplicate that is the person's own draft; the rest are stored
+// as drafts or as shared with shared_at = now; the capture's outcome is
+// recorded; and the write is audited, with ids only. A decision is stored
+// unconfirmed (confirmed_by is set only by a person, PRD section 6).
 func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, error) {
 	switch {
 	case len(nc.Entries) == 0:
@@ -144,9 +150,10 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 		}
 
 		seen := map[string]int64{}
+		drafts := map[int64]bool{}
 		var tombs []tombstone
 		if nc.ConversationKey != "" {
-			if tombs, err = conversationEntries(ctx, tx, nc, seen); err != nil {
+			if tombs, err = conversationEntries(ctx, tx, nc, seen, drafts); err != nil {
 				return err
 			}
 		}
@@ -160,7 +167,7 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 			return err
 		}
 		outs := make([]outcome, len(nc.Entries))
-		var added, dups []string
+		var added, dups, sharedDrafts []string
 		for i, e := range nc.Entries {
 			var key string
 			var salt, hash any // NULL without a conversation key
@@ -175,6 +182,19 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 				if ok {
 					outs[i] = outcome{ID: id, Duplicate: true}
 					dups = append(dups, strconv.FormatInt(id, 10))
+					// "nomiso sync" after an unasked save in the same chat:
+					// the person now asks to share, so their draft is shared.
+					// Its capture keeps consent none; this call's capture,
+					// explicit, lists it in its result.
+					if nc.Share && drafts[id] {
+						if _, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'shared', shared_at = ?
+							WHERE id = ? AND author_id = ? AND status = 'draft'`, now, id, nc.PersonID); err != nil {
+							return fmt.Errorf("share draft %d: %w", id, err)
+						}
+						delete(drafts, id)
+						outs[i].SharedNow = true
+						sharedDrafts = append(sharedDrafts, strconv.FormatInt(id, 10))
+					}
 					continue
 				}
 				if salt, hash, err = newTombstone(key); err != nil {
@@ -207,6 +227,9 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 		}
 		target := fmt.Sprintf("capture %d: %s [%s]; duplicates [%s]", res.CaptureID, status,
 			strings.Join(added, ","), strings.Join(dups, ","))
+		if len(sharedDrafts) > 0 {
+			target += "; drafts shared [" + strings.Join(sharedDrafts, ",") + "]"
+		}
 		if err := audit(ctx, tx, now, &nc.PersonID, nc.Via, "capture.save", target); err != nil {
 			return err
 		}
@@ -255,9 +278,10 @@ func withdrawnMatch(tombs []tombstone, key string) (int64, bool) {
 }
 
 // conversationEntries fills seen with the dedupe key of every live entry the
-// person already saved under nc.ConversationKey, and returns the tombstones
-// of the entries they withdrew from it.
-func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen map[string]int64) ([]tombstone, error) {
+// person already saved under nc.ConversationKey and drafts with the ids of
+// those that are drafts, and returns the tombstones of the entries they
+// withdrew from it.
+func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen map[string]int64, drafts map[int64]bool) ([]tombstone, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title, e.status, e.dedupe_salt, e.dedupe_hash
 		FROM entries e JOIN captures c ON c.id = e.capture_id
 		WHERE c.person_id = ? AND c.conversation_key = ? AND e.author_id = ?
@@ -281,6 +305,7 @@ func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen ma
 		}
 		if k := nc.DedupeKey(kind, title); seen[k] == 0 {
 			seen[k] = t.id
+			drafts[t.id] = status == StatusDraft
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -294,7 +319,7 @@ func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen ma
 func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) ([]SavedEntry, error) {
 	out := make([]SavedEntry, len(outs))
 	for i, o := range outs {
-		se := SavedEntry{ID: o.ID, Duplicate: o.Duplicate, Status: StatusDeleted}
+		se := SavedEntry{ID: o.ID, Duplicate: o.Duplicate, SharedNow: o.SharedNow, Status: StatusDeleted}
 		err := tx.QueryRowContext(ctx, `SELECT kind, title, status FROM entries WHERE id = ? AND author_id = ?`, o.ID, personID).
 			Scan(&se.Kind, &se.Title, &se.Status)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

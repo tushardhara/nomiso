@@ -315,6 +315,67 @@ func TestSaveCaptureConversationDuplicates(t *testing.T) {
 	}
 }
 
+// A call that shares now and repeats the person's own draft from the same
+// conversation shares that draft, in the same transaction, with shared_at
+// set to then. A draft call that repeats it changes nothing.
+func TestSaveCaptureSharesOwnDraft(t *testing.T) {
+	clock := testNow
+	s, err := Open(context.Background(), t.TempDir()+"/n.db", WithClock(func() time.Time { return clock }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	ada := addPeople(t, s, "ada")[0]
+	save := func(key string, share bool, es ...NewEntry) CaptureResult {
+		t.Helper()
+		c := capture(ada, key, share, es...)
+		c.ConversationKey = "chat-1"
+		r, err := s.SaveCapture(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	d := save("d1", false, finding("Draft finding", "b"))
+	clock = clock.Add(time.Hour)
+	again := save("d2", false, finding("draft finding", "b"))
+	if e := again.Entries[0]; !e.Duplicate || e.SharedNow || e.Status != StatusDraft {
+		t.Fatalf("draft call repeating a draft = %+v", e)
+	}
+	clock = clock.Add(time.Hour)
+	now := save("s1", true, finding("Draft finding", "b"), finding("DRAFT finding", "twice"), finding("Fresh", "c"))
+	if e := now.Entries[0]; e.ID != d.Entries[0].ID || !e.Duplicate || !e.SharedNow || e.Status != StatusShared {
+		t.Fatalf("share call repeating a draft = %+v", e)
+	}
+	if e := now.Entries[1]; e.ID != d.Entries[0].ID || !e.Duplicate || e.SharedNow || e.Status != StatusShared {
+		t.Fatalf("second copy in the same call = %+v", e)
+	}
+	if n := countRows(t, s, `SELECT COUNT(*) FROM entries WHERE id = ? AND status = 'shared' AND shared_at = ?`, d.Entries[0].ID, fmtTime(clock)); n != 1 {
+		t.Fatal("draft not shared with shared_at = the time of the call")
+	}
+	if n := countRows(t, s, `SELECT COUNT(*) FROM entries`); n != 2 {
+		t.Fatalf("entries = %d, want 2", n)
+	}
+	var target string
+	if err := s.DB.QueryRow(`SELECT target FROM audit WHERE action = 'capture.save' ORDER BY id DESC LIMIT 1`).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	if want := "drafts shared [" + strconv.FormatInt(d.Entries[0].ID, 10) + "]"; !strings.Contains(target, want) {
+		t.Fatalf("audit target = %q, want it to contain %q", target, want)
+	}
+	// Its replay reports the same.
+	c := capture(ada, "s1", true, finding("Draft finding", "b"), finding("DRAFT finding", "twice"), finding("Fresh", "c"))
+	c.ConversationKey = "chat-1"
+	replay, err := s.SaveCapture(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := replay.Entries[0]; !replay.Repeated || !e.SharedNow || e.Status != StatusShared {
+		t.Fatalf("replay = %+v", replay)
+	}
+}
+
 // The tombstone that keeps a withdrawn entry withdrawn holds no text: a
 // salted hash, its salt different in every row, kept by withdrawal.
 func TestWithdrawalKeepsTextFreeTombstone(t *testing.T) {

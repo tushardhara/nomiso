@@ -89,7 +89,10 @@ type SyncedEntry struct {
 	// Withdrawn: the entry is withdrawn, so its title is empty. Withdrawn
 	// stays withdrawn: an entry sent again after it was withdrawn from this
 	// chat is reported here and never saved again.
-	Withdrawn        bool `json:"withdrawn"`
+	Withdrawn bool `json:"withdrawn"`
+	// SharedNow: the entry was saved earlier from this chat as a draft, and
+	// this call, which shares now, shared it with the team.
+	SharedNow        bool `json:"shared_now,omitempty"`
 	ProposedDecision bool `json:"proposed_decision,omitempty"`
 }
 
@@ -451,14 +454,16 @@ func idempotencyKey(personID int64, share bool, sourceRef, convKey string, entri
 
 func syncOutput(author string, share bool, res store.CaptureResult) SyncOutput {
 	out := SyncOutput{Author: author, Entries: make([]SyncedEntry, 0, len(res.Entries)), Repeated: res.Repeated}
-	saved, dups, withdrawn := 0, 0, 0
+	saved, dups, withdrawn, sharedNow := 0, 0, 0, 0
 	for _, e := range res.Entries {
 		w := e.Status == store.StatusWithdrawn
 		out.Entries = append(out.Entries, SyncedEntry{ID: e.ID, Status: e.Status, Kind: e.Kind, Title: e.Title,
-			AlreadySaved: e.Duplicate, Withdrawn: w, ProposedDecision: e.Kind == "decision" && !w})
+			AlreadySaved: e.Duplicate, Withdrawn: w, SharedNow: e.SharedNow, ProposedDecision: e.Kind == "decision" && !w})
 		switch {
 		case w:
 			withdrawn++
+		case e.SharedNow:
+			sharedNow++
 		case e.Duplicate:
 			dups++
 		default:
@@ -472,6 +477,9 @@ func syncOutput(author string, share bool, res store.CaptureResult) SyncOutput {
 		out.Note = fmt.Sprintf("Saved %d entries for %s, shared with the team now.", saved, author)
 	default:
 		out.Note = fmt.Sprintf("Saved %d entries for %s as drafts, which only %s can see.", saved, author, author)
+	}
+	if sharedNow > 0 && !res.Repeated {
+		out.Note += fmt.Sprintf(" %d were saved earlier from this chat as drafts and are now shared with the team.", sharedNow)
 	}
 	if dups > 0 && !res.Repeated {
 		out.Note += fmt.Sprintf(" %d were already saved from this chat and were not saved again.", dups)
