@@ -744,7 +744,7 @@ About 60 entries across 8 threads from three fictional authors, containing: one 
 | Sign-in mail is treated as spam | SPF and DKIM records on the sending domain (section 3) |
 | LLM invents contradictions or insights | Mandatory citations, proposals labelled as proposals, feedback loop, dismiss |
 | Founders stop syncing after the first week | Capture status visible to all. Route E evaluated if coverage drops |
-| Founders forget to type "nomiso sync" at all (raised by Tushar, 9 Dec 2026) | A follow-up test (`docs/prompts/M0-no-typing.md`) checks three ways to capture with no typing: drafts the assistant saves unasked, searches counted as activity, and a daily sweep. Its result decides whether the capture default changes in v0.4 |
+| Founders forget to type "nomiso sync" at all (raised by Tushar, 9 Dec 2026) | A follow-up test (`docs/prompts/M0-no-typing.md`) checks four ways to capture with no typing: drafts the assistant saves unasked, searches counted as activity, a daily sweep, and a question the assistant asks once per chat (added 10 Dec 2026). Its result decides whether the capture default changes in v0.4 |
 | Synthesis cost higher than estimated | Daily cap, smaller model, template fallback |
 | `claude -p` blocked by plan limits | Switch `summarizer_cmd` |
 
