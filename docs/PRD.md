@@ -175,6 +175,7 @@ CREATE TABLE credentials (              -- CLI tokens, OAuth access and refresh 
   token_hash TEXT UNIQUE NOT NULL,      -- sha256 of a 256-bit random token. Plain token is never stored
   client_id TEXT, scope TEXT NOT NULL,  -- 'read', 'read write'
   resource TEXT,                        -- audience (RFC 8707): the MCP URL for connector tokens. Checked on every call
+  family TEXT,                          -- OAuth tokens from one authorization code; reusing a rotated refresh token revokes them all (§9.2)
   expires TEXT, revoked INTEGER NOT NULL DEFAULT 0, last_used TEXT, created TEXT NOT NULL
 );
 
@@ -433,6 +434,7 @@ The Go MCP SDK has resource-server helpers only, so the server has its own minim
 - Every write and delete goes to `audit` with person, channel and target.
 - Authorisation is checked on the server for every call. A person can change or delete only their own entries.
 - Rate limit: 60 requests per minute per person. Sign-in has its own, stricter limits (9.1).
+- Built in M1 (choices left open): codes live 5 minutes; a refresh token is always issued and rotation keeps a 30-day sliding expiry; reusing a rotated refresh token returns `invalid_grant` and revokes every token from that authorization (`credentials.family`); a missing `resource` means the MCP URL; DCR registers every client as public (`none`); a CIMD document is fetched only from public addresses, at most 5 KB, no redirects, cached 10 minutes to 1 hour, and only its allowlisted redirect URIs count; the sign-in page names the verified host next to the client's own name; rate limits are in memory, plus per IP on `/authorize`, `/token` and `/register`.
 
 **Tests before real data is stored**
 
