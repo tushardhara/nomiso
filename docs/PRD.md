@@ -602,17 +602,10 @@ Server-rendered, laptop browser.
 
 Built in M1 (PR 7; choices this section left open):
 
-- Pages are rendered on the server and run no script (`default-src 'none'`). Every POST needs a same-origin `Origin` when one is sent, a web session, and a CSRF token: HMAC-SHA256 keyed by the session token, so nothing is stored for it. Sign-out is a POST that revokes the session.
-- **My page** is `/`; without a session it sends the browser to `/signin`. It shows the person's capture status by the digest's rule (14), their drafts with Share, Delete and "share all", and their last 50 shared entries, each with Withdraw (10.5 step 1, behind a second click). Only their own entries are read. Edit for drafts (10.2) is not built.
-- **About** is `/about` and needs no sign-in. It shows the 10.4 table (a test holds it to this document), who sees what, the capture mode in use, retention and how to withdraw.
-- **Paste box** (`/paste`): a chat of at most 200 KB. In order:
-  1. A chat with anything credential-shaped (10.3) is refused before anything is stored or sent. The page names the kind and line, never the text.
-  2. The chat is stored as a `web-paste` capture with consent `none` and its raw text, and extraction runs (7.3).
-  3. The raw text is cleared whatever happened. If extraction failed or found nothing, the capture is deleted.
-  4. The preview keeps the proposed items in the form only: editable, none ticked.
-  5. Share checks the ticked items again as `sync_research` does. It stores them as shared with `shared_at` and sets the capture's consent to `explicit`, the consent given by the tick (section 5). A paste nobody shares therefore never shows in the digest's capture status.
-  6. Sending the same Share again stores nothing new.
-  7. With no model configured, the page says extraction is not available and stores nothing.
+- Pages: server-rendered, no script (`default-src 'none'`); every POST needs a same-origin `Origin` when one is sent, a web session and a CSRF token (HMAC-SHA256 keyed by the session token, nothing stored); sign-out is a POST that revokes the session; a page that says extraction failed, timed out or is not available is a 200, because Cloudflare replaces an origin's 502 and 504 with its own page (checked 10 Dec 2026).
+- My page is `/` (no session: to `/signin`): the person's capture status by the digest's rule (14), their drafts with Share, Delete and "share all", and their last 50 shared entries with Withdraw (10.5 step 1, behind a second click); only their own entries are read; a draft shared here keeps its capture's consent `none`; Edit for drafts (10.2) is not built.
+- About is `/about`, without sign-in: who sees what, the capture mode in use, retention, withdrawal, and the 10.4 table, which a test holds to this document.
+- Paste box (`/paste`, at most 200 KB): a credential-shaped chat (10.3) is refused, naming kind and line, never the text, before anything is stored or sent; otherwise it is stored as a `web-paste` capture with consent `none` and its raw text, extracted (7.3), and the raw text cleared whatever happened, the capture deleted if extraction failed or found nothing; the preview keeps the items in the form only, editable and unticked; Share checks the ticked items as `sync_research` does, stores them shared with `shared_at` and sets the capture's consent to `explicit` (given by the tick, section 5), so a paste nobody shares never reaches the digest's capture status, though its empty capture row stays; a paste can be shared once, and a repeated Share stores nothing new.
 
 ## 14. Digest and meeting brief
 
