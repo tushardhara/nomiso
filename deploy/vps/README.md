@@ -99,7 +99,7 @@ This builds the binary on the Mac. `GOARCH=amd64` matches `x86_64` from step 0. 
 
 ```sh
 rm -rf bin/vps && mkdir -p bin/vps/build
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/vps/build/nomiso-m0-stub ./m0/stub
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.buildRevision=$(git rev-parse --short HEAD)" -o bin/vps/build/nomiso-m0-stub ./m0/stub
 cp deploy/vps/Dockerfile bin/vps/build/
 cp deploy/vps/compose.yaml deploy/vps/Caddyfile.fragment bin/vps/
 git rev-parse HEAD > bin/vps/REVISION

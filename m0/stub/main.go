@@ -109,9 +109,17 @@ func run() error {
 	return nil
 }
 
+// buildRevision is set at build time with
+// -ldflags "-X main.buildRevision=<commit>" (deploy/vps/README.md, step 2),
+// for builds where Go does not stamp VCS details, such as git worktrees.
+var buildRevision string
+
 // revision is the git commit the binary was built from, with "+dirty" for
 // uncommitted changes, or "unknown" (go run does not stamp it).
 func revision() string {
+	if buildRevision != "" {
+		return buildRevision
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"
