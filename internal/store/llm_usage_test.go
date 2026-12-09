@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -32,6 +34,44 @@ func TestRecordLLMUsage(t *testing.T) {
 	}
 	if len(later) != 0 {
 		t.Fatalf("rows after now: %+v", later)
+	}
+}
+
+// The caps sum input and output per kind from a time on; earlier rows do
+// not count.
+func TestLLMTokensSince(t *testing.T) {
+	now := testNow
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "nomiso.db"), WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, r := range []struct {
+		at      time.Time
+		kind    string
+		in, out int64
+	}{
+		{testNow.Add(-time.Hour), "place", 1000, 100}, // before the window
+		{testNow, "place", 1200, 80},
+		{testNow.Add(time.Minute), "place", 300, 20},
+		{testNow.Add(time.Minute), "refresh", 5000, 600},
+	} {
+		now = r.at
+		if err := s.RecordLLMUsage(ctx, r.kind, "test-model", r.in, r.out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.LLMTokensSince(ctx, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]int64{"place": 1600, "refresh": 5600}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("tokens = %v, want %v", got, want)
+	}
+	none, err := s.LLMTokensSince(ctx, testNow.Add(time.Hour))
+	if err != nil || len(none) != 0 {
+		t.Fatalf("later window: %v, %v", none, err)
 	}
 }
 

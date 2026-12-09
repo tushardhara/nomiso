@@ -34,8 +34,34 @@ func (s *Store) RecordLLMUsage(ctx context.Context, jobKind, model string, inTok
 	return nil
 }
 
+// LLMTokensSince returns the tokens billed since since (at or after it),
+// input and output added together, by job kind. A kind with no rows is not
+// in the map. The token caps (internal/llm, Capped) call it before every
+// LLM call; the index on created keeps it to one day's rows.
+func (s *Store) LLMTokensSince(ctx context.Context, since time.Time) (map[string]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT job_kind, SUM(in_tokens + out_tokens)
+		FROM llm_usage WHERE created >= ? GROUP BY job_kind`, fmtTime(since))
+	if err != nil {
+		return nil, fmt.Errorf("store: sum llm usage: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var kind string
+		var n int64
+		if err := rows.Scan(&kind, &n); err != nil {
+			return nil, fmt.Errorf("store: sum llm usage: %w", err)
+		}
+		out[kind] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: sum llm usage: %w", err)
+	}
+	return out, nil
+}
+
 // LLMUsageSince returns the llm_usage rows created at or after since, oldest
-// first. The token caps (PR 20) and the cost check in PRD 18 read it.
+// first. `nomisod admin usage` (the cost report, PRD 18) reads it.
 func (s *Store) LLMUsageSince(ctx context.Context, since time.Time) ([]LLMUsage, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, job_kind, model, in_tokens, out_tokens, created
 		FROM llm_usage WHERE created >= ? ORDER BY id`, fmtTime(since))
