@@ -5,25 +5,14 @@ import (
 	"errors"
 	"strings"
 	"testing"
-)
 
-// trimCheck stands in for entrycheck.Check, which imports this package: it
-// trims, refuses an empty title and a title with "secret" in it.
-func trimCheck(e NewEntry) (NewEntry, error) {
-	e.Title, e.Body, e.Detail = strings.TrimSpace(e.Title), strings.TrimSpace(e.Body), strings.TrimSpace(e.Detail)
-	switch {
-	case e.Title == "":
-		return NewEntry{}, errors.New("title is empty")
-	case strings.Contains(e.Title, "secret"):
-		return NewEntry{}, errors.New("it looks like it contains a credential (test)")
-	}
-	return e, nil
-}
+	"github.com/tushardhara/nomiso/internal/entrycheck"
+)
 
 func ptr(s string) *string { return &s }
 
 func correction(p Person, id int64) Correction {
-	return Correction{PersonID: p.ID, EntryID: id, Via: "mcp", Check: trimCheck, DedupeKey: lowerTitle}
+	return Correction{PersonID: p.ID, EntryID: id, Via: "mcp"}
 }
 
 func TestCorrectEntryRules(t *testing.T) {
@@ -70,16 +59,25 @@ func TestCorrectEntryRules(t *testing.T) {
 	}{
 		"other person": {with(correction(bo, q), func(c *Correction) { c.Title = ptr("Bo's now") }), func(err error) bool { return errors.Is(err, ErrNotFound) }},
 		"missing":      {with(correction(ada, 999), func(c *Correction) { c.Title = ptr("x") }), func(err error) bool { return errors.Is(err, ErrNotFound) }},
-		"invalid": {with(correction(ada, q), func(c *Correction) { c.Title = ptr("a secret") }), func(err error) bool {
+		"credential": {with(correction(ada, q), func(c *Correction) { c.Title = ptr("password=hunter22x9") }), func(err error) bool {
 			var inv *InvalidEntryError
-			return errors.As(err, &inv) && strings.Contains(inv.Error(), "credential")
+			return errors.As(err, &inv) && strings.Contains(inv.Error(), "credential") && !strings.Contains(inv.Error(), "hunter22x9")
+		}},
+		// m1-capture's rule: an escaped credential counts too.
+		"escaped credential": {with(correction(ada, q), func(c *Correction) { c.Detail = ptr(`{\"password\": \"S3cret!pw9\"}`) }), func(err error) bool {
+			var inv *InvalidEntryError
+			return errors.As(err, &inv) && strings.Contains(inv.Error(), "credential") && !strings.Contains(inv.Error(), "S3cret")
+		}},
+		"empty title": {with(correction(ada, q), func(c *Correction) { c.Title = ptr("  ") }), func(err error) bool {
+			var inv *InvalidEntryError
+			return errors.As(err, &inv) && inv.Error() == "title is empty"
 		}},
 	} {
 		if _, err := s.CorrectEntry(ctx, tc.c); !tc.want(err) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
-	if n := countRows(t, s, `SELECT COUNT(*) FROM entries WHERE id = ? AND title = 'Does iOS evict the cache?'`, q); n != 1 {
+	if n := countRows(t, s, `SELECT COUNT(*) FROM entries WHERE id = ? AND title = 'Does iOS evict the cache?' AND detail IS NULL`, q); n != 1 {
 		t.Fatal("a refused correction changed the entry")
 	}
 
@@ -92,9 +90,6 @@ func TestCorrectEntryRules(t *testing.T) {
 	if _, err := s.CorrectEntry(ctx, with(correction(ada, q), func(c *Correction) { c.Title = ptr("x") })); !errors.As(err, &sup) || sup.By != newer {
 		t.Fatalf("superseded: err = %v", err)
 	}
-	if _, err := s.CorrectEntry(ctx, Correction{PersonID: ada.ID, EntryID: newer}); err == nil {
-		t.Fatal("no Check accepted")
-	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action = 'entry.correct'`); n != 2 {
 		t.Fatalf("audit rows = %d, want 2", n)
 	}
@@ -102,13 +97,25 @@ func TestCorrectEntryRules(t *testing.T) {
 }
 
 // A correction that restores the first wording clears the corrected
-// tombstone; an entry saved without a conversation key never gets one.
+// tombstone; an entry saved without a conversation key never gets one. The
+// corrected tombstone is hashed from entrycheck.DedupeKey, the key every
+// route gives SaveCapture, so a resend in either wording matches.
 func TestCorrectionTombstone(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
 	ada := addPeople(t, s, "ada")[0]
+	save := func(key, title string) SavedEntry {
+		t.Helper()
+		c := capture(ada, key, true, finding(title, "b "+key))
+		c.ConversationKey, c.DedupeKey = "chat", entrycheck.DedupeKey
+		r, err := s.SaveCapture(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Entries[0]
+	}
 	c := capture(ada, "k1", true, finding("First wording", "b"))
-	c.ConversationKey = "chat"
+	c.ConversationKey, c.DedupeKey = "chat", entrycheck.DedupeKey
 	r, err := s.SaveCapture(ctx, c)
 	if err != nil {
 		t.Fatal(err)
@@ -133,10 +140,28 @@ func TestCorrectionTombstone(t *testing.T) {
 	if _, err := s.CorrectEntry(ctx, with(correction(ada, id), func(c *Correction) { c.Body = ptr("new body") })); err != nil || corrected() != 1 {
 		t.Fatalf("body: %v, corrected %d", err, corrected())
 	}
+	// Resent in its first or its latest wording, punctuation and case
+	// aside, from the chat: the entry, live, then withdrawn.
+	for _, title := range []string{"first WORDING", "Third wording!"} {
+		if got := save("r-"+title, title); got.ID != id || !got.Duplicate || got.Status != StatusShared {
+			t.Fatalf("resend %q = %+v", title, got)
+		}
+	}
+	if _, err := s.WithdrawEntry(ctx, ada.ID, id, "mcp"); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"First wording", "third  wording"} {
+		if got := save("w-"+title, title); got.ID != id || !got.Duplicate || got.Status != StatusWithdrawn {
+			t.Fatalf("resend %q after withdrawal = %+v", title, got)
+		}
+	}
+	if got := save("x", "Second wording"); got.Duplicate {
+		t.Fatalf("an intermediate wording matched: %+v", got)
+	}
 
 	plain := saveOne(t, s, ada, "k2", true, finding("No key", "b"))
-	if _, err := s.CorrectEntry(ctx, Correction{PersonID: ada.ID, EntryID: plain, Via: "mcp", Check: trimCheck, Title: ptr("Still no key")}); err != nil {
-		t.Fatalf("entry without a tombstone needs no DedupeKey: %v", err)
+	if _, err := s.CorrectEntry(ctx, Correction{PersonID: ada.ID, EntryID: plain, Via: "mcp", Title: ptr("Still no key")}); err != nil {
+		t.Fatalf("entry without a tombstone: %v", err)
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM entries WHERE id = ? AND dedupe_salt IS NULL AND dedupe_hash_corrected IS NULL`, plain); n != 1 {
 		t.Fatal("an entry without a key got a tombstone")

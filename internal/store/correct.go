@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/tushardhara/nomiso/internal/entrycheck"
 )
 
 // SupersededError means the entry was replaced by a newer one (PRD 7.1,
@@ -19,7 +21,7 @@ func (e *SupersededError) Error() string {
 }
 
 // InvalidEntryError means the corrected entry breaks a rule a new entry must
-// pass (Correction.Check). Its text says which rule, never the entry's text.
+// pass (entrycheck.Check). Its text says which rule, never the entry's text.
 type InvalidEntryError struct{ Err error }
 
 func (e *InvalidEntryError) Error() string { return e.Err.Error() }
@@ -29,19 +31,18 @@ func (e *InvalidEntryError) Unwrap() error { return e.Err }
 // (correct_entry, PRD section 8). Nil fields are left as they are. Author
 // and status are not correctable: the author is always who wrote it, and
 // withdrawal is WithdrawEntry.
+//
+// The corrected entry passes entrycheck.Check, the rules every new entry
+// passes on every route (kinds, lengths, credentials, escaped ones too), and
+// its tombstone is hashed from entrycheck.DedupeKey, the key every route
+// gives SaveCapture, so a corrected wording matches what a resend is checked
+// against.
 type Correction struct {
 	PersonID, EntryID int64
 	Via               string // audit channel: mcp, cli, web
 	Kind, Evidence    *string
 	Title, Body       *string
 	Detail            *string // "" removes it
-	// Check validates and normalises the corrected entry with the rules a
-	// new one passes (entrycheck.Check: kinds, lengths, credentials). It is
-	// passed in because entrycheck imports this package.
-	Check func(NewEntry) (NewEntry, error)
-	// DedupeKey is sync_research's (NewCapture.DedupeKey). It is needed for
-	// an entry with a tombstone whose kind or title changes.
-	DedupeKey func(kind, title string) string
 	// Supersede saves the corrected entry as a new one that replaces this
 	// one (PRD 7.1 and 8: "the finding changed"), instead of editing it in
 	// place. Only a shared entry is superseded: a draft, which nobody else
@@ -96,9 +97,6 @@ type CorrectResult struct {
 //
 // With Supersede, a shared entry is not changed: see supersede.
 func (s *Store) CorrectEntry(ctx context.Context, c Correction) (CorrectResult, error) {
-	if c.Check == nil {
-		return CorrectResult{}, errors.New("store: correct entry: no Check")
-	}
 	var res CorrectResult
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var cur NewEntry
@@ -141,11 +139,8 @@ func (s *Store) CorrectEntry(ctx context.Context, c Correction) (CorrectResult, 
 			return err
 		}
 		if len(salt) > 0 && (next.Kind != cur.Kind || next.Title != cur.Title) {
-			if c.DedupeKey == nil {
-				return errors.New("no DedupeKey for an entry with a tombstone")
-			}
 			var latest any // NULL: the first wording again
-			if h := tombstoneHash(salt, c.DedupeKey(next.Kind, next.Title)); !bytes.Equal(h, first) {
+			if h := tombstoneHash(salt, entrycheck.DedupeKey(next.Kind, next.Title)); !bytes.Equal(h, first) {
 				latest = h
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE entries SET dedupe_hash_corrected = ? WHERE id = ?`, latest, c.EntryID); err != nil {
@@ -208,11 +203,8 @@ func (s *Store) supersede(ctx context.Context, tx *sql.Tx, c Correction, next Ne
 	}
 	var salt, hash any
 	if tombstoned {
-		if c.DedupeKey == nil {
-			return errors.New("no DedupeKey for an entry with a tombstone")
-		}
 		var err error
-		if salt, hash, err = newTombstone(c.DedupeKey(next.Kind, next.Title)); err != nil {
+		if salt, hash, err = newTombstone(entrycheck.DedupeKey(next.Kind, next.Title)); err != nil {
 			return err
 		}
 	}
@@ -289,7 +281,7 @@ func (c Correction) apply(cur NewEntry) (NewEntry, []string, error) {
 			*f.dst = *f.in
 		}
 	}
-	checked, err := c.Check(next)
+	checked, err := entrycheck.Check(next)
 	if err != nil {
 		return NewEntry{}, nil, &InvalidEntryError{Err: err}
 	}

@@ -113,6 +113,7 @@ func TestCorrectEntryRefusals(t *testing.T) {
 		"secret in body":   {map[string]any{"body": "use " + fakeGitHubToken + " for the demo"}, "credential"},
 		"secret in title":  {map[string]any{"title": "Token " + fakeGitHubToken}, "credential"},
 		"password detail":  {map[string]any{"detail": "password=hunter22"}, "credential"},
+		"escaped password": {map[string]any{"detail": `{\"password\": \"hunter22!x9\"}`}, "credential"},
 		"empty title":      {map[string]any{"title": "  "}, "title is empty"},
 		"empty body":       {map[string]any{"body": ""}, "body is empty"},
 		"long title":       {map[string]any{"title": strings.Repeat("x", 141)}, ""},

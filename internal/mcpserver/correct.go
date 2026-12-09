@@ -77,8 +77,7 @@ func (t *tools) correct(ctx context.Context, req *mcp.CallToolRequest, in Correc
 		return nil, CorrectOutput{}, fmt.Errorf(`mode %q is not "edit" or "supersede"; nothing was changed`, mode)
 	}
 	res, err := t.store.CorrectEntry(ctx, store.Correction{PersonID: g.Person.ID, EntryID: in.EntryID, Via: "mcp",
-		Kind: in.Kind, Evidence: in.Evidence, Title: in.Title, Body: in.Body, Detail: in.Detail, Supersede: mode == "supersede",
-		Check: func(e store.NewEntry) (store.NewEntry, error) { return entrycheck.Check(e) }, DedupeKey: dedupeKey})
+		Kind: in.Kind, Evidence: in.Evidence, Title: in.Title, Body: in.Body, Detail: in.Detail, Supersede: mode == "supersede"})
 	var inv *store.InvalidEntryError
 	var sup *store.SupersededError
 	switch {
