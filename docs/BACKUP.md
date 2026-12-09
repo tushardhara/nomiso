@@ -40,6 +40,8 @@ Why this and not two separate services:
   - If the restore fails, for example because R2 can't be reached, Litestream exits and `nomisod` never starts.
 
   Without the flag, `nomisod` would create an empty database, and Litestream would upload that as the newest backup. This was tested locally: after that, a plain restore returns the empty database. The old data can then only be reached with `-timestamp` (see [Restore an earlier point](#restore-an-earlier-point)).
+
+  **The flag only acts when the file is missing.** Anything that opens the database first creates an empty one, and then the flag does nothing. That includes `nomisod`, `nomisod admin` and even `nomisod admin person list`. Tested locally: after `person list` on an empty directory, the start command logged "database exists, skipping restore", and the newest backup became the empty database. **On a new server, restore before running anything else** ([Real recovery](#real-recovery-the-live-server-is-lost), step 3).
 - **If `nomisod` crashes**, Litestream exits too, with an error status (v0.5.20 source; not tested here), so a service manager set to restart on failure brings both back (PR 13).
 
 Rules that follow from this:
@@ -84,7 +86,7 @@ In the bucket, open **Settings**. Under **Object Lifecycle Rules**, select **Add
 
 Why 35 days:
 - Litestream deletes a snapshot once it is older than 30 days. It checks once a day, and it keeps the change files back to the last snapshot it deleted, so the oldest file it still wants is about 31 to 32 days old.
-- 35 days leaves a margin. R2 then removes expired objects "typically within 24 hours".
+- 35 days leaves a margin. R2 then typically removes an expired object within 24 hours ([object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)).
 - So a file that R2 failed to delete can live for up to about 36 days. That is the gap to the PRD's 30 days, recorded in PRD 11.5.
 
 **Warning: an age-based rule can delete the only backup.**
@@ -129,18 +131,20 @@ The messages are from Litestream v0.5.20, run locally.
 
 ## Check that replication is healthy
 
+Every `litestream` command here and below reads the step 4 variables. Run it in a root shell with the service's environment file loaded first, for example with `set -a; . <env file>; set +a`. PR 13 decides where that file lives.
+
 | Check | Command or place | Healthy |
 |---|---|---|
 | Log | the service's log | `replicating to …` at start, then no `sync error` ([troubleshooting](https://litestream.io/docs/troubleshooting/)) |
 | Local state | `litestream status -config /etc/nomiso/litestream.yml` | status `ok`. It reads only local files and does not contact R2 ([status](https://litestream.io/reference/status/)) |
-| What is in R2 | `litestream ltx -config /etc/nomiso/litestream.yml -level all "$NOMISO_DB"` | lists files on the replica with a `created` time. Recent level 0 and 1 files are from the last few minutes ([ltx](https://litestream.io/reference/ltx/)) |
-| Heartbeat (optional) | the monitoring service behind `NOMISO_BACKUP_HEARTBEAT_URL` | a ping every 5 minutes. Litestream pings only while every database has synced within that interval ([config](https://litestream.io/reference/config/)) |
+| What is in R2 | `litestream ltx -config /etc/nomiso/litestream.yml -level all "$NOMISO_DB"` | lists the files on the replica with a `created` time ([ltx](https://litestream.io/reference/ltx/)). Litestream uploads only after a write, and an idle `nomisod` writes about once an hour (the retention job). So the newest level 0 or 1 file should be **under about an hour old**, and the newest level 9 snapshot under about a day old |
+| Heartbeat (optional) | the monitoring service behind `NOMISO_BACKUP_HEARTBEAT_URL` | a ping every 5 minutes. Litestream pings only while every database has synced within that interval ([config](https://litestream.io/reference/config/)). Tested locally with a 1-minute interval: pings kept coming while the database was idle. Set the monitor to alert after about 15 minutes without one |
 | R2 deletes | the bucket's object list, prefix `nomiso/` | no object older than about 36 days |
 | A real restore | [the restore check](#restore-check-on-the-live-server) | passes |
 
 ### Restore check on the live server
 
-The only proof a backup works is a restore. "To validate a backup, restore it to a temp location and run an integrity check" ([troubleshooting](https://litestream.io/docs/troubleshooting/)). Run this once a week, and after any change to Litestream or its config. It reads from R2 and writes only to a temporary directory. The live database and the bucket are not touched.
+The only proof a backup works is a restore. Litestream's troubleshooting page says the same: restore to a temporary location and run an integrity check ([troubleshooting](https://litestream.io/docs/troubleshooting/)). Run this once a week, and after any change to Litestream or its config. It reads from R2 and writes only to a temporary directory. The live database and the bucket are not touched.
 
 ```sh
 dir=$(mktemp -d)
@@ -221,9 +225,10 @@ Steps:
 ## Real recovery (the live server is lost)
 
 1. If the old server can still be reached, stop its service, so that only one server replicates to the bucket.
-2. Set up a new server as in steps 4 and 5, with the **replication** token.
-3. Optional: restore and check first, as in drill steps 4 and 5, to see the data before anyone can sign in.
-4. Start the service. If the database is missing, the start command restores it first.
+2. Set up a new server as in steps 4 and 5, with the **replication** token. Don't run `nomisod` or `nomisod admin` yet: either one creates an empty database (see [the start command](#litestream-runs-nomisod-the-start-command)).
+3. Restore and check, as in drill steps 4 and 5. The restore must succeed and the checks must pass before you go on.
+   - If `restore` fails with `no matching backup files available`, stop. The bucket name or endpoint is wrong. The start command would treat that bucket as a first start ("no backup found, starting fresh") and begin with an empty database.
+4. Start the service. It finds the restored file and replicates from there.
 5. Point DNS at the new server (PR 13), then run the [health checks](#check-that-replication-is-healthy).
 
 ## Restore an earlier point
@@ -255,6 +260,9 @@ On 10 Dec 2026, on a Mac with Litestream v0.5.20 (Homebrew tap from [install on 
   - With the replica unreadable, Litestream exits and `nomisod` never starts.
   - `restore` without `-o` writes to the configured path.
   - An earlier copy put live as in [Restore an earlier point](#restore-an-earlier-point) becomes the newest backup ("detected database behind replica").
+  - `nomisod admin person list` on an empty directory before the start command: the restore is skipped, and the empty database becomes the newest backup. This is why real recovery restores first.
+  - An idle `nomisod` under Litestream for 3.5 minutes: one write about a minute after start, then none. `ltx -level all` showed level 0, level 1 and a level 9 snapshot taken at start.
+  - The heartbeat: with `heartbeat-interval: 1m` and a local listener, a GET arrived about every minute, idle or not.
 
 **Not tested:**
 - Anything against R2: the endpoint, the tokens, the lifecycle rule, the delete issue, and restore speed over the network.
