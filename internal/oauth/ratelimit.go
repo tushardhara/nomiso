@@ -46,20 +46,20 @@ func newLimiter(n int, w time.Duration) *limiter {
 
 // allow counts one event for key and reports whether it is within the
 // limit, and if not, how long until the window resets.
+//
+// A full table never refuses a new key. It drops the expired windows and,
+// if every window is still live, the oldest one. A shared overflow bucket
+// was the alternative, but then whoever filled the table would also use up
+// every newcomer's allowance, which is the lockout this avoids. Eviction
+// only resets a counter: someone holding 10,000 live keys already has
+// 10,000 allowances, so resetting the oldest gives them little more.
 func (l *limiter) allow(key string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.m) >= limiterMaxKeys {
-		for k, w := range l.m {
-			if now.Sub(w.start) >= l.window {
-				delete(l.m, k)
-			}
-		}
-	}
 	w := l.m[key]
 	if w == nil || now.Sub(w.start) >= l.window {
-		if len(l.m) >= limiterMaxKeys {
-			return false, l.window // every key is live: refuse rather than grow
+		if w == nil && len(l.m) >= limiterMaxKeys {
+			l.evict(now)
 		}
 		l.m[key] = &window{start: now, count: 1}
 		return true, 0
@@ -69,6 +69,47 @@ func (l *limiter) allow(key string, now time.Time) (bool, time.Duration) {
 	}
 	w.count++
 	return true, 0
+}
+
+// evict makes room for one key: it drops every expired window and, if none
+// was expired, the oldest live one.
+func (l *limiter) evict(now time.Time) {
+	oldest, found := "", false
+	var oldestStart time.Time
+	for k, w := range l.m {
+		if now.Sub(w.start) >= l.window {
+			delete(l.m, k)
+			continue
+		}
+		if !found || w.start.Before(oldestStart) {
+			oldest, oldestStart, found = k, w.start, true
+		}
+	}
+	if len(l.m) >= limiterMaxKeys && found {
+		delete(l.m, oldest)
+	}
+}
+
+// ipKey is the rate-limit key for a client address: an IPv4 address as is
+// (after unmapping ::ffff:a.b.c.d), an IPv6 address by its /64, since one
+// host or home network is usually handed a whole /64 and could otherwise
+// take a fresh key for every request. Anything that does not parse is used
+// as it is.
+func ipKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	a = a.Unmap().WithZone("")
+	if a.Is4() {
+		return a.String()
+	}
+	return netip.PrefixFrom(a, 64).Masked().String()
+}
+
+// limitIP counts one request from r's client address against l.
+func (s *Server) limitIP(l *limiter, r *http.Request, now time.Time) (bool, time.Duration) {
+	return l.allow(ipKey(s.clientIP(r)), now)
 }
 
 // RemoteIP is the default client address: the TCP peer. Behind a reverse

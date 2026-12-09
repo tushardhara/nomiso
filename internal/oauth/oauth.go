@@ -240,9 +240,15 @@ func oauthError(w http.ResponseWriter, status int, code, desc string) {
 
 func retryAfter(d time.Duration) string { return strconv.Itoa(int(d.Seconds()) + 1) }
 
+// tooMany answers a rate-limited /token or /register request: 429 with
+// Retry-After, which is what tells a client to wait. RFC 6749 section 5.2
+// has no rate-limit code for the token endpoint (temporarily_unavailable is
+// an authorization-endpoint code, slow_down a device-flow one), so the body
+// carries the generic invalid_request and says why. RFC 7591 section 3.2.2
+// has none for registration either.
 func tooMany(w http.ResponseWriter, retry time.Duration) {
 	w.Header().Set("Retry-After", retryAfter(retry))
-	oauthError(w, http.StatusTooManyRequests, "slow_down", "too many requests; try again later")
+	oauthError(w, http.StatusTooManyRequests, "invalid_request", "too many requests; try again in "+retryAfter(retry)+" seconds")
 }
 
 func setPageHeaders(w http.ResponseWriter) {

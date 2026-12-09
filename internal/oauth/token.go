@@ -22,7 +22,7 @@ var (
 // the code is bound to the client by PKCE, and a refresh token to the
 // client it was issued to.
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
-	if ok, retry := s.tokenIP.allow(s.clientIP(r), s.now()); !ok {
+	if ok, retry := s.limitIP(s.tokenIP, r, s.now()); !ok {
 		tooMany(w, retry)
 		return
 	}

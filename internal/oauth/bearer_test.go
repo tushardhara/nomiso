@@ -157,8 +157,22 @@ func TestIPRateLimits(t *testing.T) {
 					t.Fatalf("request %d limited", i+1)
 				}
 			}
-			if w := from("192.0.2.7", tc.method, tc.path, tc.body); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+			w := from("192.0.2.7", tc.method, tc.path, tc.body)
+			if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
 				t.Fatalf("over the limit: %d", w.Code)
+			}
+			// /authorize shows a page: the client is not checked yet, so
+			// it cannot be redirected to. The JSON endpoints use an
+			// RFC 6749 error code.
+			if tc.method == "POST" && !strings.Contains(w.Body.String(), `"error":"invalid_request"`) {
+				t.Fatalf("over the limit: body %s", w.Body)
+			}
+			if tc.method == "GET" && w.Header().Get("Location") != "" {
+				t.Fatalf("over the limit: redirected to %s", w.Header().Get("Location"))
+			}
+			// The same address written as 4in6 shares the limit.
+			if w := from("[::ffff:192.0.2.7]", tc.method, tc.path, tc.body); w.Code != http.StatusTooManyRequests {
+				t.Fatalf("4in6 form of a limited address: %d", w.Code)
 			}
 			if w := from("198.51.100.9", tc.method, tc.path, tc.body); w.Code == http.StatusTooManyRequests {
 				t.Fatal("another address limited")

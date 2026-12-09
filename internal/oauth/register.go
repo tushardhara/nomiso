@@ -19,7 +19,7 @@ const maxRegisteredRedirects = 10
 // requested value, and the response says what was registered.
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
-	if ok, retry := s.registerIP.allow(s.clientIP(r), now); !ok {
+	if ok, retry := s.limitIP(s.registerIP, r, now); !ok {
 		tooMany(w, retry)
 		return
 	}

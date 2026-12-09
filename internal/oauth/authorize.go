@@ -247,7 +247,10 @@ func decodeRaw(raw string) (authRequest, error) {
 // authorize is the authorization endpoint. A valid request goes on to the
 // email sign-in; everything about the request travels with it.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
-	if ok, retry := s.authorizeIP.allow(s.clientIP(r), s.now()); !ok {
+	if ok, retry := s.limitIP(s.authorizeIP, r, s.now()); !ok {
+		// A page, not a temporarily_unavailable redirect: the client and
+		// its redirect URI are not checked yet, and checking them may mean
+		// the very fetch this limit holds back (RFC 6749 4.1.2.1).
 		w.Header().Set("Retry-After", retryAfter(retry))
 		renderError(w, http.StatusTooManyRequests, "Too many sign-in requests from here. Wait a minute and try again.")
 		return
