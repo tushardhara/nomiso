@@ -48,9 +48,11 @@ const (
 		`its current understanding (each claim cites entries like [#412]), the entries in time order with author, kind and evidence, ` +
 		`links between entries (a link marked proposed is a suggestion nobody has confirmed), open questions and contributors. ` +
 		`search_brain and sync_research results name each entry's thread.`
-	correctDescription = `Correct one of the signed-in user's own Nōmiso entries, by id, when the user asks to fix or update it: a typo, a clarification, the wrong kind or evidence. ` +
+	correctDescription = `Correct one of the signed-in user's own Nōmiso entries, by id, when the user asks to fix or update it. ` +
 		`Send entry_id and only the fields that change (title, body, detail, kind, evidence); an empty detail removes it. ` +
-		`The entry keeps its id, so earlier references still lead to it. A corrected decision is a proposed decision until a founder confirms it again. ` +
+		`mode "edit" (the default) fixes the entry in place, for a typo, a clarification, or the wrong kind or evidence; it keeps its id, so earlier references still lead to it. ` +
+		`mode "supersede" is for a finding that changed: the corrected entry is saved as a new entry that replaces the old one, which stays as history, marked as superseded. ` +
+		`A corrected decision is a proposed decision until a founder confirms it again. ` +
 		`Entries by other people cannot be corrected. To remove an entry, use delete_entry.`
 	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
 		`Its title and text are removed and it no longer appears in search; the id stays, so earlier references show it as withdrawn. ` +

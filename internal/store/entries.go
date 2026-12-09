@@ -505,6 +505,9 @@ type Hit struct {
 	// none.
 	ThreadID    int64
 	ThreadTitle string
+	// SupersededBy is the entry that replaced this one (correct_entry's
+	// supersede), 0 for none.
+	SupersededBy int64
 }
 
 // Search returns the entries the reader may see (visibleTo) that match q.
@@ -537,7 +540,8 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		where = append(where, f)
 	}
 	cols := `e.id, p.name, e.kind, e.evidence, e.status, e.title, e.body, COALESCE(e.detail, ''),
-		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved, COALESCE(e.thread_id, 0), COALESCE(t.title, '')`
+		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved, COALESCE(e.thread_id, 0), COALESCE(t.title, ''),
+		COALESCE(e.superseded_by, 0)`
 	var query string
 	if match := FTSQuery(q.Text); match != "" {
 		// bm25 uses FTS5's index statistics (how many entries hold a word,
@@ -572,7 +576,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 	for rows.Next() {
 		var h Hit
 		if err := rows.Scan(&h.ID, &h.Author, &h.Kind, &h.Evidence, &h.Status, &h.Title, &h.Body, &h.Detail,
-			&h.Date, &h.Confirmed, &h.Resolved, &h.ThreadID, &h.ThreadTitle, &h.Snippet); err != nil {
+			&h.Date, &h.Confirmed, &h.Resolved, &h.ThreadID, &h.ThreadTitle, &h.SupersededBy, &h.Snippet); err != nil {
 			return nil, fmt.Errorf("store: search: %w", err)
 		}
 		hits = append(hits, h)

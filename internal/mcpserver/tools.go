@@ -147,6 +147,9 @@ type SearchResult struct {
 	// Thread is the research thread the entry is in, for get_thread (PRD
 	// section 12: "Results include thread membership").
 	Thread *ThreadRef `json:"thread,omitempty"`
+	// SupersededBy is the newer entry that replaced this one; this one is
+	// kept as history.
+	SupersededBy int64 `json:"superseded_by,omitempty"`
 }
 
 // DeleteInput is the delete_entry argument object.
@@ -588,7 +591,7 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchI
 	for _, h := range hits {
 		r := SearchResult{ID: h.ID, Author: h.Author, Date: h.Date, Kind: h.Kind, Evidence: h.Evidence, Status: h.Status,
 			Title: h.Title, Body: h.Body, Match: h.Snippet, Resolved: h.Resolved,
-			ProposedDecision: h.Kind == "decision" && !h.Confirmed}
+			ProposedDecision: h.Kind == "decision" && !h.Confirmed, SupersededBy: h.SupersededBy}
 		r.Detail = cut(h.Detail, searchDetail)
 		r.DetailTruncated = r.Detail != h.Detail
 		if h.ThreadID != 0 {
