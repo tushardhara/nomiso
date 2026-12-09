@@ -19,9 +19,9 @@ Test date: ____  ·  Claude plans: ____  ·  ChatGPT plans: ____
 | 9 | ChatGPT mobile: connector usable | Developer mode is web only per docs | | |
 | 10 | Assistant can sync findings from earlier chats today (Claude) | Unknown | | |
 | 11 | Assistant can sync findings from earlier chats today (ChatGPT) | Unknown | | |
-| 12 | Claude Code Stop hook: stdin fields, transcript readable | Supported | | |
-| 13 | Claude Code SessionEnd hook: transcript readable | Bug reports say it can be missing | | |
-| 14 | Codex hooks: config format, stdin fields, transcript readable | Supported, fields unconfirmed | | |
+| 12 | Claude Code Stop hook: stdin fields, transcript readable | Supported | Yes: fields as documented plus `last_assistant_message`. Transcript readable, and it already held the final reply | `m0-results/hooks.md` (4 Stop events, 2.1.332, 9 Dec 2026) |
+| 13 | Claude Code SessionEnd hook: transcript readable | Bug reports say it can be missing | Yes for a `-p` session (`reason: other`). Interactive `/exit` untested | `m0-results/hooks.md` (1 SessionEnd event, 9 Dec 2026) |
+| 14 | Codex hooks: config format, stdin fields, transcript readable | Supported, fields unconfirmed | Untested. The repo hooks were skipped because the project was untrusted. The format is per the docs | `m0-results/hooks.md`, `docs/M0-notes.md` §5. Needs runbook step 0.1 |
 | 15 | Go MCP SDK: Streamable HTTP, tool annotations, auth helpers | Unverified | Yes (v1.9.1). Resource-server auth helpers only, no authorization server | `docs/M0-notes.md` §1, `go doc` on v1.9.1, 9 Dec 2026 |
 | 16 | modernc.org/sqlite: FTS5 available | Unverified | Yes (v1.64.0) | `m0/fts5/fts5_test.go` passes in `make check`, 9 Dec 2026 |
 
