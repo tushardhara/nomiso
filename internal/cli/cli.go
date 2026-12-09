@@ -1,7 +1,7 @@
 // Package cli is the nomiso command line (PRD 11): sign-in (`nomiso login`,
 // `logout`, `whoami`; PRD 9, M1 PR 8), hook capture (`nomiso capture`,
-// `flush`, `pause`, `resume`; PRD 11, M1 PR 9) and its setup (`nomiso hook`;
-// PRD 11.1, M1 PR 10).
+// `flush`, `pause`, `resume`; PRD 11, M1 PR 9) and its setup (`nomiso hook`,
+// `schedule`; PRD 11.1, M1 PR 10).
 //
 // It imports only the standard library and the stdlib-only internal/version,
 // internal/redact and internal/entrycheck, so the CLI binary does not carry
@@ -40,6 +40,11 @@ type Env struct {
 	LoginTimeout   time.Duration          // zero: DefaultLoginTimeout
 	// Executable is the running binary, which the hooks' link points at.
 	Executable func() (string, error) // nil: os.Executable
+	// Launchctl runs /bin/launchctl with args and returns its combined
+	// output and exit code; err is set only when it could not run.
+	Launchctl func(ctx context.Context, args ...string) (out []byte, code int, err error) // nil: the real one
+	// GOOS is the operating system launchd questions depend on.
+	GOOS string // empty: runtime.GOOS
 }
 
 const usage = `usage: nomiso <command>
@@ -60,6 +65,9 @@ commands:
                          hooks to its main checkout; --review makes entries drafts
   hook uninstall [--repo PATH]
                          remove exactly what hook install added, and the opt-in
+  schedule install [--every 15m]
+                         run nomiso flush from launchd every 15 minutes and at login
+  schedule uninstall     stop and remove that launchd job
   version                print the version
 
 Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
@@ -102,6 +110,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 0
 	case "hook":
 		if err := runHook(ctx, env, rest); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
+	case "schedule":
+		if err := runSchedule(ctx, env, rest); err != nil {
 			return fail(env.Stderr, err)
 		}
 		return 0
@@ -180,6 +193,12 @@ func (e Env) withDefaults() Env {
 	}
 	if e.Executable == nil {
 		e.Executable = os.Executable
+	}
+	if e.Launchctl == nil {
+		e.Launchctl = runLaunchctl
+	}
+	if e.GOOS == "" {
+		e.GOOS = runtime.GOOS
 	}
 	return e
 }

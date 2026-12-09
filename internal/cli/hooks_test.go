@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"os"
 	"os/exec"
@@ -19,7 +20,10 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata/ho
 
 type hookEnv struct {
 	*capEnv
-	exe string // the fake nomiso binary that "runs" install
+	exe       string // the fake nomiso binary that "runs" install
+	launchctl [][]string
+	launchRC  map[string]int // exit code per launchctl subcommand
+	goos      string
 }
 
 func newHookEnv(t *testing.T) *hookEnv {
@@ -28,7 +32,7 @@ func newHookEnv(t *testing.T) *hookEnv {
 	os.Remove(c.paths.reposFile()) // newCapEnv opts its repo in; these tests start with none
 	c.getenv["HOME"] = c.home
 	t.Setenv("HOME", c.home) // in case anything asks the OS
-	h := &hookEnv{capEnv: c}
+	h := &hookEnv{capEnv: c, launchRC: map[string]int{}, goos: "darwin"}
 	h.exe = h.fakeBinary("opt/nomiso/bin/nomiso")
 	return h
 }
@@ -48,6 +52,11 @@ func (h *hookEnv) fakeBinary(rel string) string {
 func (h *hookEnv) env() Env {
 	e := h.capEnv.env(nil)
 	e.Executable = func() (string, error) { return h.exe, nil }
+	e.GOOS = h.goos
+	e.Launchctl = func(_ context.Context, args ...string) ([]byte, int, error) {
+		h.launchctl = append(h.launchctl, args)
+		return nil, h.launchRC[args[0]], nil
+	}
 	return e
 }
 
