@@ -23,10 +23,12 @@ Test date: ____
 | Claude: were both tools listed? | |
 | Claude: default permission for `sync_research` / `search_brain` | |
 | Claude: approval prompt before `sync_research`? | |
+| Claude: was the connector already on in a new chat, before you touched it? | |
 | ChatGPT: could you add a custom MCP server? (exact message if not) | |
 | ChatGPT: did OAuth complete? | |
 | ChatGPT: was `sync_research` usable as a write tool? | |
 | ChatGPT: approval prompt before `sync_research`? | |
+| ChatGPT: was the plugin already active in a new chat, before you touched it? | |
 | Earlier chats: Claude (could see them / synced them / what it said) | |
 | Earlier chats: ChatGPT | |
 | Phone: Claude app shows and uses the connector | |
@@ -42,10 +44,12 @@ Test date: ____
 | Claude: were both tools listed? | |
 | Claude: default permission for `sync_research` / `search_brain` | |
 | Claude: approval prompt before `sync_research`? | |
+| Claude: was the connector already on in a new chat, before you touched it? | |
 | ChatGPT: could you add a custom MCP server? (exact message if not) | |
 | ChatGPT: did OAuth complete? | |
 | ChatGPT: was `sync_research` usable as a write tool? | |
 | ChatGPT: approval prompt before `sync_research`? | |
+| ChatGPT: was the plugin already active in a new chat, before you touched it? | |
 | Earlier chats: Claude | |
 | Earlier chats: ChatGPT | |
 | Phone: Claude app | |
@@ -61,10 +65,12 @@ Test date: ____
 | Claude: were both tools listed? | |
 | Claude: default permission for `sync_research` / `search_brain` | |
 | Claude: approval prompt before `sync_research`? | |
+| Claude: was the connector already on in a new chat, before you touched it? | |
 | ChatGPT: could you add a custom MCP server? (exact message if not) | |
 | ChatGPT: did OAuth complete? | |
 | ChatGPT: was `sync_research` usable as a write tool? | |
 | ChatGPT: approval prompt before `sync_research`? | |
+| ChatGPT: was the plugin already active in a new chat, before you touched it? | |
 | Earlier chats: Claude | |
 | Earlier chats: ChatGPT | |
 | Phone: Claude app | |

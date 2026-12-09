@@ -98,6 +98,22 @@ Changes to the M1 plan, whatever the run shows:
 5. **Hooks:** `nomiso hook install` must print the Codex trust steps. `nomiso doctor` must detect untrusted or unreviewed hooks.
 6. **Timing:** advise "Always allow" for `sync_research` in Claude once trust is established. In ChatGPT a confirmation click per chat can't be avoided.
 
+Security gaps that are acceptable in the dummy-data stub and must be closed in M1. They come from the PR #1 review, and each was checked against the code:
+
+7. **Enforce scopes.** In the stub, a token with only `read` can still call `sync_research`. M1 checks `write` on every write tool. The stub doesn't, so that a client asking for less doesn't fail the test.
+8. **Accept only known redirect URIs at registration.** The stub accepts any client name and any https redirect, and shows that name on the sign-in page, so a crafted link could pose as Claude. M1 accepts only the documented Claude and ChatGPT callbacks, plus loopback for the CLI.
+9. **Harden sign-in.** Rate-limit sign-in attempts (PRD §9: 60 a minute per person, and stricter for failed logins). Store passphrases with bcrypt (PRD §6), not plain SHA-256 as the stub does.
+10. **Enforce `resource`.** The stub only logs it, deliberately, to see what clients send. M1 rejects a mismatch with `invalid_target`, and checks the token audience on every call.
+
+## Closing M0
+
+- **Remove the probe hooks** (`.claude/settings.json` and `.codex/hooks.json`) in the same PR that closes M0. Otherwise every session in this repo keeps writing payload files to `m0-results/raw/`.
+- Update the PRD to v0.3 with the corrections above before any M1 code, then merge.
+
+## Limits of the sync test
+
+The sync test is a best case. The chats are short and made up, with clean, structured content. Passing the gate is necessary, but it does not measure real capture coverage. That is measured in the trial (PRD §18).
+
 ## Untested, and why
 
 - Everything that needs a signed-in founder account: rows 1–11, sync reliability, the paste route and the gate. Pending the runbook.

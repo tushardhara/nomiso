@@ -42,12 +42,14 @@ Codex skipped the repo's hooks because this project isn't trusted yet. See `m0-r
 
 The full steps are in `m0/stub/README.md`. In short:
 
-1. `brew install cloudflared`, if it isn't installed.
+1. `brew install cloudflared`, if it isn't installed. Plug the laptop into power.
 2. In terminal 1:
    ```sh
-   cloudflared tunnel --url http://localhost:8080
+   caffeinate -dims cloudflared tunnel --url http://localhost:8080
    ```
    Copy the `https://….trycloudflare.com` URL it prints.
+
+   `caffeinate -dims` keeps the Mac and its display awake for as long as the tunnel runs. A sleep would drop the tunnel. The `-s` part only works on mains power, hence the charger.
 3. In terminal 2, at the repo root, set the three passphrases with `read -rs` as in the README. Then:
    ```sh
    go run ./m0/stub -public-url https://YOUR-TUNNEL.trycloudflare.com
@@ -55,7 +57,9 @@ The full steps are in `m0/stub/README.md`. In short:
 4. Check that `curl https://YOUR-TUNNEL.trycloudflare.com/.well-known/oauth-protected-resource/mcp` shows `"resource":"https://YOUR-TUNNEL.trycloudflare.com/mcp"`.
 5. Send each founder two things privately, outside any AI chat: the **connector URL** (`https://YOUR-TUNNEL.trycloudflare.com/mcp`) and **their own passphrase**. Their sign-in name is `tushar`, `akshay` or `akhil`.
 
-Keep both terminals running until everyone has finished. A restart changes the URL, and every connector would then need to be removed and added again.
+Keep both terminals running until everyone has finished.
+
+A restart changes the URL. The stub also keeps everything in memory, so a restart wipes every sign-in, and all six connectors (three founders × two tools) would have to be removed and added again. That is why the full run is done in **one scheduled session with all three founders** (step 0.6), not spread over days.
 
 **Sign-ins expire after an hour.** Access tokens last one hour, and the assistant should refresh them silently. If a connector shows as disconnected or asks you to sign in again in the middle of a run:
 1. Reconnect.
@@ -76,6 +80,12 @@ Before you send the URL to Akshay and Akhil, do these yourself:
 - **One** sync attempt from step 3.
 
 If Claude sign-in or the sync fails, stop there and tell the agent. It can read the server logs and fix the stub, and nobody else's time is spent.
+
+### 0.6 Schedule the full run
+
+Book one block of about 1.5 hours with Akshay and Akhil. Start the tunnel and stub at the beginning of that block (step 0.3), send the URL and passphrases, and have everyone work through steps 1 to 6 in parallel. Stop the stub only when all three have finished.
+
+Prerequisite: each founder signs in to **their own** Claude account, never a shared one.
 
 ---
 
@@ -123,14 +133,19 @@ Do this in Claude. If step 2 worked, do it in ChatGPT as well.
 **Each attempt**
 
 1. Start a **new chat**.
-2. Turn the connector on:
-   - **Claude:** select **+**, then turn on **Nomiso M0**.
+2. **Before you touch anything, check whether the connector is already on** in this new chat:
+   - **Claude:** select **+** and look at the **Nomiso M0** toggle.
+   - **ChatGPT:** check whether the plugin is already active.
+
+   Write the answer for attempt 1 in the checklist. This decides whether daily use needs an extra click per chat. If it changes in a later attempt, note it in that row's notes.
+3. If it's off, turn it on:
+   - **Claude:** turn on the **Nomiso M0** toggle.
    - **ChatGPT:** type `@`, then select the plugin.
-3. Paste the opener for this attempt's topic (below) and wait for the answer.
-4. Have a stopwatch ready. Type `nomiso sync`, press Enter and start the stopwatch at the same moment.
-5. If an approval prompt appears, approve it with **Allow once**, not "Always allow", so every attempt is measured the same way. Then mark `confirm_prompt` as `y`.
-6. Stop the stopwatch when the assistant says the entries were saved.
-7. Add one row to `m0-results/sync-timings.csv`:
+4. Paste the opener for this attempt's topic (below) and wait for the answer.
+5. Have a stopwatch ready. Type `nomiso sync`, press Enter and start the stopwatch at the same moment.
+6. If an approval prompt appears, approve it with **Allow once**, not "Always allow", so every attempt is measured the same way. Then mark `confirm_prompt` as `y`.
+7. Stop the stopwatch when the assistant says the entries were saved.
+8. Add one row to `m0-results/sync-timings.csv`:
 
    ```
    person,tool,attempt,topic,seconds,tool_called,correct,confirm_prompt,notes
