@@ -1,0 +1,68 @@
+# Litestream configuration for nomisod: continuous backup of the SQLite file
+# to a Cloudflare R2 bucket (PRD 11.5), kept for 30 days (PRD 10.6).
+# The runbook is docs/BACKUP.md.
+#
+# Written for Litestream v0.5.20
+# (https://github.com/benbjohnson/litestream/releases, checked 10 Dec 2026).
+# Every key below was checked against the config reference
+# (https://litestream.io/reference/config/, 10 Dec 2026) and against the
+# v0.5.20 source, cmd/litestream/main.go.
+#
+# Nothing secret or site-specific is written here. Litestream replaces
+# ${VAR} with the environment variable's value before it reads the file, and
+# an unset variable becomes an empty string
+# (https://litestream.io/reference/config/).
+# docs/BACKUP.md lists the variables and what an unset one looks like.
+#
+# Litestream warns about a misspelt key but still starts, using the default
+# for that setting. `make backup-test` and the test next to this file fail
+# on that warning.
+
+# Snapshots (https://litestream.io/reference/config/):
+#   interval:  how often Litestream takes a full snapshot. 24h is the default,
+#              written out so the retention below reads against it.
+#   retention: how long Litestream keeps snapshots and their LTX files before
+#              deleting them from the replica. 720h = 30 days (PRD 10.6).
+#              Durations take s, m or h only, never days ("30d" fails).
+#              It applies to every database in the file, not per replica.
+snapshot:
+  interval: 24h
+  retention: 720h
+
+# Optional dead man's switch (https://litestream.io/reference/config/,
+# v0.5.6+). Litestream sends an HTTP GET to this URL every 5
+# minutes, but only while every database has synced within that interval. A
+# monitor that alerts on a missing ping then catches stopped replication.
+# Empty (the variable unset) turns heartbeats off.
+heartbeat-url: ${NOMISO_BACKUP_HEARTBEAT_URL}
+
+dbs:
+  # path: the nomisod database. Litestream wants an absolute path
+  # (https://litestream.io/reference/config/). The same
+  # variable tells nomisod and `nomisod admin` where the file is.
+  - path: ${NOMISO_DB}
+    # A single replica, written as singular `replica:`. The `replicas` list is
+    # deprecated (https://litestream.io/reference/config/).
+    # The R2 settings follow https://litestream.io/guides/s3-compatible/
+    # ("Cloudflare R2", checked 10 Dec 2026).
+    replica:
+      type: s3
+      # bucket: the R2 bucket's name.
+      bucket: ${R2_BUCKET}
+      # path: the prefix inside the bucket. The R2 lifecycle rule in
+      # docs/BACKUP.md uses the same prefix, "nomiso/".
+      path: nomiso
+      # endpoint: <ACCOUNT_ID>.r2.cloudflarestorage.com, with no scheme.
+      # HTTPS is assumed when there is none. An EU-jurisdiction bucket uses
+      # <ACCOUNT_ID>.eu.r2.cloudflarestorage.com instead
+      # (https://developers.cloudflare.com/r2/api/tokens/, 10 Dec 2026).
+      # Litestream sees the r2.cloudflarestorage.com host and sets
+      # sign-payload and concurrency=2 for R2 by itself.
+      endpoint: ${R2_ENDPOINT}
+      # region: "the region for an R2 bucket is `auto`"
+      # (https://developers.cloudflare.com/r2/api/s3/api/, 10 Dec 2026).
+      region: auto
+      # The R2 API token's S3 credentials: an Object Read & Write token
+      # scoped to this one bucket (docs/BACKUP.md, step 2).
+      access-key-id: ${R2_ACCESS_KEY_ID}
+      secret-access-key: ${R2_SECRET_ACCESS_KEY}

@@ -15,6 +15,7 @@ Nōmiso (脳みそ, "brains") is the shared research memory of the three Playabl
 | [docs/M0-report.md](docs/M0-report.md) | M0 results and the go/no-go for M1 |
 | [docs/HOSTING.md](docs/HOSTING.md) | Hosting the M0 stub on a shared host behind its existing Caddy |
 | [docs/M1-notes.md](docs/M1-notes.md) | M1 doc checks with sources: CIMD, Claude and ChatGPT clients, Resend, Litestream with R2, Claude API |
+| [docs/BACKUP.md](docs/BACKUP.md) | Backup with Litestream to Cloudflare R2: setup, health checks and the timed restore drill |
 | [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
 | [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan for M1 to M3, with its status table |
 | [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |
@@ -28,10 +29,11 @@ cmd/nomisod/     server binary (only /healthz so far)
 cmd/nomiso/      CLI binary (only "version" so far)
 internal/        shared packages
 docs/            PRD, M0 matrix, prompts
-scripts/         helper scripts (hook probe for M0)
+scripts/         helper scripts (hook probe for M0, backup round trip)
 m0/              throwaway M0 code: stub server, FTS5 proof, results summarizer
 m0-results/      M0 evidence (raw/ is gitignored)
 deploy/vps/      M0 stub on a shared host: Dockerfile, Compose, Caddy fragment
+deploy/litestream/  Litestream config for nomisod's backup to R2 (docs/BACKUP.md)
 ```
 
 ## Develop
