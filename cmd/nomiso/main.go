@@ -1,6 +1,6 @@
 // Command nomiso is the Nōmiso CLI. The commands live in internal/cli:
-// login, whoami, logout, capture, flush, pause, resume and version
-// (docs/PRD.md sections 9 and 11).
+// login, whoami, logout, capture, flush, pause, resume, hook, schedule,
+// doctor and version (docs/PRD.md sections 9 and 11).
 package main
 
 import (
