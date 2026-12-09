@@ -28,7 +28,8 @@ import (
 //   - only 200 counts, redirects are not followed, at most 5 KB is read;
 //   - special-use addresses (RFC 6890) must not be fetched;
 //   - no client_secret;
-//   - cache within bounds, never cache errors.
+//   - cache within bounds, never cache errors (see failedClients for how a
+//     failure delays the next fetch without being cached as a document).
 //
 // https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration
 // https://www.ietf.org/archive/id/draft-ietf-oauth-client-id-metadata-document-03.txt
@@ -42,6 +43,10 @@ const (
 	// /authorize is normally still cached when the sign-in completes.
 	cimdMinTTL = 10 * time.Minute
 	cimdMaxTTL = time.Hour
+	// cimdRetryAfter is how long a client_id whose document could not be
+	// fetched or was invalid is not fetched again (failedClients).
+	cimdRetryAfter = time.Minute
+	cimdFailedMax  = 256
 )
 
 // ClientMetadata is the part of a client metadata document nomisod uses.
@@ -336,4 +341,50 @@ func (c *clientCache) put(id string, meta ClientMetadata, expires, now time.Time
 		}
 	}
 	c.m[id] = cachedClient{meta: meta, expires: expires}
+}
+
+// failedClients remembers, for cimdRetryAfter, the client_ids whose document
+// could not be fetched or was invalid, so that repeated /authorize requests
+// for one bad URL do not make the server fetch it again and again.
+//
+// This is a refetch throttle, not a cache of the error: it holds no
+// response, and a failure is never served as a document. -00 section 4.4
+// says the server "MUST NOT cache error responses"; read as caching the
+// response for later use, this does not. It is kept short so that an app
+// whose fetch failed by chance works again a minute later.
+type failedClients struct {
+	mu sync.Mutex
+	m  map[string]time.Time // client_id: when it may be fetched again
+}
+
+func (f *failedClients) recent(id string, now time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	until, ok := f.m[id]
+	return ok && now.Before(until)
+}
+
+// add records a failure. A full table drops expired entries, then the one
+// due soonest; it never refuses one.
+func (f *failedClients) add(id string, now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.m == nil {
+		f.m = map[string]time.Time{}
+	}
+	if _, ok := f.m[id]; !ok && len(f.m) >= cimdFailedMax {
+		soonest, found := "", false
+		var soonestUntil time.Time
+		for k, until := range f.m {
+			if !now.Before(until) {
+				delete(f.m, k)
+			} else if !found || until.Before(soonestUntil) {
+				soonest, soonestUntil, found = k, until, true
+			}
+		}
+		if len(f.m) >= cimdFailedMax && found {
+			delete(f.m, soonest)
+		}
+	}
+	f.m[id] = now.Add(cimdRetryAfter)
 }

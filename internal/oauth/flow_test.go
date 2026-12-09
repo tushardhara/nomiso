@@ -382,12 +382,71 @@ func TestCIMDCache(t *testing.T) {
 	if e.fetcher.calls != 2 {
 		t.Fatalf("fetches after the TTL = %d, want 2", e.fetcher.calls)
 	}
-	// Errors are not cached.
+	// A failure is not cached as a document, but the same client_id is not
+	// fetched again for cimdRetryAfter.
 	bad := authorizeQuery("https://missing.example/client.json", claudeCB, verifier, nil)
-	e.browser().do("GET", "/authorize?"+bad.Encode(), nil)
+	for range 3 {
+		if w := e.browser().do("GET", "/authorize?"+bad.Encode(), nil); w.Code != http.StatusBadRequest {
+			t.Fatalf("missing document: %d", w.Code)
+		}
+	}
+	if e.fetcher.calls != 3 {
+		t.Fatalf("fetches = %d, want 3 (a failed client_id fetched once)", e.fetcher.calls)
+	}
+	e.advance(cimdRetryAfter)
 	e.browser().do("GET", "/authorize?"+bad.Encode(), nil)
 	if e.fetcher.calls != 4 {
-		t.Fatalf("fetches = %d, want 4 (failures not cached)", e.fetcher.calls)
+		t.Fatalf("fetches = %d, want 4 (fetched again after cimdRetryAfter)", e.fetcher.calls)
+	}
+}
+
+// A fetch cut short because the request itself ended is not held against
+// the client_id.
+func TestCancelledFetchNotRemembered(t *testing.T) {
+	e := newEnv(t)
+	q := authorizeQuery(chatgptClientID, chatgptCB, verifier, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w := httptest.NewRecorder()
+	e.mux.ServeHTTP(w, httptest.NewRequest("GET", testPublicURL+"/authorize?"+q.Encode(), nil).WithContext(ctx))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("authorize with an ended request: %d", w.Code)
+	}
+	e.browser().signInPage(q) // fetched again, and works
+	if e.fetcher.calls != 2 {
+		t.Fatalf("fetches = %d, want 2", e.fetcher.calls)
+	}
+}
+
+// The sign-in form takes the request from an unauthenticated post, so it
+// never fetches: anyone could otherwise make the server fetch any URL,
+// around the /authorize limit. Only what /authorize cached is accepted.
+func TestDescribeNeverFetches(t *testing.T) {
+	e := newEnv(t)
+	raw := mustJSON(authRequest{ResponseType: "code", ClientID: chatgptClientID, RedirectURI: chatgptCB, State: "st-123",
+		Challenge: challengeFor(verifier), Method: "S256", Scope: "offline_access read write", Resource: testMCPURL})
+	if _, err := e.srv.Describe(raw); err == nil {
+		t.Fatal("Describe accepted a client that is not cached")
+	}
+	w := e.browser().do("POST", "/signin", url.Values{"email": {"ada@example.com"}, "oauth_request": {raw}})
+	if w.Code != http.StatusBadRequest || len(e.mailer.Sent()) != 0 {
+		t.Fatalf("sign-in start for an uncached client: %d, %d mails", w.Code, len(e.mailer.Sent()))
+	}
+	other := mustJSON(authRequest{ResponseType: "code", ClientID: "https://any.example/x", RedirectURI: claudeCB,
+		Challenge: challengeFor(verifier), Method: "S256", Scope: "read write", Resource: testMCPURL})
+	if _, err := e.srv.Describe(other); err == nil {
+		t.Fatal("Describe accepted an arbitrary URL client")
+	}
+	if e.fetcher.calls != 0 {
+		t.Fatalf("Describe fetched %d times, want 0", e.fetcher.calls)
+	}
+
+	e.browser().signInPage(authorizeQuery(chatgptClientID, chatgptCB, verifier, nil)) // /authorize fetches and caches
+	if name, err := e.srv.Describe(raw); err != nil || !strings.Contains(name, "ChatGPT") {
+		t.Fatalf("Describe after /authorize = %q, %v", name, err)
+	}
+	if e.fetcher.calls != 1 {
+		t.Fatalf("fetches = %d, want 1", e.fetcher.calls)
 	}
 }
 

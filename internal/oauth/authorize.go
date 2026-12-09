@@ -97,9 +97,16 @@ func cleanName(s string) string {
 	return s
 }
 
-// resolveClient finds a client: a CIMD document (cached, else fetched), or
-// a DCR registration.
-func (s *Server) resolveClient(ctx context.Context, id string) (client, error) {
+// Whether resolveClient may fetch a CIMD document that is not cached.
+const (
+	cacheOnly = false
+	mayFetch  = true
+)
+
+// resolveClient finds a client: a CIMD document (cached, else fetched if
+// fetch is set), or a DCR registration. A client_id whose fetch failed less
+// than cimdRetryAfter ago is refused without fetching again.
+func (s *Server) resolveClient(ctx context.Context, id string, fetch bool) (client, error) {
 	if !IsCIMDClientID(id) {
 		c, err := s.store.OAuthClientByID(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
@@ -117,10 +124,21 @@ func (s *Server) resolveClient(ctx context.Context, id string) (client, error) {
 	now := s.now()
 	meta, ok := s.clients.get(id, now)
 	if !ok {
-		ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+		switch {
+		case !fetch:
+			return client{}, errors.New("metadata document not cached, and not fetched here")
+		case s.failed.recent(id, now):
+			return client{}, errors.New("metadata document failed moments ago; not fetched again yet")
+		}
+		fctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 		defer cancel()
 		var ttl time.Duration
-		if meta, ttl, err = s.fetcher.Fetch(ctx, id); err != nil {
+		if meta, ttl, err = s.fetcher.Fetch(fctx, id); err != nil {
+			// A request that ended (the browser went away) says nothing
+			// about the document, so it does not hold back the next try.
+			if ctx.Err() == nil {
+				s.failed.add(id, now)
+			}
 			return client{}, err
 		}
 		s.clients.put(id, meta, now.Add(ttl), now)
@@ -141,15 +159,16 @@ func (s *Server) resolveClient(ctx context.Context, id string) (client, error) {
 
 // check validates an authorization request in place: first the client and
 // redirect URI, whose failures must not redirect, then the rest. It fills
-// in the default redirect URI, resource and scope.
-func (s *Server) check(ctx context.Context, ar *authRequest, repeated string) (client, *authError) {
+// in the default redirect URI, resource and scope. fetch is passed on to
+// resolveClient.
+func (s *Server) check(ctx context.Context, ar *authRequest, repeated string, fetch bool) (client, *authError) {
 	switch {
 	case repeated == "client_id" || repeated == "redirect_uri":
 		return client{}, pageError("invalid_request", repeated+" is repeated")
 	case ar.ClientID == "":
 		return client{}, pageError("invalid_request", "client_id is missing")
 	}
-	c, err := s.resolveClient(ctx, ar.ClientID)
+	c, err := s.resolveClient(ctx, ar.ClientID, fetch)
 	if err != nil {
 		// The reason goes to the log only: echoing fetch errors (refused,
 		// timed out, address not allowed) would make the page a probe of
@@ -256,7 +275,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ar, repeated := fromQuery(r.URL.Query())
-	c, aerr := s.check(r.Context(), &ar, repeated)
+	c, aerr := s.check(r.Context(), &ar, repeated, mayFetch)
 	// Client ids and redirect URIs are not secrets, and the first M1 connect
 	// needs them on record (docs/M1-notes.md section 2). State, challenge
 	// and the raw query are not logged.
@@ -279,14 +298,18 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 
 // Describe validates a stored request for the sign-in pages and returns the
 // name to show. It is signin.Handler.Describe.
+//
+// It never fetches a CIMD document. Its input comes from an unauthenticated
+// form post, so a fetch here would let anyone make the server fetch any
+// public URL without going through the /authorize limit. /authorize fetched
+// the document moments before and it is cached for at least the sign-in TTL;
+// if it is gone, the person starts again from the app.
 func (s *Server) Describe(raw string) (string, error) {
 	ar, err := decodeRaw(raw)
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
-	defer cancel()
-	c, aerr := s.check(ctx, &ar, "")
+	c, aerr := s.check(context.Background(), &ar, "", cacheOnly)
 	if aerr != nil {
 		return "", errors.New(aerr.desc)
 	}
@@ -303,7 +326,9 @@ func (s *Server) Complete(w http.ResponseWriter, r *http.Request, p store.Person
 		renderError(w, http.StatusBadRequest, "This sign-in request is not valid.")
 		return
 	}
-	c, aerr := s.check(r.Context(), &ar, "")
+	// The person has signed in by now, so a refetch here is bounded by the
+	// sign-in limits (PRD 9.1).
+	c, aerr := s.check(r.Context(), &ar, "", mayFetch)
 	if aerr != nil {
 		s.logf("oauth: complete client_id=%q refused: %s", ar.ClientID, aerr.code)
 		s.fail(w, r, ar, aerr)

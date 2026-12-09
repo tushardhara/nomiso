@@ -100,6 +100,7 @@ type Server struct {
 
 	mux     *http.ServeMux
 	clients clientCache
+	failed  failedClients
 
 	perPerson   *limiter
 	authorizeIP *limiter

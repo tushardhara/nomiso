@@ -56,12 +56,15 @@ type fakeFetcher struct {
 	err   error
 }
 
-func (f *fakeFetcher) Fetch(_ context.Context, id string) (ClientMetadata, time.Duration, error) {
+func (f *fakeFetcher) Fetch(ctx context.Context, id string) (ClientMetadata, time.Duration, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.err != nil {
 		return ClientMetadata{}, 0, f.err
+	}
+	if err := ctx.Err(); err != nil {
+		return ClientMetadata{}, 0, fmt.Errorf("fetch metadata: %w", err)
 	}
 	if _, err := ParseCIMDURL(id); err != nil {
 		return ClientMetadata{}, 0, err

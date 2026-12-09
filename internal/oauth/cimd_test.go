@@ -107,6 +107,25 @@ func TestCacheTTL(t *testing.T) {
 	}
 }
 
+// The failure list is bounded and, when full, still takes a new entry.
+func TestFailedClientsBounded(t *testing.T) {
+	var f failedClients
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	for i := range cimdFailedMax {
+		f.add(fmt.Sprintf("https://x%d.example/c.json", i), now.Add(time.Duration(i)*time.Millisecond))
+	}
+	f.add("https://new.example/c.json", now.Add(time.Second))
+	if len(f.m) != cimdFailedMax || !f.recent("https://new.example/c.json", now.Add(time.Second)) {
+		t.Fatalf("%d entries, new one recorded: %v", len(f.m), f.recent("https://new.example/c.json", now.Add(time.Second)))
+	}
+	if f.recent("https://x0.example/c.json", now.Add(time.Second)) {
+		t.Fatal("the entry due soonest was not the one dropped")
+	}
+	if f.recent("https://new.example/c.json", now.Add(time.Second+cimdRetryAfter)) {
+		t.Fatal("still held back after cimdRetryAfter")
+	}
+}
+
 // docServer serves metadata documents over TLS on loopback. Documents name
 // their own URL, so they are built per request.
 func docServer(t *testing.T) (*httptest.Server, *tls.Config) {
