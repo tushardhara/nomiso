@@ -1,0 +1,135 @@
+package admin
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/tushardhara/nomiso/internal/bench"
+	"github.com/tushardhara/nomiso/internal/seed"
+	"github.com/tushardhara/nomiso/internal/store"
+)
+
+// runBenchmark is `nomisod admin benchmark`: the M2 retrieval benchmark
+// (docs/M2-benchmark.md) on a scratch database loaded with `admin seed`,
+// and, if the dataset was loaded unplaced, the placement score of whatever
+// job place did there. It refuses any other database, so it never reads a
+// real team's entries, and it writes nothing. It runs at the benchmark's
+// pinned clock, not the server's: the dataset's dates are fixed.
+func runBenchmark(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("nomisod admin benchmark", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, usage) }
+	name := fs.String("dataset", "m2", "the dataset the database was seeded with")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	ds, err := seed.Get(*name)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
+	set, err := bench.Get(*name)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
+	// Opening a missing file would create a database; there is nothing to
+	// benchmark in one.
+	if _, err := os.Stat(dbPath); err != nil {
+		fmt.Fprintf(stderr, "error: no database at %s: load the dataset into a scratch database first (nomisod admin -db FILE seed)\n", dbPath)
+		return 1
+	}
+	s, err := store.Open(ctx, dbPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer s.Close()
+
+	l, err := seed.Identify(ctx, s, ds)
+	if errors.Is(err, seed.ErrNotSeeded) {
+		fmt.Fprintf(stderr, "error: %v.\nThe benchmark runs only on a scratch database holding dataset %s alone (nomisod admin -db FILE seed), never on the team's.\n", err, ds.Name)
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	r, err := bench.Run(ctx, s, set, ds, l.Entries)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+
+	switch {
+	case !l.Unplaced:
+		fmt.Fprintf(stdout, "Threads: as loaded from the answer key (seed without -unplaced).\n\n")
+	case r.Threads == 0:
+		fmt.Fprintf(stdout, "Threads: none yet (loaded -unplaced, and job place has put nothing in a thread), so only a right entry passes.\n\n")
+	default:
+		fmt.Fprintf(stdout, "Threads: given by job place on this database (loaded -unplaced).\n\n")
+	}
+	r.Write(stdout)
+	fmt.Fprintln(stdout)
+	if !l.Unplaced {
+		fmt.Fprintln(stdout, "Placement: not scored. The threads were loaded from the answer key; load the dataset with -unplaced into a fresh database and let job place run to score it.")
+		return 0
+	}
+	return writePlacement(ctx, s, ds, l, stdout, stderr)
+}
+
+// writePlacement scores what job place did on an unplaced load against the
+// answer key (PRD 17, M2: at least 85% of entries in the expected thread).
+// The score is of whatever model ran here; the offline harness with
+// authored recordings is TestPlaceSeededDataset.
+func writePlacement(ctx context.Context, s *store.Store, ds seed.Dataset, l seed.Loaded, stdout, stderr io.Writer) int {
+	got := map[string]int64{}
+	waiting := map[string]bool{}
+	for k, id := range l.Entries {
+		e, err := s.PlaceSubject(ctx, id)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		got[k] = e.ThreadID
+		if e.Waiting() {
+			waiting[k] = true
+		}
+	}
+	score, err := ds.AnswerKey().ScorePlacement(got)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "Placement by job place on this database, against the answer key: %s (M2 needs 85%%).\n", score)
+	if len(waiting) > 0 {
+		fmt.Fprintf(stdout, "%d shared entries are still waiting for job place and are scored as in no thread; run nomisod until they are placed.\n", len(waiting))
+	}
+	for _, m := range score.Misses {
+		if waiting[m.Entry] {
+			continue
+		}
+		exp, gotSlug := m.Expected, m.GotSlug
+		if exp == "" {
+			exp = "no thread"
+		}
+		switch {
+		case m.Got == 0:
+			gotSlug = "no thread"
+		case gotSlug == "":
+			gotSlug = fmt.Sprintf("thread %d, which stands for no expected thread", m.Got)
+		default:
+			gotSlug = fmt.Sprintf("thread %d (%s)", m.Got, gotSlug)
+		}
+		fmt.Fprintf(stdout, "  miss: %s expected in %s, is in %s\n", m.Entry, exp, gotSlug)
+	}
+	return 0
+}
