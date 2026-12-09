@@ -89,6 +89,52 @@ func TestPurgeDrafts(t *testing.T) {
 	}
 }
 
+// Links to and from a deleted draft go with it; foreign keys would refuse
+// the delete otherwise. Other links stay.
+func TestPurgeDraftsDeletesItsLinks(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ada := addPeople(t, s, "ada")[0]
+	asAda := Actor{ada.ID, "web"}
+	a := saveOne(t, s, ada, "a", true, finding("Shared one", "x"))
+	b := saveOne(t, s, ada, "b", true, finding("Shared two", "x"))
+	draft := saveOne(t, s, ada, "d", false, finding("Old draft", "x"))
+	cut := testNow.Add(time.Hour) // everything above is older
+	link := func(from, to int64, rel string) int64 {
+		l, err := s.CreateLink(ctx, asAda, NewLink{From: from, To: to, Relation: rel, Origin: OriginHuman})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l.ID
+	}
+	link(draft, a, RelSupports)
+	link(b, draft, RelRelated)
+	keep := link(a, b, RelSupports)
+
+	n, err := s.PurgeDrafts(ctx, cut)
+	if err != nil {
+		t.Fatalf("purge with links: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("deleted %d drafts, want 1", n)
+	}
+	var left []int64
+	rows, _ := s.DB.Query(`SELECT id FROM links ORDER BY id`)
+	for rows.Next() {
+		var id int64
+		rows.Scan(&id)
+		left = append(left, id)
+	}
+	rows.Close()
+	if len(left) != 1 || left[0] != keep {
+		t.Fatalf("links left = %v, want [%d]", left, keep)
+	}
+	if got := auditRows(t, s, "retention.drafts"); len(got) != 1 || got[0] != "1 rows before "+fmtTime(cut) {
+		t.Fatalf("audit = %q: the count is entries, not links", got)
+	}
+	integrityOK(t, s)
+}
+
 func TestPurgeRawTextKeepsTheCapture(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()

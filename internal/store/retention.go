@@ -59,13 +59,16 @@ func (s *Store) PurgeRawText(ctx context.Context, before time.Time) (int64, erro
 // PurgeDrafts deletes draft entries created before the cutoff (PRD 10.1 and
 // 10.6: unreviewed drafts are deleted after 14 days). Shared and withdrawn
 // entries are never touched. An entry marked as superseded by a deleted draft
-// is no longer superseded. The FTS delete trigger keeps entries_fts in step.
-// M2's links table will also need clearing here (PRD 10.5 step 2).
+// is no longer superseded, and links to or from a deleted draft are deleted
+// with it (foreign keys would refuse the delete otherwise). The FTS delete
+// trigger keeps entries_fts in step.
 func (s *Store) PurgeDrafts(ctx context.Context, before time.Time) (int64, error) {
 	b := fmtTime(before)
 	return s.purge(ctx, "retention.drafts", before,
 		stmt{`UPDATE entries SET superseded_by = NULL WHERE superseded_by IN
 			(SELECT id FROM entries WHERE status = 'draft' AND created < ?)`, []any{b}},
+		stmt{`DELETE FROM links WHERE from_entry IN (SELECT id FROM entries WHERE status = 'draft' AND created < ?)
+			OR to_entry IN (SELECT id FROM entries WHERE status = 'draft' AND created < ?)`, []any{b, b}},
 		stmt{`DELETE FROM entries WHERE status = 'draft' AND created < ?`, []any{b}},
 	)
 }
