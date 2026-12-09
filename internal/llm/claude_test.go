@@ -429,20 +429,21 @@ func TestClaudeLongRetryAfter(t *testing.T) {
 	}
 }
 
-// x-should-retry overrides the status rules both ways (errors page,
-// "Retries": "If the response has an x-should-retry header, the SDK follows
-// it"). Without it no 4xx but 429 is retried (TestClaudeNoRetry).
-func TestClaudeShouldRetryHeader(t *testing.T) {
+// "x-should-retry: true" does not make a 4xx other than 429 retryable. The
+// errors page says the SDK follows the header both ways; this client only
+// lets "false" stop a retry (TestClaudeNoRetry).
+func TestClaudeShouldRetryTrueDoesNotWiden(t *testing.T) {
 	api, srv := newAPI(t,
 		errReply(409, "conflict_error", "", "conflict", map[string]string{"x-should-retry": "true"}),
-		okReply(validPlace),
 	)
-	c, _ := testClaude(srv.URL, &memUsage{})
-	if _, _, err := c.Complete(context.Background(), placeRequest(`{"entry":1}`)); err != nil {
-		t.Fatal(err)
+	c, slept := testClaude(srv.URL, &memUsage{})
+	_, _, err := c.Complete(context.Background(), placeRequest(`{"entry":1}`))
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != 409 || apiErr.Retryable() {
+		t.Fatalf("err = %v", err)
 	}
-	if api.count() != 2 {
-		t.Fatalf("calls = %d, want 2", api.count())
+	if api.count() != 1 || len(*slept) != 0 {
+		t.Fatalf("calls %d, slept %v: retried", api.count(), *slept)
 	}
 }
 

@@ -42,7 +42,8 @@ import (
 //     "error", "error": {"type", "message", "details": {"error_code"}},
 //     "request_id"}; 429 rate_limit_error, 500 api_error, 504 timeout_error,
 //     529 overloaded_error; follow x-should-retry and retry-after, with
-//     backoff and a retry limit; a 429 with error_code
+//     backoff and a retry limit (here x-should-retry may stop a retry but
+//     never adds one); a 429 with error_code
 //     enforced_spend_limit_reached has no retry-after and keeps failing.
 //   - https://platform.claude.com/docs/en/api/rate-limits: retry-after is
 //     "the number of seconds to wait until you can retry the request".
@@ -136,12 +137,13 @@ func (e *APIError) Message() string { return e.message }
 // spendCodes are 429 codes that retrying cannot fix before an operator acts.
 var spendCodes = map[string]bool{"enforced_spend_limit_reached": true, "contract_spend_limit_reached": true}
 
-// Retryable reports whether trying again may succeed: x-should-retry when
-// the API sent it; otherwise 429 (but not a spend limit) and 5xx, 529
-// included. No other 4xx is retried.
+// Retryable reports whether trying again may succeed: 429 (but not a spend
+// limit) and 5xx, 529 included. No other 4xx is retried. "x-should-retry:
+// false" stops any retry; "true" does not widen the rule, although the
+// errors page says to follow the header both ways.
 func (e *APIError) Retryable() bool {
-	if e.ShouldRetry != nil {
-		return *e.ShouldRetry
+	if e.ShouldRetry != nil && !*e.ShouldRetry {
+		return false
 	}
 	switch {
 	case e.Status == http.StatusTooManyRequests:
@@ -280,14 +282,14 @@ func stopError(kind JobKind, resp *apiResponse) error {
 		return &OutputError{JobKind: kind, Reason: "cut off at max_tokens"}
 	case "refusal":
 		reason := "refused by the model"
-		if d := resp.StopDetails; d != nil && d.Category != "" {
+		if d := resp.StopDetails; d != nil && token(d.Category) != "" {
 			reason += " (category " + d.Category + ")"
 		}
 		return &OutputError{JobKind: kind, Reason: reason}
 	case "model_context_window_exceeded":
 		return &OutputError{JobKind: kind, Reason: "input exceeds the model's context window"}
 	default:
-		return &OutputError{JobKind: kind, Reason: fmt.Sprintf("stopped early (stop_reason %q)", resp.StopReason)}
+		return &OutputError{JobKind: kind, Reason: fmt.Sprintf("stopped early (stop_reason %q)", token(resp.StopReason))}
 	}
 }
 
@@ -415,8 +417,8 @@ func (c *Claude) send(ctx context.Context, kind JobKind, body []byte) (*apiRespo
 	defer hresp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(hresp.Body, maxResponseBytes+1))
 	if err != nil {
-		retryable := ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded)
-		return nil, &transportError{kind: kind, err: fmt.Errorf("read response: %w", err), retryable: retryable}
+		// The response had started, so the call may have been billed.
+		return nil, &transportError{kind: kind, err: fmt.Errorf("read response: %w", err), retryable: false}
 	}
 	if len(raw) > maxResponseBytes {
 		return nil, fmt.Errorf("llm: %s: Claude API response larger than %d bytes", kind, maxResponseBytes)

@@ -33,7 +33,10 @@ import (
 // (PRD 7.2) guides the model through the description and is enforced here.
 //
 // The page does not say whether the root may be an array (Appendix C's
-// extraction prompt asks for one); PR 7 should wrap it in an object.
+// extraction prompt asks for one); PR 7 should wrap it in an object. It also
+// says capitalisation of enum values is not guaranteed ("typically in the
+// first letter of a word following a space"), and the check here is exact,
+// so job schemas should use single lowercase words as enum values.
 type Schema struct {
 	full *jsonschema.Resolved
 	wire json.RawMessage
