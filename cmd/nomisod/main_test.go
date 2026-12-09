@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 )
 
@@ -83,5 +85,64 @@ func TestChooseLLM(t *testing.T) {
 	d := chooseLLM(func(string) string { return "" }, noUsage{}, func(string, ...any) {})
 	if _, _, err := d.Complete(context.Background(), llm.Request{}); !errors.Is(err, llm.ErrNotConfigured) {
 		t.Fatalf("Disabled: err = %v", err)
+	}
+}
+
+type noTokens struct{}
+
+func (noTokens) LLMTokensSince(context.Context, time.Time) (map[string]int64, error) { return nil, nil }
+
+// The caps are always on: unset, the default daily cap; set, the values;
+// a bad value stops start-up. The log says which, with the priced models.
+func TestCapLLM(t *testing.T) {
+	zone, err := time.LoadLocation(jobs.TeamZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		env  map[string]string
+		logs []string
+		err  string
+	}{
+		"defaults": {env: nil, logs: []string{
+			"llm: daily token cap 300000 (the default; set NOMISO_LLM_DAILY_TOKENS), per Asia/Kolkata day; no per-kind caps; " +
+				"no prices (NOMISO_LLM_PRICES unset), so `nomisod admin usage` shows tokens without cost"}},
+		"set": {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS": "400000", "NOMISO_LLM_DAILY_TOKENS_REVIEW": "40000",
+			"NOMISO_LLM_PRICES": "test-model-small=0.10/0.50; test-model-large=2/10"}, logs: []string{
+			"llm: daily token cap 400000, per Asia/Kolkata day; per kind: review 40000; " +
+				"prices for test-model-large, test-model-small (from NOMISO_LLM_PRICES)"}},
+		"too small": {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS_PLACE": "5000"}, logs: []string{
+			"llm: daily token cap 300000 (the default; set NOMISO_LLM_DAILY_TOKENS), per Asia/Kolkata day; per kind: place 5000; no prices",
+			"llm: warning: the place token cap 5000 is below one call's default allowance (17000)"}},
+		"bad cap":    {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS": "unlimited"}, err: "NOMISO_LLM_DAILY_TOKENS"},
+		"bad kind":   {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS_DIGEST": "0"}, err: "NOMISO_LLM_DAILY_TOKENS_DIGEST"},
+		"bad prices": {env: map[string]string{"NOMISO_LLM_PRICES": "test-model-small"}, err: "NOMISO_LLM_PRICES"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs []string
+			logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+			inner := llm.Disabled{}
+			got, err := capLLM(func(k string) string { return c.env[k] }, inner, noTokens{}, zone, logf)
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("err = %v, want it to name %s", err, c.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Next != llm.LLM(inner) || got.Caps.Zone != zone || got.Usage == nil {
+				t.Fatalf("capped = %+v", got)
+			}
+			if len(logs) != len(c.logs) {
+				t.Fatalf("logs = %q, want %d lines", logs, len(c.logs))
+			}
+			for i, want := range c.logs {
+				if !strings.HasPrefix(logs[i], want) {
+					t.Errorf("log %d = %q, want it to start %q", i, logs[i], want)
+				}
+			}
+		})
 	}
 }

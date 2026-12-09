@@ -59,17 +59,23 @@ func main() {
 	signins.Describe = auth.Describe
 	signins.Complete = auth.Complete
 
-	// LLM jobs (PRD 7.2) arrive from PR 7 on; for now the client is only
-	// built, so start-up says whether it is configured.
-	brain := chooseLLM(os.Getenv, st, log.Printf)
-	_ = brain
-
-	// The digest runs on Asia/Kolkata time; fail now, not at 20:00.
+	// The digest and the token caps run on Asia/Kolkata time; fail now, not
+	// at 20:00.
 	team, err := time.LoadLocation(jobs.TeamZone)
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
 	}
+
+	// LLM jobs (PRD 7.2) arrive from PR 7 on; for now the client is only
+	// built, so start-up says whether it is configured and what its caps
+	// are. Every job reaches the model through the caps.
+	brain, err := capLLM(os.Getenv, chooseLLM(os.Getenv, st, log.Printf), st, team, log.Printf)
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+	_ = brain
 	queue := &jobs.Queue{Store: st}
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
 	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}
@@ -190,4 +196,25 @@ func chooseLLM(getenv func(string) string, usage llm.UsageRecorder, logf func(st
 	}
 	logf("llm: %s not set; nothing is sent to a model and LLM jobs will fail", llm.EnvAPIKey)
 	return llm.Disabled{}
+}
+
+// capLLM puts the token caps (PRD 7.3 and 15) in front of inner, counted per
+// day in zone from llm_usage, and logs them with the priced models. With
+// nothing set the daily cap is llm.DefaultDailyTokens, never unlimited; a
+// value that does not parse stops start-up, so a typo never turns a cap off.
+func capLLM(getenv func(string) string, inner llm.LLM, usage llm.UsageCounter, zone *time.Location,
+	logf func(string, ...any)) (*llm.Capped, error) {
+	caps, err := llm.CapsFromEnv(getenv, zone)
+	if err != nil {
+		return nil, err
+	}
+	prices, err := llm.ParsePrices(getenv(llm.EnvPrices))
+	if err != nil {
+		return nil, err
+	}
+	logf("llm: %s; %s", caps.Describe(), prices.Describe())
+	for _, w := range caps.Warnings() {
+		logf("llm: warning: %s", w)
+	}
+	return &llm.Capped{Next: inner, Caps: caps, Usage: usage}, nil
 }
