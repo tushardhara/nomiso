@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "fe6ac0339c1c0db03df611d7b0e14dba3c21e745b8755d9ee480ba24252e16a7",
+  "model": "test-model-small",
+  "in_tokens": 1611,
+  "out_tokens": 47,
+  "output": {
+    "placement": "existing",
+    "thread_id": 7,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 25,
+        "relation": "related",
+        "note": "Both about confirmation emails that do not reach people"
+      }
+    ]
+  }
+}

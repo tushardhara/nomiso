@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "6cbf88ae6e03a3a7215371d85ab772e48828e4c36195575e5eb05a245e846f41",
+  "model": "test-model-small",
+  "in_tokens": 1733,
+  "out_tokens": 44,
+  "output": {
+    "placement": "existing",
+    "thread_id": 3,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 14,
+        "relation": "supports",
+        "note": "46 of 50 conflicts merged per paragraph"
+      }
+    ]
+  }
+}

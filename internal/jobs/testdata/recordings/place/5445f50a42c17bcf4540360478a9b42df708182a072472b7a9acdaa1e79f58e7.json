@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "5445f50a42c17bcf4540360478a9b42df708182a072472b7a9acdaa1e79f58e7",
+  "model": "test-model-small",
+  "in_tokens": 1614,
+  "out_tokens": 42,
+  "output": {
+    "placement": "existing",
+    "thread_id": 5,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 28,
+        "relation": "related",
+        "note": "Stemming and synonyms measured: 78%"
+      }
+    ]
+  }
+}

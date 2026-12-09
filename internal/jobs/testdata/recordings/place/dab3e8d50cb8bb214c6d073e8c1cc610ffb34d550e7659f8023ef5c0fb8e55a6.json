@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "dab3e8d50cb8bb214c6d073e8c1cc610ffb34d550e7659f8023ef5c0fb8e55a6",
+  "model": "test-model-small",
+  "in_tokens": 1425,
+  "out_tokens": 60,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Offline mode on mobile",
+      "objective": "Find out whether notes can be edited offline on iOS and Android with the current sync design, and how much device storage that needs."
+    },
+    "links": []
+  }
+}

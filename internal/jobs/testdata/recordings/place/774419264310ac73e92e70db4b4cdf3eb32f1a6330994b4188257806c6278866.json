@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "774419264310ac73e92e70db4b4cdf3eb32f1a6330994b4188257806c6278866",
+  "model": "test-model-small",
+  "in_tokens": 1614,
+  "out_tokens": 43,
+  "output": {
+    "placement": "existing",
+    "thread_id": 1,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 21,
+        "relation": "supports",
+        "note": "The plan cards gain held after rollout"
+      }
+    ]
+  }
+}

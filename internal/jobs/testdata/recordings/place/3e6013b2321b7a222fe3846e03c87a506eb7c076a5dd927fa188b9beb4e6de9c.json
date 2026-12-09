@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "3e6013b2321b7a222fe3846e03c87a506eb7c076a5dd927fa188b9beb4e6de9c",
+  "model": "test-model-small",
+  "in_tokens": 1504,
+  "out_tokens": 60,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Search quality",
+      "objective": "Decide whether keyword search finds notes well enough or whether we need embeddings, measured on queries written in other words than the notes."
+    },
+    "links": []
+  }
+}

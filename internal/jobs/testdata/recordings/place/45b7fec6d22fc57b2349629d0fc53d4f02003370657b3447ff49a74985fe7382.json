@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "45b7fec6d22fc57b2349629d0fc53d4f02003370657b3447ff49a74985fe7382",
+  "model": "test-model-small",
+  "in_tokens": 1546,
+  "out_tokens": 43,
+  "output": {
+    "placement": "existing",
+    "thread_id": 7,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 13,
+        "relation": "duplicates",
+        "note": "Looks like the same investigation"
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "7b88c8d236c95067b0ba4fae6323b3a10d39fe43163d41b62ed0e871512a2df6",
+  "model": "test-model-small",
+  "in_tokens": 1528,
+  "out_tokens": 49,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Sign-up email deliverability",
+      "objective": "Find out why sign-up confirmation emails land in spam at some providers, and fix it."
+    },
+    "links": []
+  }
+}

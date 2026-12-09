@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "0502735a4e65f19455e3493f16f2b180d69f0f180ddc0922ad859927b03aa6ed",
+  "model": "test-model-small",
+  "in_tokens": 1650,
+  "out_tokens": 44,
+  "output": {
+    "placement": "existing",
+    "thread_id": 1,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 2,
+        "relation": "supports",
+        "note": "Abandonment doubled on annual-default days"
+      }
+    ]
+  }
+}
