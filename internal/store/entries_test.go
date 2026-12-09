@@ -586,6 +586,46 @@ func TestSearchVisibility(t *testing.T) {
 	}
 }
 
+// A combining mark is part of its word: "résumé" typed in decomposed form
+// (NFD, e + U+0301) is one word, not "re" and "sume", and "aͅb" (U+0345
+// between two letters) is one word, not two one-letter words that are
+// dropped.
+func TestSearchCombiningMarks(t *testing.T) {
+	const nfd, ypo = "résumé", "aͅb"
+	for in, want := range map[string]string{nfd: `"` + nfd + `"*`, ypo: `"` + ypo + `"*`, "Résumé": `"résumé"*`} {
+		if got := FTSQuery(in); got != want {
+			t.Errorf("FTSQuery(%q) = %q, want %q", in, got, want)
+		}
+	}
+	clock := testNow
+	s, err := Open(context.Background(), t.TempDir()+"/n.db", WithClock(func() time.Time { return clock }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	ada := addPeople(t, s, "ada")[0]
+	for i, e := range []NewEntry{
+		finding("Résumé screening takes hours", "Made-up hiring notes."),
+		finding("Protocol "+ypo+" is flaky", "Made-up."),
+		finding("Research results", "Retention rebounds in week two."),
+	} {
+		if _, err := s.SaveCapture(ctx, capture(ada, "m"+strconv.Itoa(i), true, e)); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(time.Hour)
+	}
+	for q, want := range map[string]string{nfd: "Résumé screening takes hours", "résumé": "Résumé screening takes hours", ypo: "Protocol " + ypo + " is flaky"} {
+		hits, err := s.Search(ctx, SearchQuery{ReaderID: ada.ID, Text: q, Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := titles(hits); len(got) != 1 || got[0] != want || hits[0].Snippet == "" {
+			t.Errorf("Search(%q) = %q, want only %q", q, got, want)
+		}
+	}
+}
+
 // Free text is never read as FTS5 syntax.
 func TestSearchTextIsNotSyntax(t *testing.T) {
 	clock := testNow
