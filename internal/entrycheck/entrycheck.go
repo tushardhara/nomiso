@@ -72,8 +72,12 @@ func Check(e Entry, extra ...string) (Entry, error) {
 	case utf8.RuneCountInString(ne.Detail) > MaxDetail:
 		return Entry{}, fmt.Errorf("detail is longer than %d characters", MaxDetail)
 	}
-	text := append([]string{ne.Title, ne.Body, ne.Detail, ne.ThreadHint}, extra...)
-	if k := redact.Kinds(strings.Join(text, "\n")); len(k) > 0 {
+	text := strings.Join(append([]string{ne.Title, ne.Body, ne.Detail, ne.ThreadHint}, extra...), "\n")
+	k := redact.Kinds(text)
+	if u := redact.Unescape(text); len(k) == 0 && u != text {
+		k = redact.Kinds(u) // {\"password\": \"…\"}
+	}
+	if len(k) > 0 {
 		return Entry{}, fmt.Errorf("it looks like it contains a credential (%s); remove it and try again", strings.Join(k, ", "))
 	}
 	return ne, nil

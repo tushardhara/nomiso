@@ -720,9 +720,9 @@ func normalise(items []summaryItem) (out []uploadEntry, dropped int) {
 		in := entrycheck.Entry{
 			Kind:     strings.ToLower(strings.TrimSpace(it.Kind)),
 			Evidence: strings.ToLower(strings.TrimSpace(it.Evidence)),
-			Title:    entrycheck.Cut(entrycheck.Clean(redact.Redact(it.Title)), entrycheck.MaxTitle),
-			Body:     entrycheck.Cut(strings.TrimSpace(redact.Redact(it.Body)), entrycheck.MaxBody),
-			Detail:   entrycheck.Cut(strings.TrimSpace(redact.Redact(it.Detail)), entrycheck.MaxDetail),
+			Title:    entrycheck.Cut(entrycheck.Clean(scrub(it.Title)), entrycheck.MaxTitle),
+			Body:     entrycheck.Cut(strings.TrimSpace(scrub(it.Body)), entrycheck.MaxBody),
+			Detail:   entrycheck.Cut(strings.TrimSpace(scrub(it.Detail)), entrycheck.MaxDetail),
 		}
 		e, err := entrycheck.Check(in)
 		if err != nil {

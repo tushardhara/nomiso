@@ -191,6 +191,14 @@ func Kinds(text string) []string {
 	return kinds
 }
 
+var unescaper = strings.NewReplacer(`\"`, `"`, `\'`, `'`)
+
+// Unescape turns escaped quotes (\" and \') into plain ones. A credential
+// inside an escaped string, such as JSON quoted in a transcript or an entry
+// ({\"password\": \"…\"}), has the shape the patterns look for only once
+// unescaped; callers check both forms.
+func Unescape(text string) string { return unescaper.Replace(text) }
+
 // Redact returns text with every credential-shaped span replaced by
 // "[redacted <kind>]". Overlapping spans are replaced once, as one. A
 // private key goes whole, its base64 body included (keyBlocks).

@@ -62,6 +62,25 @@ func TestCheckAcceptsLimits(t *testing.T) {
 	}
 }
 
+// A credential written as an escaped JSON string (\"password\": \"…\") is
+// refused like an unescaped one.
+func TestCheckRefusesEscapedCredentials(t *testing.T) {
+	for _, detail := range []string{
+		`{\"password\": \"S3cret!pw9\"}`,
+		`export API_TOKEN=\"tok_8Hq2Lz9Xw4Rm\"`,
+		`{\'client_secret\': \'Zk3x9Qp2Lm7vB4nW\'}`,
+	} {
+		_, err := Check(Entry{Kind: "finding", Evidence: "observation", Title: "t", Body: "b", Detail: detail})
+		if err == nil || !strings.Contains(err.Error(), "credential") {
+			t.Errorf("%s: err = %v", detail, err)
+		}
+	}
+	// Escaped quotes around ordinary text are fine.
+	if _, err := Check(Entry{Kind: "finding", Evidence: "observation", Title: "t", Body: `she said \"ship it\"`}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // CheckAll refuses the whole request on one bad entry, naming it. A
 // credential in the thread hint counts, and the hint is kept as sent.
 func TestCheckAll(t *testing.T) {

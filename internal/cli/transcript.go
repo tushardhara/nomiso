@@ -117,7 +117,7 @@ func renderClaude(role string, content json.RawMessage) []string {
 		case "text":
 			out = append(out, said(role, b.Text)...)
 		case "tool_use":
-			out = append(out, record("Ran "+b.Name+": ", compactJSON(b.Input), maxToolChars))
+			out = append(out, record("Ran "+b.Name+": ", scrubJSON(string(b.Input)), maxToolChars))
 		case "tool_result":
 			label := "Result: "
 			if b.IsError {
@@ -142,9 +142,9 @@ func renderCodex(l transcriptLine) []string {
 		}
 		return said(p.Role, t)
 	case "function_call":
-		return []string{record("Ran "+p.Name+": ", p.Arguments, maxToolChars)}
+		return []string{record("Ran "+p.Name+": ", scrubJSON(p.Arguments), maxToolChars)}
 	case "custom_tool_call":
-		return []string{record("Ran "+p.Name+": ", p.Input, maxToolChars)}
+		return []string{record("Ran "+p.Name+": ", scrubJSON(p.Input), maxToolChars)}
 	case "function_call_output", "custom_tool_call_output":
 		return []string{record("Result: ", textOf(p.Output), maxResultChars)}
 	}
@@ -183,7 +183,7 @@ func record(label, text string, limit int) string {
 		text = strings.ToValidUTF8(text[:n], "")
 	}
 	text = entrycheck.Cut(text, 2*limit)
-	text = redact.Redact(text)
+	text = scrub(text)
 	if cut := entrycheck.Cut(text, limit); cut != text {
 		text = cut + " […]"
 	}
@@ -212,10 +212,88 @@ func textOf(raw json.RawMessage) string {
 	return strings.Join(parts, "\n")
 }
 
-func compactJSON(raw json.RawMessage) string {
-	var b bytes.Buffer
-	if json.Compact(&b, raw) != nil {
-		return string(raw)
+// scrub redacts text (PRD 10.3), and does it again on the text with its
+// escaped quotes undone if that finds more: a credential inside an escaped
+// string ({\"password\": \"…\"}, export TOKEN=\"…\") has the patterns'
+// shape only unescaped. The escapes are then lost, which only the reader of
+// a summary sees.
+func scrub(text string) string {
+	text = redact.Redact(text)
+	if u := redact.Unescape(text); u != text {
+		if r := redact.Redact(u); r != u {
+			return r
+		}
 	}
-	return b.String()
+	return text
+}
+
+// maxLeaf bounds each string of a tool input before it is scrubbed: a tool
+// input is cut to maxToolChars once rendered, so text further into one
+// string is never shown, and scrubbing a whole written file would be
+// wasted.
+const maxLeaf = 4096
+
+// scrubJSON decodes a tool input (JSON, or JSON in a string as Codex sends
+// arguments), scrubs every string in it with its member name for context,
+// and encodes it again, compact. A secret in a JSON string has its quotes
+// escaped, which the patterns do not see through; decoded, it has the
+// shape they look for. Text that is not JSON is returned as it came, for
+// record to scrub.
+func scrubJSON(raw string) string {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil || dec.More() {
+		return raw
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(scrubValue("", v)) != nil {
+		return raw
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func scrubValue(name string, v any) any {
+	switch x := v.(type) {
+	case string:
+		return scrubMember(name, x)
+	case []any:
+		for i := range x {
+			x[i] = scrubValue(name, x[i])
+		}
+	case map[string]any:
+		for k, e := range x {
+			x[k] = scrubValue(k, e)
+		}
+	}
+	return v
+}
+
+// scrubMember scrubs one string of a tool input. With its member name, a
+// value that is a secret only by its name ("password": "S3cret!pw9") is
+// replaced whole.
+func scrubMember(name, s string) string {
+	if len(s) > maxLeaf {
+		s = dropPartialToken(strings.ToValidUTF8(s[:maxLeaf], ""))
+	}
+	s = scrub(s)
+	if name != "" {
+		if k := redact.Kinds(`"` + name + `": "` + s + `"`); len(k) > 0 {
+			return "[redacted " + k[0] + "]"
+		}
+	}
+	return s
+}
+
+// dropPartialToken removes the run of non-space characters at the end of a
+// text that was cut, which may be the first part of a credential too short
+// to be recognised.
+func dropPartialToken(s string) string {
+	i := strings.LastIndexAny(s, " \t\r\n")
+	if i < 0 {
+		return ""
+	}
+	return s[:i+1]
 }

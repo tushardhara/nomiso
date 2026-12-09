@@ -797,6 +797,53 @@ func TestPrivateKeyBodyRedacted(t *testing.T) {
 	}
 }
 
+// Secrets inside tool inputs are JSON strings, with their quotes escaped
+// (\"), which the patterns do not see through. Every string in a tool's
+// input is redacted decoded, with its member name for context, and so is
+// what the summariser writes.
+func TestToolInputSecretsRedacted(t *testing.T) {
+	resend := "re_9fK2mQ7xLp4vB8nR"
+	pw := "S3cret!pw9"
+	client := "Zk3x9Qp2Lm7vB4nW"
+	tok := "tok_8Hq2Lz9Xw4Rm"
+	pgpw := "Hx7kQ2mLp9"
+	use := func(name string, input any) string {
+		b, _ := json.Marshal(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant",
+			"content": []any{map[string]any{"type": "tool_use", "id": "t", "name": name, "input": input}}}})
+		return string(b)
+	}
+	codexCall := func(name, args string) string {
+		b, _ := json.Marshal(map[string]any{"type": "response_item", "payload": map[string]any{"type": "function_call", "name": name, "arguments": args}})
+		return string(b)
+	}
+	args, _ := json.Marshal(map[string]any{"command": []string{"bash", "-lc", `export API_TOKEN="` + tok + `" && make deploy`}})
+	lines := []string{
+		use("Write", map[string]any{"file_path": "/app/.env", "content": `RESEND_API_KEY="` + resend + `"` + "\nDEBUG=1\n"}),
+		use("Edit", map[string]any{"file_path": "cfg.json", "old_string": "{}", "new_string": `{"password": "` + pw + `"}`}),
+		use("Bash", map[string]any{"command": `curl -d '{"client_secret":"` + client + `"}' https://auth.example.com/token`}),
+		use("mcp__db__connect", map[string]any{"user": "app", "password": pgpw}),
+		codexCall("shell", string(args)),
+	}
+	recs, _ := renderTranscript([]byte(strings.Join(lines, "\n") + "\n"))
+	all := strings.Join(recs, "\n")
+	for _, secret := range []string{resend, pw, client, tok, pgpw} {
+		if strings.Contains(all, secret) {
+			t.Fatalf("%s survived:\n%s", secret, all)
+		}
+	}
+	for _, want := range []string{"Ran Write: ", "/app/.env", "DEBUG=1", "Ran Edit: ", "Ran Bash: ", "curl -d", "Ran shell: ", "make deploy", `"user":"app"`} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("lost %q:\n%s", want, all)
+		}
+	}
+	// The summariser copying an escaped form into an entry.
+	out, _ := normalise([]summaryItem{{Kind: "finding", Evidence: "observation", Title: "Config",
+		Body: "Set it in cfg.json.", Detail: `new_string: {\"password\": \"` + pw + `\"}, env: export API_TOKEN=\"` + tok + `\"`}})
+	if len(out) != 1 || strings.Contains(out[0].Detail, pw) || strings.Contains(out[0].Detail, tok) {
+		t.Fatalf("normalise: %+v", out)
+	}
+}
+
 func TestBackoff(t *testing.T) {
 	for attempt, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 5: 16 * time.Minute, 20: 6 * time.Hour} {
 		if got := backoff(attempt); got != want {
