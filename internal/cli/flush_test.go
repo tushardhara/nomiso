@@ -764,6 +764,39 @@ func TestNormalise(t *testing.T) {
 	}
 }
 
+// fakePEMLines is made-up base64 in PEM's 64-column lines.
+func fakePEMLines(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = strings.Repeat("Zm"+string(rune('a'+i%26))+"9Q", 13)[:64]
+	}
+	return out
+}
+
+// `cat id_rsa` in a session: the key's body never reaches the summariser,
+// and a body the summariser writes into an entry (its header gone) never
+// reaches the server.
+func TestPrivateKeyBodyRedacted(t *testing.T) {
+	body := fakePEMLines(25)
+	key := "-----BEGIN OPENSSH PRIVATE KEY-----\n" + strings.Join(body, "\n") + "\nZm9Q==\n-----END OPENSSH PRIVATE KEY-----\n"
+	lines := append([]string{ccUser("show me the deploy key")}, ccTool("Bash", "cat ~/.ssh/id_ed25519", key)...)
+	recs, _ := renderTranscript([]byte(strings.Join(lines, "\n") + "\n"))
+	all := strings.Join(recs, "\n")
+	for _, l := range body {
+		if strings.Contains(all, l[:16]) {
+			t.Fatalf("key body in the summariser's input:\n%s", all)
+		}
+	}
+	if !strings.Contains(all, "Result: [redacted private key]") {
+		t.Fatalf("records:\n%s", all)
+	}
+	out, dropped := normalise([]summaryItem{{Kind: "finding", Evidence: "observation", Title: "Deploy key", Body: "The deploy key is:",
+		Detail: strings.Join(body[10:], "\n") + "\n-----END OPENSSH PRIVATE KEY-----"}})
+	if len(out) != 1 || dropped != 0 || strings.Contains(out[0].Detail, body[12][:16]) || !strings.Contains(out[0].Detail, "[redacted private key]") {
+		t.Fatalf("normalise: %+v, dropped %d", out, dropped)
+	}
+}
+
 func TestBackoff(t *testing.T) {
 	for attempt, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 5: 16 * time.Minute, 20: 6 * time.Hour} {
 		if got := backoff(attempt); got != want {
