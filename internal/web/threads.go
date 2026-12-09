@@ -53,6 +53,23 @@ type threadLinkRow struct {
 	FromThread, ToThread       int64
 }
 
+// relationText words a link's relation between its two titles. A proposal
+// is worded as inference, "may contradict" (PRD 7.3: "Inferred statements
+// are worded as inference").
+func relationText(relation string, proposed bool) string {
+	verb, ok := map[string]string{store.RelSupports: "support", store.RelContradicts: "contradict",
+		store.RelDuplicates: "duplicate", store.RelSupersedes: "supersede", store.RelRelated: "be related to"}[relation]
+	switch {
+	case !ok:
+		return relation
+	case proposed:
+		return "may " + verb
+	case relation == store.RelRelated:
+		return "is related to"
+	}
+	return relation
+}
+
 type threadPage struct {
 	base
 	Msg                                      string
@@ -111,7 +128,7 @@ func (h *Handler) thread(w http.ResponseWriter, r request) {
 	}
 	for _, l := range v.Links {
 		p.Links = append(p.Links, threadLinkRow{ID: l.ID, From: l.From, To: l.To, FromTitle: l.FromTitle, ToTitle: l.ToTitle,
-			Relation: l.Relation, Origin: l.Origin, Note: l.Note, Proposed: l.State == store.LinkProposed,
+			Relation: relationText(l.Relation, l.State == store.LinkProposed), Origin: l.Origin, Note: l.Note, Proposed: l.State == store.LinkProposed,
 			FromElsewhere: l.FromThread != v.ID, ToElsewhere: l.ToThread != v.ID, FromThread: l.FromThread, ToThread: l.ToThread})
 	}
 	render(w, http.StatusOK, "thread", p)

@@ -108,7 +108,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 {{if .Links}}{{range .Links}}<div class="item{{if .Proposed}} proposal{{end}}">
 <div class="meta">{{if .Proposed}}<span class="tag proposal">{{if eq .Origin "ai"}}AI proposal{{else}}proposal{{end}}, not confirmed</span>{{else}}<span class="tag">confirmed</span>{{end}} link #{{.ID}}</div>
 <p>#{{.From}} {{.FromTitle}}{{if .FromElsewhere}} ({{if .FromThread}}<a href="/threads/{{.FromThread}}">another thread</a>{{else}}in no thread{{end}}){{end}}
-<strong>{{if .Proposed}}may {{end}}{{.Relation}}</strong>
+<strong>{{.Relation}}</strong>
 #{{.To}} {{.ToTitle}}{{if .ToElsewhere}} ({{if .ToThread}}<a href="/threads/{{.ToThread}}">another thread</a>{{else}}in no thread{{end}}){{end}}</p>
 {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
 {{if .Proposed}}<form class="inline" method="post" action="/links/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="thread" value="{{$.ID}}"><button>Confirm</button></form>

@@ -108,7 +108,7 @@ func TestThreadPages(t *testing.T) {
 	}
 	body = html.UnescapeString(page.Body.String())
 	for _, want := range []string{"Decide how much to cache offline.", "Quotas differ by platform", "Ada: iOS quota is 1 GB",
-		"Bo: Android evicts at 500 MB", "contributors: ada, bo", "AI proposal, not confirmed", "may contradicts",
+		"Bo: Android evicts at 500 MB", "contributors: ada, bo", "AI proposal, not confirmed", "<strong>may contradict</strong>",
 		fmt.Sprintf(`action="/links/%d/confirm"`, f.aiLink), fmt.Sprintf(`action="/links/%d/dismiss"`, f.aiLink),
 		fmt.Sprintf(`name="thread" value="%d"`, f.th.ID), "Bo: cold start is 2 s", "another thread", "</main></body></html>"} {
 		if !strings.Contains(body, want) {
@@ -205,7 +205,8 @@ func TestThreadLinkConfirmDismiss(t *testing.T) {
 	}
 	page := ada.do("GET", want, nil).Body.String()
 	if !strings.Contains(page, fmt.Sprintf("Link #%d is confirmed.", f.aiLink)) ||
-		strings.Contains(page, fmt.Sprintf(`action="/links/%d/confirm"`, f.aiLink)) || !strings.Contains(page, `<span class="tag">confirmed</span>`) {
+		strings.Contains(page, fmt.Sprintf(`action="/links/%d/confirm"`, f.aiLink)) || !strings.Contains(page, `<span class="tag">confirmed</span>`) ||
+		!strings.Contains(page, "<strong>contradicts</strong>") {
 		t.Fatalf("page after confirming: %s", page)
 	}
 	if w := ada.post(fmt.Sprintf("/links/%d/confirm", f.aiLink), thread); !strings.Contains(w.Header().Get("Location"), "done=link-already") {
