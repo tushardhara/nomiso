@@ -35,6 +35,8 @@ const (
 	retryMax          = 6 * time.Hour
 	giveUpAfter       = 7 * 24 * time.Hour // then the segment is parked
 	keepState         = 90 * 24 * time.Hour
+	keepParked        = 30 * 24 * time.Hour // parked files hold raw transcript lines
+	keepLock          = 7 * 24 * time.Hour
 )
 
 // summarizerPrompt is PRD Appendix B, followed by the allowed values and
@@ -215,6 +217,8 @@ func (f *flusher) run(ctx context.Context) error {
 		return err
 	}
 	f.prune()
+	f.pruneParked()
+	f.pruneLocks()
 	des, err := os.ReadDir(spool)
 	if err != nil {
 		return err
@@ -892,10 +896,12 @@ func (f *flusher) park(names []string, reason string) {
 		return
 	}
 	var moved []string
+	now := f.now()
 	for _, n := range names {
 		err := os.Rename(filepath.Join(f.paths.spool(), n), filepath.Join(dir, n))
 		if err == nil {
 			moved = append(moved, n)
+			_ = os.Chtimes(filepath.Join(dir, n), now, now) // kept keepParked from now
 		}
 	}
 	if len(moved) == 0 {
@@ -969,6 +975,97 @@ func (f *flusher) prune() {
 				}
 			}
 			_ = os.Remove(path)
+		}
+	}
+}
+
+// pruneParked deletes parked files after keepParked, and at once those of a
+// repo no longer opted in (standing consent ended), then the notes whose
+// files are all gone. Parked chunks hold raw transcript lines.
+func (f *flusher) pruneParked() {
+	dir := f.paths.parked()
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	now := f.now()
+	optedOut := func(root string) bool {
+		if f.repos.missing || root == "" {
+			return false
+		}
+		_, ok := f.repos.find(root)
+		return !ok
+	}
+	removed := 0
+	for _, de := range des {
+		name, path := de.Name(), filepath.Join(dir, de.Name())
+		fi, err := de.Info()
+		if err != nil || de.IsDir() || strings.HasSuffix(name, ".parked.json") {
+			continue
+		}
+		drop := now.Sub(fi.ModTime()) > keepParked
+		if !drop && strings.HasSuffix(name, ".chunk") {
+			if h, err := readChunkHeader(path); err == nil {
+				drop = optedOut(h.RepoRoot)
+			}
+		}
+		if !drop && strings.HasSuffix(name, ".batch") {
+			var b batch
+			if readJSON(path, &b) == nil {
+				drop = optedOut(b.RepoRoot)
+			}
+		}
+		if drop && os.Remove(path) == nil {
+			removed++
+		}
+	}
+	for _, de := range des {
+		if !strings.HasSuffix(de.Name(), ".parked.json") {
+			continue
+		}
+		var note struct {
+			Files []string `json:"files"`
+		}
+		path := filepath.Join(dir, de.Name())
+		_ = readJSON(path, &note)
+		alive := false
+		for _, n := range note.Files {
+			if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+				alive = true
+				break
+			}
+		}
+		if !alive {
+			_ = os.Remove(path)
+		}
+	}
+	if removed > 0 {
+		f.log.Printf("flush: %d parked files deleted (older than 30 days, or their repo is no longer opted in)", removed)
+	}
+}
+
+// pruneLocks deletes the lock files of sessions quiet for keepLock, never
+// one held by a capture (it is taken before it is removed), and never
+// flush's own.
+func (f *flusher) pruneLocks() {
+	dir := f.paths.locks()
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	now := f.now()
+	for _, de := range des {
+		if de.IsDir() || de.Name() == "flush.lock" || !strings.HasSuffix(de.Name(), ".lock") {
+			continue
+		}
+		fi, err := de.Info()
+		if err != nil || now.Sub(fi.ModTime()) <= keepLock {
+			continue
+		}
+		path := filepath.Join(dir, de.Name())
+		if unlock, ok, err := tryLockFile(path); err == nil && ok {
+			_ = os.Remove(path)
+			unlock()
 		}
 	}
 }

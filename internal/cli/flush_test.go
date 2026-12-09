@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -680,6 +681,72 @@ func TestPruneKeepsLiveCheckpoints(t *testing.T) {
 	f.run(claudeStop(sess, tr, f.repo, ""), "capture")
 	if got := f.newChunkBodies(nil); strings.Contains(got, "old work") || !strings.Contains(got, "resumed") {
 		t.Fatalf("after 100 days: %q", got)
+	}
+}
+
+// Review finding (low): parked files and lock files were kept for ever.
+// Parked files (raw transcript lines among them) go after 30 days, or at
+// once when their repo is no longer opted in; lock files of sessions quiet
+// for a week go too.
+func TestPruneParkedAndLocks(t *testing.T) {
+	f := newFlushEnv(t)
+	other := filepath.Join(f.home, "code", "other")
+	os.MkdirAll(filepath.Join(other, ".git"), 0o755)
+	f.optIn(optInRepo{Root: f.repo}, optInRepo{Root: other})
+	parked := f.paths.parked()
+	os.MkdirAll(parked, 0o700)
+	h := chunkHeader{V: 1, Source: "claude-code", Event: "Stop", Captured: f.clock.now()}
+	put := func(name, repo string, age time.Duration) {
+		h.Session, h.RepoRoot = strings.Split(name, "_")[1], realPath(repo)
+		if err := writeChunk(filepath.Join(parked, name), h, []byte(ccUser("raw text")+"\n")); err != nil {
+			t.Fatal(err)
+		}
+		writeJSON(filepath.Join(parked, strings.TrimSuffix(name, ".chunk")+".parked.json"), map[string]any{"files": []string{name}})
+		at := f.clock.now().Add(-age)
+		os.Chtimes(filepath.Join(parked, name), at, at)
+	}
+	put("claude-code_old_g0_0-10.chunk", f.repo, 31*24*time.Hour)
+	put("claude-code_fresh_g0_0-10.chunk", f.repo, time.Hour)
+	put("claude-code_optedout_g0_0-10.chunk", other, time.Hour)
+	b := batch{V: 1, Source: "codex", Session: "x", RepoRoot: realPath(other), Chunks: []string{}}
+	writeJSON(filepath.Join(parked, "codex_x_abc.batch"), b)
+	locks := f.paths.locks()
+	os.MkdirAll(locks, 0o700)
+	for name, age := range map[string]time.Duration{"claude-code_stale.lock": 8 * 24 * time.Hour, "claude-code_live.lock": time.Hour, "flush.lock": 30 * 24 * time.Hour} {
+		os.WriteFile(filepath.Join(locks, name), nil, 0o600)
+		at := f.clock.now().Add(-age)
+		os.Chtimes(filepath.Join(locks, name), at, at)
+	}
+	f.optIn(optInRepo{Root: f.repo}) // other is opted out
+	f.flush()
+	left, _ := os.ReadDir(parked)
+	var names []string
+	for _, de := range left {
+		names = append(names, de.Name())
+	}
+	if want := []string{"claude-code_fresh_g0_0-10.chunk", "claude-code_fresh_g0_0-10.parked.json"}; !slices.Equal(names, want) {
+		t.Fatalf("parked: %v, want %v", names, want)
+	}
+	for name, kept := range map[string]bool{"claude-code_stale.lock": false, "claude-code_live.lock": true} {
+		if _, err := os.Stat(filepath.Join(locks, name)); (err == nil) != kept {
+			t.Fatalf("%s: kept %v, want %v", name, err == nil, kept)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(locks, "flush.lock")); err != nil {
+		t.Fatal("flush.lock removed")
+	}
+	// A lock held by a capture is never removed.
+	held := filepath.Join(locks, "claude-code_held.lock")
+	unlock, ok, err := tryLockFile(held)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	defer unlock()
+	at := f.clock.now().Add(-8 * 24 * time.Hour)
+	os.Chtimes(held, at, at)
+	f.flush()
+	if _, err := os.Stat(held); err != nil {
+		t.Fatal("a held lock was removed")
 	}
 }
 
