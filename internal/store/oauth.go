@@ -223,9 +223,20 @@ type RefreshGrant struct {
 // presented again. Its whole family has been revoked.
 var ErrRefreshReused = errors.New("refresh token reused")
 
+// ErrRefreshRotated means a refresh token was presented again by the client
+// it was issued to, within Rotation.Grace of being rotated: most likely a
+// parallel refresh or a retry after a lost response. Nothing was changed, and
+// the pair it was rotated into stays valid.
+var ErrRefreshRotated = errors.New("refresh token already rotated")
+
 // Rotation asks RotateRefresh to swap one refresh token for a new pair.
 type Rotation struct {
 	OldHash string
+	// ClientID is the client presenting the token, and Grace how long after
+	// a rotation that client may present the old token again without it
+	// counting as a reuse (ErrRefreshRotated instead of ErrRefreshReused).
+	ClientID string
+	Grace    time.Duration
 	// Check runs on the live grant before anything changes. An error aborts
 	// the rotation, leaves the old token valid, and is returned as is.
 	Check       func(RefreshGrant) error
@@ -241,21 +252,23 @@ type Rotation struct {
 //
 // An unknown, expired or wrong-kind token, or one whose person is disabled,
 // is ErrNotFound. A revoked one is a reuse: every live token in its family is
-// revoked and ErrRefreshReused returned.
+// revoked and ErrRefreshReused returned. The exception is a token rotated
+// less than r.Grace ago and presented by the same client, which gets
+// ErrRefreshRotated and changes nothing.
 func (s *Store) RotateRefresh(ctx context.Context, r Rotation) (RefreshGrant, error) {
 	now := s.now().UTC()
 	var g RefreshGrant
-	reused := false
+	reused, rotated := false, false
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		var id int64
 		var revoked bool
-		var expires string
+		var expires, rotatedAt string
 		var family sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT c.id, c.revoked, COALESCE(c.expires, ''), COALESCE(c.client_id, ''), c.scope,
+		err := tx.QueryRowContext(ctx, `SELECT c.id, c.revoked, COALESCE(c.expires, ''), COALESCE(c.rotated_at, ''), COALESCE(c.client_id, ''), c.scope,
 				COALESCE(c.resource, ''), c.family, p.id, p.name, p.email, p.disabled, COALESCE(p.last_seen, ''), p.created
 			FROM credentials c JOIN people p ON p.id = c.person_id
 			WHERE c.token_hash = ? AND c.kind = ?`, r.OldHash, KindOAuthRefresh).
-			Scan(&id, &revoked, &expires, &g.ClientID, &g.Scope, &g.Resource, &family,
+			Scan(&id, &revoked, &expires, &rotatedAt, &g.ClientID, &g.Scope, &g.Resource, &family,
 				&g.Person.ID, &g.Person.Name, &g.Person.Email, &g.Person.Disabled, &g.Person.LastSeen, &g.Person.Created)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -264,6 +277,11 @@ func (s *Store) RotateRefresh(ctx context.Context, r Rotation) (RefreshGrant, er
 			return err
 		}
 		g.Family = family.String
+		if revoked && rotatedAt != "" && r.Grace > 0 && r.ClientID != "" && r.ClientID == g.ClientID &&
+			rotatedAt >= now.Add(-r.Grace).Format(TimeLayout) {
+			rotated = true
+			return nil
+		}
 		if revoked {
 			reused = true
 			if !family.Valid {
@@ -288,7 +306,8 @@ func (s *Store) RotateRefresh(ctx context.Context, r Rotation) (RefreshGrant, er
 				return checkError{err}
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE credentials SET revoked = 1 WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE credentials SET revoked = 1, rotated_at = ? WHERE id = ?`,
+			now.Format(TimeLayout), id); err != nil {
 			return err
 		}
 		if err := insertPair(ctx, tx, now, NewOAuthTokens{
@@ -301,6 +320,8 @@ func (s *Store) RotateRefresh(ctx context.Context, r Rotation) (RefreshGrant, er
 	})
 	var ce checkError
 	switch {
+	case err == nil && rotated:
+		return RefreshGrant{}, ErrRefreshRotated
 	case err == nil && reused:
 		return RefreshGrant{}, ErrRefreshReused
 	case errors.Is(err, ErrNotFound):

@@ -123,7 +123,8 @@ func (s *Server) exchangeCode(w http.ResponseWriter, r *http.Request, clientID s
 }
 
 // refresh rotates a refresh token (PRD 9.2; the MCP spec requires rotation
-// for public clients). Reusing a rotated token revokes its whole family.
+// for public clients). Reusing a rotated token revokes its whole family,
+// unless the same client presents it within RefreshGrace of the rotation.
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request, clientID string, v url.Values) {
 	old := v.Get("refresh_token")
 	if old == "" {
@@ -134,7 +135,9 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, clientID string
 	// and the response says which.
 	access, refresh := randomToken(), randomToken()
 	g, err := s.store.RotateRefresh(r.Context(), store.Rotation{
-		OldHash: hashToken(old),
+		OldHash:  hashToken(old),
+		ClientID: clientID,
+		Grace:    RefreshGrace,
 		Check: func(g store.RefreshGrant) error {
 			if g.ClientID != clientID {
 				return errWrongClient
@@ -153,6 +156,10 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, clientID string
 		return
 	case errors.Is(err, store.ErrRefreshReused):
 		s.logf("oauth: token grant=refresh_token client_id=%q error=invalid_grant reason=reused; family revoked", clientID)
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "refresh token is unknown, expired or already used")
+		return
+	case errors.Is(err, store.ErrRefreshRotated):
+		s.logf("oauth: token grant=refresh_token client_id=%q error=invalid_grant reason=reused within %v of rotation; family kept", clientID, RefreshGrace)
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "refresh token is unknown, expired or already used")
 		return
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, errWrongClient):

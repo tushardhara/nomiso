@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -122,8 +123,8 @@ func TestAccessTokenExpires(t *testing.T) {
 	}
 }
 
-// Rotation, and reuse of a rotated token: invalid_grant and the whole family
-// revoked, other connections untouched.
+// Rotation, and reuse of a rotated token after the grace: invalid_grant and
+// the whole family revoked, other connections untouched.
 func TestRefreshReuseRevokesFamily(t *testing.T) {
 	e := newEnv(t)
 	first := e.exchange(chatgptClientID, chatgptCB, verifier, e.connect(chatgptClientID, chatgptCB, verifier))
@@ -135,6 +136,7 @@ func TestRefreshReuseRevokesFamily(t *testing.T) {
 	}
 	second := tokens{access: body["access_token"].(string), refresh: body["refresh_token"].(string)}
 
+	e.advance(RefreshGrace + time.Second)
 	status, body = e.refresh(chatgptClientID, first.refresh)
 	if status != http.StatusBadRequest || body["error"] != "invalid_grant" {
 		t.Fatalf("reused refresh token: %d %v", status, body)
@@ -149,6 +151,58 @@ func TestRefreshReuseRevokesFamily(t *testing.T) {
 	}
 	if _, err := e.srv.Verify(context.Background(), other.access); err != nil {
 		t.Fatalf("another connection was revoked: %v", err)
+	}
+	if e.auditCount("oauth.refresh.reuse") != 1 {
+		t.Fatal("reuse not audited")
+	}
+}
+
+// The same client retrying a refresh it already made (a lost response, or
+// two refreshes at once) gets invalid_grant, and the pair from the first
+// refresh keeps working.
+func TestRefreshRetryWithinGraceKeepsFamily(t *testing.T) {
+	e := newEnv(t)
+	first := e.exchange(chatgptClientID, chatgptCB, verifier, e.connect(chatgptClientID, chatgptCB, verifier))
+	status, body := e.refresh(chatgptClientID, first.refresh)
+	if status != http.StatusOK {
+		t.Fatalf("refresh: %d %v", status, body)
+	}
+	second := tokens{access: body["access_token"].(string), refresh: body["refresh_token"].(string)}
+
+	e.advance(RefreshGrace - time.Second)
+	if status, body := e.refresh(chatgptClientID, first.refresh); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+		t.Fatalf("retry within the grace: %d %v", status, body)
+	}
+	if _, err := e.srv.Verify(context.Background(), second.access); err != nil {
+		t.Fatalf("a retry revoked the new access token: %v", err)
+	}
+	if status, body := e.refresh(chatgptClientID, second.refresh); status != http.StatusOK {
+		t.Fatalf("the new refresh token after a retry: %d %v", status, body)
+	}
+	if n := e.auditCount("oauth.refresh.reuse"); n != 0 {
+		t.Fatalf("a retry audited as reuse %d times", n)
+	}
+}
+
+// A rotated token presented by another client is a reuse even within the
+// grace: the family goes.
+func TestRefreshReuseByOtherClientRevokesFamily(t *testing.T) {
+	e := newEnv(t)
+	first := e.exchange(chatgptClientID, chatgptCB, verifier, e.connect(chatgptClientID, chatgptCB, verifier))
+	status, body := e.refresh(chatgptClientID, first.refresh)
+	if status != http.StatusOK {
+		t.Fatalf("refresh: %d %v", status, body)
+	}
+	second := tokens{access: body["access_token"].(string), refresh: body["refresh_token"].(string)}
+
+	if status, body := e.refresh(claudeCodeID, first.refresh); status != http.StatusBadRequest || body["error"] != "invalid_grant" {
+		t.Fatalf("reuse by another client: %d %v", status, body)
+	}
+	if _, err := e.srv.Verify(context.Background(), second.access); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("access token survived another client's reuse: %v", err)
+	}
+	if status, _ := e.refresh(chatgptClientID, second.refresh); status != http.StatusBadRequest {
+		t.Fatalf("newest refresh token after reuse: %d", status)
 	}
 	if e.auditCount("oauth.refresh.reuse") != 1 {
 		t.Fatal("reuse not audited")
@@ -229,13 +283,18 @@ func TestTokenMapsToPerson(t *testing.T) {
 	}
 }
 
-// Concurrent uses of one refresh token: exactly one rotates it; the others
-// count as reuse, so the family ends up revoked.
+// Concurrent uses of one refresh token by its client: exactly one rotates
+// it; the others are retries within the grace, so they get invalid_grant and
+// the winner's new pair stays valid.
 func TestConcurrentRefresh(t *testing.T) {
 	e := newEnv(t)
 	tok := e.exchange(chatgptClientID, chatgptCB, verifier, e.connect(chatgptClientID, chatgptCB, verifier))
 	const n = 8
-	statuses := make(chan int, n)
+	type result struct {
+		status int
+		body   map[string]any
+	}
+	results := make(chan result, n)
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
@@ -245,25 +304,35 @@ func TestConcurrentRefresh(t *testing.T) {
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
 			e.mux.ServeHTTP(w, r)
-			statuses <- w.Code
+			var body map[string]any
+			_ = json.Unmarshal(w.Body.Bytes(), &body)
+			results <- result{w.Code, body}
 		})
 	}
 	wg.Wait()
-	close(statuses)
+	close(results)
+	var winner map[string]any
 	ok := 0
-	for s := range statuses {
-		switch s {
-		case http.StatusOK:
+	for res := range results {
+		switch {
+		case res.status == http.StatusOK:
 			ok++
-		case http.StatusBadRequest:
+			winner = res.body
+		case res.status == http.StatusBadRequest && res.body["error"] == "invalid_grant":
 		default:
-			t.Fatalf("status %d", s)
+			t.Fatalf("status %d body %v", res.status, res.body)
 		}
 	}
 	if ok != 1 {
 		t.Fatalf("%d of %d concurrent refreshes succeeded, want exactly 1", ok, n)
 	}
-	if e.auditCount("oauth.refresh") != 1 || e.auditCount("oauth.refresh.reuse") != 1 {
+	if e.auditCount("oauth.refresh") != 1 || e.auditCount("oauth.refresh.reuse") != 0 {
 		t.Fatalf("audit: refresh %d, reuse %d", e.auditCount("oauth.refresh"), e.auditCount("oauth.refresh.reuse"))
+	}
+	if _, err := e.srv.Verify(context.Background(), winner["access_token"].(string)); err != nil {
+		t.Fatalf("the winner's access token was revoked: %v", err)
+	}
+	if status, body := e.refresh(chatgptClientID, winner["refresh_token"].(string)); status != http.StatusOK {
+		t.Fatalf("the winner's refresh token: %d %v", status, body)
 	}
 }

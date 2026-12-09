@@ -39,6 +39,10 @@ const (
 	AccessTTL  = time.Hour
 	RefreshTTL = 30 * 24 * time.Hour
 	CodeTTL    = 5 * time.Minute
+	// RefreshGrace is how long after a rotation the same client may present
+	// the old refresh token again (a parallel refresh, or a retry after a
+	// lost response) and get invalid_grant without its family being revoked.
+	RefreshGrace = time.Minute
 )
 
 // Scopes. offline_access is listed in the authorization server metadata:

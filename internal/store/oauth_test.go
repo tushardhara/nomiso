@@ -3,13 +3,31 @@ package store
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
 
 func oauthFixture(t *testing.T) (*Store, Person) {
 	t.Helper()
-	s := openTest(t)
+	s, p, _ := clockedOAuthFixture(t)
+	return s, p
+}
+
+// clockedOAuthFixture is a store with one person and one DCR client, whose
+// clock starts at testNow and moves only with advance.
+func clockedOAuthFixture(t *testing.T) (*Store, Person, func(time.Duration)) {
+	t.Helper()
+	var mu sync.Mutex
+	now := testNow
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "nomiso.db"),
+		WithClock(func() time.Time { mu.Lock(); defer mu.Unlock(); return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	advance := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
 	p, err := s.AddPerson(context.Background(), "ada", "ada@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -17,7 +35,7 @@ func oauthFixture(t *testing.T) (*Store, Person) {
 	if err := s.CreateOAuthClient(context.Background(), OAuthClient{ID: "nmc_1", Name: "Claude", RedirectURIs: []string{"https://claude.ai/api/mcp/auth_callback"}}); err != nil {
 		t.Fatal(err)
 	}
-	return s, p
+	return s, p, advance
 }
 
 func countAudit(t *testing.T, s *Store, action string) int {
@@ -96,13 +114,20 @@ func issue(t *testing.T, s *Store, p Person, family, access, refresh string) {
 	}
 }
 
+const testGrace = time.Minute
+
+// rotate presents a refresh token as client nmc_1, the client issue uses.
 func rotate(s *Store, old, access, refresh string, check func(RefreshGrant) error) (RefreshGrant, error) {
-	return s.RotateRefresh(context.Background(), Rotation{OldHash: old, Check: check,
+	return rotateAs(s, "nmc_1", old, access, refresh, check)
+}
+
+func rotateAs(s *Store, client, old, access, refresh string, check func(RefreshGrant) error) (RefreshGrant, error) {
+	return s.RotateRefresh(context.Background(), Rotation{OldHash: old, ClientID: client, Grace: testGrace, Check: check,
 		AccessHash: access, RefreshHash: refresh, AccessTTL: time.Hour, RefreshTTL: 24 * time.Hour})
 }
 
 func TestRotateRefreshReuseRevokesFamily(t *testing.T) {
-	s, p := oauthFixture(t)
+	s, p, advance := clockedOAuthFixture(t)
 	ctx := context.Background()
 	issue(t, s, p, "fam", "a1", "r1")
 	issue(t, s, p, "other", "a9", "r9") // another connection of the same person
@@ -111,6 +136,7 @@ func TestRotateRefreshReuseRevokesFamily(t *testing.T) {
 	if err != nil || g.Person.ID != p.ID || g.Family != "fam" || g.Scope != "read write" {
 		t.Fatalf("rotate = %+v, %v", g, err)
 	}
+	advance(testGrace + time.Second) // past the grace for a retry
 	if _, err := rotate(s, "r1", "a3", "r3", nil); !errors.Is(err, ErrRefreshReused) {
 		t.Fatalf("reuse: %v", err)
 	}
@@ -124,6 +150,52 @@ func TestRotateRefreshReuseRevokesFamily(t *testing.T) {
 	}
 	if _, err := s.LookupBearer(ctx, "a9"); err != nil {
 		t.Fatalf("other family revoked too: %v", err)
+	}
+	if n := countAudit(t, s, "oauth.refresh.reuse"); n != 1 {
+		t.Fatalf("reuse audited %d times, want 1", n)
+	}
+}
+
+// The same client presenting a token it just rotated is a retry, not a
+// theft: refused, and the pair it was rotated into stays valid.
+func TestRotateRefreshRetryWithinGrace(t *testing.T) {
+	s, p, advance := clockedOAuthFixture(t)
+	ctx := context.Background()
+	issue(t, s, p, "fam", "a1", "r1")
+	if _, err := rotate(s, "r1", "a2", "r2", nil); err != nil {
+		t.Fatal(err)
+	}
+	advance(testGrace - time.Second)
+	if _, err := rotate(s, "r1", "a3", "r3", nil); !errors.Is(err, ErrRefreshRotated) {
+		t.Fatalf("retry within the grace: %v", err)
+	}
+	if _, err := s.LookupBearer(ctx, "a2"); err != nil {
+		t.Fatalf("the rotated pair was revoked by a retry: %v", err)
+	}
+	if _, err := s.LookupBearer(ctx, "a3"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a retry issued tokens: %v", err)
+	}
+	if _, err := rotate(s, "r2", "a4", "r4", nil); err != nil {
+		t.Fatalf("the newest refresh token after a retry: %v", err)
+	}
+	if n := countAudit(t, s, "oauth.refresh.reuse"); n != 0 {
+		t.Fatalf("a retry audited as reuse %d times", n)
+	}
+}
+
+// Another client presenting a rotated token is a reuse, grace or not.
+func TestRotateRefreshReuseByOtherClient(t *testing.T) {
+	s, p := oauthFixture(t)
+	ctx := context.Background()
+	issue(t, s, p, "fam", "a1", "r1")
+	if _, err := rotate(s, "r1", "a2", "r2", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rotateAs(s, "nmc_2", "r1", "a3", "r3", nil); !errors.Is(err, ErrRefreshReused) {
+		t.Fatalf("another client within the grace: %v", err)
+	}
+	if _, err := s.LookupBearer(ctx, "a2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("family still live after another client's reuse: %v", err)
 	}
 	if n := countAudit(t, s, "oauth.refresh.reuse"); n != 1 {
 		t.Fatalf("reuse audited %d times, want 1", n)
