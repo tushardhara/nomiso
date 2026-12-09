@@ -264,6 +264,16 @@ func TestGuard(t *testing.T) {
 	if !strings.Contains(e.logText(), `refused Host "evil.example"`) {
 		t.Fatalf("refused Host not logged: %s", e.logText())
 	}
+	// A refused Origin is logged too, the origin only, so a real client whose
+	// calls carry an unexpected Origin can be spotted and allowed.
+	for _, o := range []string{`refused Origin "https://evil.example"`, `refused Origin "http://localhost:6274"`} {
+		if !strings.Contains(e.logText(), o) {
+			t.Fatalf("%s not logged: %s", o, e.logText())
+		}
+	}
+	if strings.Contains(e.logText(), tok) {
+		t.Fatal("a token was logged")
+	}
 }
 
 func TestEmptyResultsOverTheWire(t *testing.T) {

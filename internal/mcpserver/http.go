@@ -168,6 +168,9 @@ func guard(pub *url.URL, logf func(string, ...any), next http.Handler) http.Hand
 				}
 			}
 			if !ok {
+				// The origin only, quoted: it is what a client sent, and
+				// it shows which client to allow if a real one is refused.
+				logf("mcp: refused Origin %q: not an allowed origin", origin)
 				http.Error(w, "Forbidden: Origin not allowed", http.StatusForbidden)
 				return
 			}
