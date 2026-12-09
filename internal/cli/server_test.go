@@ -94,7 +94,7 @@ func newTestServer(t *testing.T) *testServer {
 		t.Fatal(err)
 	}
 	s.signins.Describe, s.signins.Complete = s.auth.Describe, s.auth.Complete
-	h := s.record(server.New(server.Config{Signin: s.signins, OAuth: s.auth, API: s.auth.RequireBearer(api.New())}))
+	h := s.record(server.New(server.Config{Signin: s.signins, OAuth: s.auth, API: s.auth.RequireBearer(api.New(api.Config{Store: st, Logf: logf}))}))
 	root.Store(&h)
 	return s
 }

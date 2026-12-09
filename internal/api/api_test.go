@@ -15,7 +15,7 @@ func TestMe(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/api/me", nil)
 	r = r.WithContext(oauth.WithGrant(r.Context(), g))
 	w := httptest.NewRecorder()
-	New().ServeHTTP(w, r)
+	New(Config{}).ServeHTTP(w, r)
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status %d, Cache-Control %q", w.Code, w.Header().Get("Cache-Control"))
 	}
@@ -34,7 +34,7 @@ func TestMe(t *testing.T) {
 // Without RequireBearer in front there is no grant, and nothing is served.
 func TestMeWithoutGrant(t *testing.T) {
 	w := httptest.NewRecorder()
-	New().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/me", nil))
+	New(Config{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/me", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("status %d, want 401", w.Code)
 	}
@@ -42,7 +42,7 @@ func TestMeWithoutGrant(t *testing.T) {
 
 func TestMeMethod(t *testing.T) {
 	w := httptest.NewRecorder()
-	New().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/me", nil))
+	New(Config{}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/me", nil))
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status %d, want 405", w.Code)
 	}

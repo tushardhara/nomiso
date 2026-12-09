@@ -123,8 +123,8 @@ func main() {
 		Addr: *listen,
 		// The CLI's API takes the same tokens as /mcp (PRD 9: nomiso login
 		// gets ordinary OAuth tokens for <public-url>/mcp).
-		Handler: server.New(server.Config{Signin: signins, OAuth: auth, API: auth.RequireBearer(api.New()), MCP: mcpHandler,
-			Web: pages}),
+		Handler: server.New(server.Config{Signin: signins, OAuth: auth,
+			API: auth.RequireBearer(api.New(api.Config{Store: st, Logf: log.Printf})), MCP: mcpHandler, Web: pages}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
