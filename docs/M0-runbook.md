@@ -21,7 +21,7 @@ When you're done, tell the agent **"tests done"**. It runs `go run ./m0/summariz
 
 ### 0.1 Finish the Codex hook test
 
-Done on 9 Dec 2026; the results are in `m0-results/hooks.md`. Repeat only to re-check a new Codex version.
+Done on 9 Dec 2026; the results are in `m0-results/hooks.md`. The probe hooks were removed when M0 closed: to re-check a new Codex version, restore `.codex/hooks.json` from git history first.
 
 In a linked git worktree, Codex reads the repo's hooks from the main checkout, not the worktree. Run this in a plain clone of `m0-stub`, or in a main checkout on `m0-stub`.
 
@@ -36,7 +36,7 @@ In a linked git worktree, Codex reads the repo's hooks from the main checkout, n
 
 ### 0.2 Claude Code interactive exit (1 minute)
 
-Done on 9 Dec 2026 (`reason: prompt_input_exit`, see `m0-results/hooks.md`).
+Done on 9 Dec 2026 (`reason: prompt_input_exit`, see `m0-results/hooks.md`). To repeat it, restore `.claude/settings.json` from git history first.
 
 1. At the repo root, run `claude`.
 2. Type `say hi in five words`.

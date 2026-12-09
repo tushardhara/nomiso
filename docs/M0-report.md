@@ -1,13 +1,13 @@
 # M0 report: capture feasibility
 
-**Status: interim (9 Dec 2026).** Done so far:
+**Status: M0 closed on 9 Dec 2026, founder run deferred.** Done:
 - docs verified,
 - stub built, tested and hosted (`docs/HOSTING.md`),
 - Claude Code and Codex hooks verified,
 - test kit written,
 - Tushar's solo pilot (runbook step 0): one Claude and one ChatGPT connector, one sync in each.
 
-The founder run with Akshay and Akhil has not happened. **Rows marked Yes hold for Tushar's account and plans only** (Claude Ultra, ChatGPT Pro). Everything else that depends on the run is marked untested. The gate verdict and the go/no-go decision come after that run.
+Tushar decided on 9 Dec 2026 to build M1 to M3 first and run the founder tests later (`docs/M0-runbook.md` steps 1 to 6, on the hosted stub or on M1). The founder run with Akshay and Akhil has not happened. **Rows marked Yes hold for Tushar's account and plans only** (Claude Ultra, ChatGPT Pro). Everything else that depends on the run is marked untested. The gate verdict and the go/no-go decision come after that run.
 
 ## Summary
 
@@ -83,14 +83,14 @@ Found while building and testing:
 
 ## Recommendation
 
-**Decision pending the founder run.** There is no gate evidence yet.
+**Decision (Tushar, 9 Dec 2026): proceed to M1 without waiting for the gate.** The pilot showed route A working in Claude (Ultra) and ChatGPT (Pro) for one founder. The gate itself is still open: it needs every founder's results, so the founder run must happen before daily use (M1's "done when").
 
-The planned decision depends on the result:
+What the founder run can still change:
 
 | If the founder run shows | Then |
 |---|---|
-| Route A in Claude passes 8/10 in under 30 s for all three | **Go** for M1, with route B as the ChatGPT route if ChatGPT can't write |
-| It fails for anyone, and the paste route also fails for them | Follow PRD section 17 and evaluate route E before M1 |
+| Route A in Claude passes 8/10 in under 30 s for all three | Nothing: M1 as built, with route B as the ChatGPT route for anyone whose plan can't write |
+| It fails for anyone, and the paste route also fails for them | Follow PRD section 17 and evaluate route E before daily use |
 
 Changes to the M1 plan, whatever the run shows:
 
@@ -136,8 +136,9 @@ Considered and not chosen: Google sign-in (no email service needed, but a Google
 
 ## Closing M0
 
-- **Remove the probe hooks** (`.claude/settings.json` and `.codex/hooks.json`) in the same PR that closes M0. Otherwise every session in this repo keeps writing payload files to `m0-results/raw/`.
-- Update the PRD to v0.3 with the corrections above before any M1 code, then merge.
+- **Done:** the probe hooks (`.claude/settings.json` and `.codex/hooks.json`) are removed in the PR that closes M0. `scripts/hook-probe.sh` stays for re-tests; the two files can be restored from git history.
+- **Next:** update the PRD to v0.3 with the corrections above before any M1 code.
+- The hosted stub keeps running for the deferred founder run. Remove it as in `docs/HOSTING.md` once that run is done.
 
 ## Limits of the sync test
 
