@@ -63,6 +63,11 @@ func TestFindsCredentials(t *testing.T) {
 		{"password=, unquoted with a digit", "pwd = hunter22", "password"},
 		{"password=, quoted word", `password = "letmein"`, "password"},
 		{"password=, sentence end", "connect with password=hunter2.", "password"},
+		// A .env line with an unquoted word is still a password.
+		{".env password, letters only", "password=letmein", "password"},
+		{".env PASSWORD, letters only", "PASSWORD=changeit", "password"},
+		{"pwd = word", "pwd = letmein", "password"},
+		{"password=, underscore and digits", "password=my_pass_2024", "password"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := Kinds(c.text)
@@ -102,6 +107,12 @@ func TestIgnoresOrdinaryText(t *testing.T) {
 		"pwd = os.getcwd()",
 		"password = request.form['password']",
 		"password = new_password",
+		"password = password",
+		"pwd = pwd",
+		"Here password = password.",
+		"PASSWD=passwd",
+		"password = self.password",
+		"password = config.db.password",
 		"api_key = os.environ['OPENAI_API_KEY']",
 		"token = get_token()",
 		"csrf_token = request.form['csrf_token']",

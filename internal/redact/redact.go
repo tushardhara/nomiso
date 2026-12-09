@@ -7,9 +7,10 @@
 // "risk-free" (docs/M0-notes.md, PRD correction 10). Where a shape alone is
 // too loose (hyphenated phrases after "sk-", prose after "password:",
 // numbers after "max_tokens="), the match must also look like a secret: a
-// digit, or a mix of letters and digits as random as a key's. A value that
-// reads as code (a call, an index, an attribute, or a bare name with no
-// digit, as in password = request.form['password']) is not a secret.
+// digit, or a mix of letters and digits as random as a key's. An unquoted
+// value that reads as code (a call, an index, a dotted path, a name with an
+// underscore, or the key's own name, as in password = request.form['password'])
+// is not a secret; an unquoted word is (PASSWORD=changeit in a .env file).
 //
 // Nothing here returns or logs the matched text: callers get the kind of
 // credential and its position only.
@@ -55,7 +56,7 @@ var patterns = []pattern{
 	// The group keeps the opening quote, so a quoted value reads as a
 	// literal.
 	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*=\s*(["']?[^\s"'&,;]{3,})`),
-		func(s string) bool { return notPlaceholder(s) && !looksLikeCode(s) }},
+		func(s string) bool { return notPlaceholder(s) && !looksLikeCode(s) && !passwordName(s) }},
 	// password: value in YAML or JSON. Prose ("password: rotate it monthly")
 	// has the same shape, so the value must hold a digit or a symbol.
 	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*:\s*(["']?[^\s"',;]{6,})`),
@@ -109,20 +110,35 @@ func looksRandom(s string) bool {
 
 func isLetter(r rune) bool { return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') }
 
-// codeName is a name or a dotted path of names with no digit: new_password,
-// None, os.environ, req.body.password.
-var codeName = regexp.MustCompile(`^[A-Za-z_]+(?:\.[A-Za-z_]+)*$`)
+// Code names, with no digit: a dotted path (os.environ, self.password) or a
+// name with an underscore (new_password, user_input).
+var (
+	dottedPath = regexp.MustCompile(`^[A-Za-z_]+(?:\.[A-Za-z_]+)+$`)
+	snakeName  = regexp.MustCompile(`^[A-Za-z]*_[A-Za-z_]*$`)
+)
 
 // looksLikeCode is true for an unquoted value that reads as code rather than
 // as a literal secret: one with a call or an index (os.getcwd(),
-// request.form['password']), or a name or attribute path with no digit. A
-// quoted value is a string literal, so never code; "hunter2" and "hunter2."
-// at the end of a sentence are not names of this kind, so they still count.
+// request.form['password']), a dotted path or a name with an underscore. A
+// quoted value is a string literal, so never code. A plain word is a
+// literal too (PASSWORD=changeit in a .env file), and so are "hunter2", a
+// name with a digit (my_pass_2024) and "hunter2." at the end of a sentence.
 func looksLikeCode(s string) bool {
 	if s == "" || s[0] == '"' || s[0] == '\'' {
 		return false
 	}
-	return strings.ContainsAny(s, "([") || codeName.MatchString(s)
+	return strings.ContainsAny(s, "([") || dottedPath.MatchString(s) || snakeName.MatchString(s)
+}
+
+// passwordName is true for an unquoted value that is itself one of the
+// password key names, as in password = password or pwd = pwd: a variable
+// holding the password, not the password.
+func passwordName(s string) bool {
+	switch strings.ToLower(strings.TrimRight(s, ".:!?")) {
+	case "password", "passwd", "pwd":
+		return true
+	}
+	return false
 }
 
 // notPlaceholder is false for values written in documentation in place of a
