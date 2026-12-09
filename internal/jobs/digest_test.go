@@ -55,7 +55,7 @@ func (p *people) exec(q string, args ...any) int64 {
 	return id
 }
 
-func (p *people) capture(name, source string, at time.Time, raw, ref string) int64 {
+func (p *people) capture(name, source, consent string, at time.Time, raw, ref string) int64 {
 	p.e.t.Helper()
 	p.n++
 	var r, sr any
@@ -66,7 +66,7 @@ func (p *people) capture(name, source string, at time.Time, raw, ref string) int
 		sr = ref
 	}
 	return p.exec(`INSERT INTO captures (person_id, source, source_ref, consent, idempotency_key, raw_text, created)
-		VALUES (?, ?, ?, 'explicit', ?, ?, ?)`, p.ids[name], source, sr, fmt.Sprintf("key-%d", p.n), r, ts(at))
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, p.ids[name], source, sr, consent, fmt.Sprintf("key-%d", p.n), r, ts(at))
 }
 
 // ent is one entry to seed. Its capture is made at created, from source
@@ -108,7 +108,12 @@ func (p *people) entry(name string, x ent) int64 {
 	if x.confirmedBy != "" {
 		confirmed = p.ids[x.confirmedBy]
 	}
-	c := p.capture(name, x.source, x.created, "", "")
+	// A draft is what an assistant saved unasked: consent none (PRD 10.1).
+	consent := "explicit"
+	if x.status == "draft" {
+		consent = "none"
+	}
+	c := p.capture(name, x.source, consent, x.created, "", "")
 	return p.exec(`INSERT INTO entries (capture_id, author_id, kind, evidence, title, body, detail, status,
 		confirmed_by, resolved, created, shared_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		c, p.ids[name], x.kind, x.evidence, x.title, x.body, detail, x.status, confirmed, x.resolved, ts(x.created), shared)
@@ -286,11 +291,14 @@ func TestDigestContentAndRecipients(t *testing.T) {
 	p.entry("ada", ent{title: "NEXT-PERIOD-TITLE", created: end, shared: &end})
 	p.entry("ada", ent{title: "BEFORE-PERIOD-TITLE", created: start.Add(-ms), shared: at(-24*time.Hour - ms)})
 	// Captures: raw text and source_ref never appear.
-	p.capture("ada", "web-paste", end.Add(-20*time.Minute), "PASTED-RAW-TEXT", "SOURCE-REF-TEXT")
-	p.capture("ada", "claude-code", end.Add(-10*time.Minute), "", "SOURCE-REF-TEXT")
-	p.capture("cy", "claude-code", end.Add(-72*time.Hour), "", "")
-	p.capture("cy", "codex", end.Add(30*time.Second), "", "") // after the period: not counted
-	p.capture("dee", "claude-code", end.Add(-time.Hour), "", "")
+	p.capture("ada", "web-paste", "explicit", end.Add(-20*time.Minute), "PASTED-RAW-TEXT", "SOURCE-REF-TEXT")
+	p.capture("ada", "claude-code", "explicit", end.Add(-10*time.Minute), "", "SOURCE-REF-TEXT")
+	p.capture("cy", "claude-code", "explicit", end.Add(-72*time.Hour), "", "")
+	p.capture("cy", "codex", "explicit", end.Add(30*time.Second), "", "") // after the period: not counted
+	p.capture("dee", "claude-code", "explicit", end.Add(-time.Hour), "", "")
+	// An unasked save: its time is not shown (ada's claude-code stays 19:50,
+	// and the draft above adds no claude-chat time).
+	p.capture("ada", "claude-code", "none", end.Add(-5*time.Minute), "", "")
 
 	fake := &mail.Fake{}
 	e.clock.Set(end.Add(time.Minute))
@@ -372,7 +380,7 @@ func TestDigestContentAndRecipients(t *testing.T) {
 func TestDigestEmptyDay(t *testing.T) {
 	e := newEnv(t)
 	p := addPeople(e, "ada", "bo")
-	p.capture("ada", "codex", e1.Add(-50*time.Hour), "", "")
+	p.capture("ada", "codex", "explicit", e1.Add(-50*time.Hour), "", "")
 	p.entry("ada", ent{status: "draft", title: "DRAFT-TITLE", created: e1.Add(-time.Hour)})
 	fake := &mail.Fake{}
 	e.clock.Set(e1.Add(time.Minute))
@@ -386,8 +394,10 @@ func TestDigestEmptyDay(t *testing.T) {
 	if len(sent) != 2 || sent[0].Subject != "Nōmiso digest, Wed 9 Dec 2026: nothing new" {
 		t.Fatalf("sent = %+v", sent)
 	}
-	// ada's only capture in the period made a draft: it counts as a capture.
-	if !strings.Contains(res.Digest.BodyMD, "- ada: captures received; last per source: claude-chat 9 Dec 19:00, codex 7 Dec 18:00") {
+	// ada's only capture in the period was an unasked save that made a
+	// draft: it is not shown, so nothing hints that the draft exists.
+	if !strings.Contains(res.Digest.BodyMD, "- ada: no captures received since 7 Dec 18:00; last per source: codex 7 Dec 18:00\n") ||
+		strings.Contains(res.Digest.BodyMD, "claude-chat") {
 		t.Fatalf("body:\n%s", res.Digest.BodyMD)
 	}
 }

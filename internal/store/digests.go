@@ -52,7 +52,8 @@ type SourceCapture struct {
 }
 
 // CaptureStatus is one enabled person's last capture per source before the
-// period end, by source name. Sources is empty if they never captured.
+// period end, by source name, not counting captures with consent 'none'.
+// Sources is empty if there are none.
 type CaptureStatus struct {
 	Person  string
 	Sources []SourceCapture
@@ -233,9 +234,12 @@ func digestEntries(ctx context.Context, tx *sql.Tx, start, end time.Time) ([]Dig
 
 // captureStatus reads each enabled person's last capture per source before
 // end. It reads only the source and the time: never source_ref or raw_text.
+// Captures with consent 'none' (things an assistant saved unasked, which
+// become drafts) are not counted: the digest goes to everyone, and their
+// time would tell the team a draft exists (PRD 10.1).
 func captureStatus(ctx context.Context, tx *sql.Tx, end time.Time) ([]CaptureStatus, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT p.name, c.source, MAX(c.created)
-		FROM people p LEFT JOIN captures c ON c.person_id = p.id AND c.created < ?
+		FROM people p LEFT JOIN captures c ON c.person_id = p.id AND c.created < ? AND c.consent != 'none'
 		WHERE p.disabled = 0
 		GROUP BY p.id, c.source
 		ORDER BY p.name, c.source`, fmtTime(end))
