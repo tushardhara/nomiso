@@ -102,8 +102,34 @@ Security gaps that are acceptable in the dummy-data stub and must be closed in M
 
 7. **Enforce scopes.** In the stub, a token with only `read` can still call `sync_research`. M1 checks `write` on every write tool. The stub doesn't, so that a client asking for less doesn't fail the test.
 8. **Accept only known redirect URIs at registration.** The stub accepts any client name and any https redirect, and shows that name on the sign-in page, so a crafted link could pose as Claude. M1 accepts only the documented Claude and ChatGPT callbacks, plus loopback for the CLI.
-9. **Harden sign-in.** Rate-limit sign-in attempts (PRD §9: 60 a minute per person, and stricter for failed logins). Store passphrases with bcrypt (PRD §6), not plain SHA-256 as the stub does.
+9. **Harden sign-in.** Rate-limit sign-in attempts (PRD §9: 60 a minute per person, and stricter for failed logins). The stub stores passphrases as plain SHA-256. M1 stores no passphrases at all, see "Sign-in decision for PRD v0.3" below.
 10. **Enforce `resource`.** The stub only logs it, deliberately, to see what clients send. M1 rejects a mismatch with `invalid_target`, and checks the token audience on every call.
+
+## Sign-in decision for PRD v0.3
+
+Decided by Tushar on 9 Dec 2026. It replaces the passphrase login in PRD §6 and §9. The M0 stub keeps its passphrases, because it is throwaway and M0 tests whether the assistants can connect, not how a person proves who they are.
+
+**M1 signs people in by email: a magic link and a 6-digit code in the same message.**
+
+- The person enters their email on the Nōmiso sign-in page. Only the three registered founder addresses are accepted. Any other address gets the same "check your email" page and no mail, so the page does not reveal who is registered.
+- The email carries a link and a 6-digit code. Either one completes the sign-in.
+- **Why the code as well:** the link may open in a different browser from the one that started the connector setup, for example the mail app on a phone while Claude is open on the laptop. The OAuth redirect would then land in the wrong browser and fail. Typing the code into the tab that is already open avoids that.
+- A link opened in a different browser only confirms the sign-in and tells the person to return to the first tab, which continues by itself. It never completes the OAuth redirect there.
+- Link and code are single use, expire after 10 minutes, and are stored only as hashes.
+- Limits: 5 emails an hour per address, 5 wrong codes per request, then the request is dead.
+- OAuth between the assistants and Nōmiso does not change. This is only the step where a person proves who they are. The web interface and `nomiso login` use the same step.
+
+What this changes in the PRD:
+
+| PRD v0.2 | PRD v0.3 |
+|---|---|
+| §6 `people.pass_hash` (bcrypt) | Removed. New table for pending sign-ins: email, link hash, code hash, expiry, attempts, the OAuth request it belongs to |
+| §9 "signs in once with their One Brain email and passphrase" | Email magic link plus code |
+| §3 prerequisites | Add: an email-sending service, and SPF and DKIM records on the domain so the mail is not treated as spam |
+| §14 delivery by Slack or SMTP | The same email service can send the digest |
+| §19 open questions | Add: which email-sending service |
+
+Considered and not chosen: Google sign-in (no email service needed, but a Google Cloud project and one more outside dependency) and passphrases (nothing to set up, but someone has to hand them out and the server has to store them).
 
 ## Closing M0
 
