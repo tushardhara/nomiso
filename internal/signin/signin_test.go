@@ -1,0 +1,483 @@
+package signin
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tushardhara/nomiso/internal/mail"
+	"github.com/tushardhara/nomiso/internal/store"
+)
+
+const publicURL = "https://nomiso.example.com"
+
+type env struct {
+	t      *testing.T
+	h      *Handler
+	st     *store.Store
+	mailer *mail.Fake
+	now    time.Time
+	logs   *bytes.Buffer
+	mu     sync.Mutex
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	e := &env{t: t, mailer: &mail.Fake{}, now: time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC), logs: &bytes.Buffer{}}
+	clock := func() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return e.now }
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "n.db"), store.WithClock(clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e.st = st
+	e.h = &Handler{Store: st, Mailer: e.mailer, PublicURL: publicURL, Now: clock,
+		Logf: func(f string, a ...any) { e.mu.Lock(); fmt.Fprintf(e.logs, f+"\n", a...); e.mu.Unlock() }}
+	if _, err := st.AddPerson(context.Background(), "ada", "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *env) advance(d time.Duration) { e.mu.Lock(); e.now = e.now.Add(d); e.mu.Unlock() }
+
+// browser keeps cookies by hand: httptest is plain HTTP and the cookies are Secure.
+type browser struct {
+	e       *env
+	cookies map[string]string
+}
+
+func (e *env) browser() *browser { return &browser{e: e, cookies: map[string]string{}} }
+
+func (b *browser) do(method, target string, form url.Values) *httptest.ResponseRecorder {
+	b.e.t.Helper()
+	var body *strings.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	} else {
+		body = strings.NewReader("")
+	}
+	r := httptest.NewRequest(method, publicURL+target, body)
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", publicURL)
+	}
+	for k, v := range b.cookies {
+		r.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
+	w := httptest.NewRecorder()
+	b.e.h.ServeHTTP(w, r)
+	for _, c := range w.Result().Cookies() {
+		if c.MaxAge < 0 {
+			delete(b.cookies, c.Name)
+		} else {
+			b.cookies[c.Name] = c.Value
+		}
+	}
+	b.e.h.Wait()
+	return w
+}
+
+func (b *browser) start(email string) *httptest.ResponseRecorder {
+	return b.do("POST", "/signin", url.Values{"email": {email}})
+}
+
+var (
+	codeRE = regexp.MustCompile(`\b(\d{6})\b`)
+	linkRE = regexp.MustCompile(`/signin/link\?t=([A-Za-z0-9_-]+)`)
+)
+
+func (e *env) lastMail() (code, token string) {
+	e.t.Helper()
+	m, ok := e.mailer.Last()
+	if !ok {
+		e.t.Fatal("no mail sent")
+	}
+	c, l := codeRE.FindStringSubmatch(m.Text), linkRE.FindStringSubmatch(m.Text)
+	if c == nil || l == nil {
+		e.t.Fatalf("mail without code or link: %q", m.Text)
+	}
+	return c[1], l[1]
+}
+
+func wantSession(t *testing.T, b *browser, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+		t.Fatalf("status %d location %q body %s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+	tok := b.cookies[SessionCookie]
+	if tok == "" {
+		t.Fatal("no session cookie")
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: SessionCookie, Value: tok})
+	if p, ok := b.e.h.SessionPerson(r); !ok || p.Name != "ada" {
+		t.Fatalf("session person = %+v, %v", p, ok)
+	}
+}
+
+func TestCodeSignsIn(t *testing.T) {
+	e := newEnv(t)
+	b := e.browser()
+	b.start(" ADA@example.com ")
+	code, _ := e.lastMail()
+	if m, _ := e.mailer.Last(); m.To != "ada@example.com" || m.IdempotencyKey == "" {
+		t.Fatalf("mail = %+v", m)
+	}
+	w := b.do("POST", "/signin/code", url.Values{"code": {code[:3] + " " + code[3:]}})
+	wantSession(t, b, w)
+
+	// Single use.
+	w = b.do("POST", "/signin/code", url.Values{"code": {code}})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("reused code: status %d", w.Code)
+	}
+}
+
+func TestUnknownAddressLooksTheSame(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.st.AddPerson(context.Background(), "bo", "bo@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.DisablePerson(context.Background(), "bo"); err != nil {
+		t.Fatal(err)
+	}
+	strip := regexp.MustCompile(`nonce[-=]"?[A-Za-z0-9_-]+`)
+	type step struct {
+		method, path string
+		form         url.Values
+	}
+	wrong := url.Values{"code": {"000000"}}
+	steps := []step{
+		{"POST", "/signin", nil}, // filled in per address below
+		{"GET", "/signin/status", nil},
+		{"POST", "/signin/continue", nil},
+		{"POST", "/signin/code", wrong},
+		{"POST", "/signin/code", wrong},
+		{"POST", "/signin/code", wrong},
+		{"POST", "/signin/code", wrong},
+		{"GET", "/signin/status", nil},
+		{"POST", "/signin/code", wrong},
+		{"GET", "/signin/status", nil},
+	}
+	walk := func(email string) []string {
+		b := e.browser()
+		var out []string
+		for i, st := range steps {
+			form := st.form
+			if i == 0 {
+				form = url.Values{"email": {email}}
+			}
+			w := b.do(st.method, st.path, form)
+			out = append(out, fmt.Sprintf("%d %v %s", w.Code, w.Header().Get("Set-Cookie") != "", strip.ReplaceAllString(w.Body.String(), "nonce")))
+		}
+		return out
+	}
+	// The known address's real code is never typed: "000000" is wrong for
+	// all three unless the random code happens to be 000000, so re-roll.
+	var known []string
+	for {
+		known = walk("ada@example.com")
+		if code, _ := e.lastMail(); code != "000000" {
+			break
+		}
+	}
+	for _, other := range []string{"nobody@example.com", "bo@example.com"} {
+		got := walk(other)
+		for i := range known {
+			if got[i] != known[i] {
+				t.Fatalf("%s differs from a registered address at step %d (%s %s):\nknown: %s\nother: %s",
+					other, i, steps[i].method, steps[i].path, known[i], got[i])
+			}
+		}
+	}
+	if n := len(e.mailer.Sent()); n < 1 {
+		t.Fatal("no mail for the registered address")
+	}
+	for _, m := range e.mailer.Sent() {
+		if m.To != "ada@example.com" {
+			t.Fatalf("mail sent to %s", m.To)
+		}
+	}
+
+	// Expiry looks the same too.
+	kb, ub := e.browser(), e.browser()
+	kb.start("ada@example.com")
+	ub.start("nobody@example.com")
+	e.advance(TTL + time.Second)
+	for _, path := range []string{"/signin/status"} {
+		if k, u := kb.do("GET", path, nil).Body.String(), ub.do("GET", path, nil).Body.String(); k != u {
+			t.Fatalf("expiry differs: %s vs %s", k, u)
+		}
+	}
+	k, u := kb.do("POST", "/signin/code", wrong), ub.do("POST", "/signin/code", wrong)
+	if k.Code != u.Code || k.Body.String() != u.Body.String() {
+		t.Fatalf("expired code differs: %d %s vs %d %s", k.Code, k.Body, u.Code, u.Body)
+	}
+}
+
+func TestDecoysDoNotCountTowardsTheLimit(t *testing.T) {
+	e := newEnv(t)
+	for range 10 {
+		e.browser().start("nobody@example.com")
+	}
+	e.browser().start("ada@example.com")
+	if n := len(e.mailer.Sent()); n != 1 {
+		t.Fatalf("mails = %d", n)
+	}
+}
+
+func TestServerWideCap(t *testing.T) {
+	e := newEnv(t)
+	for i := range MaxSigninsPerHour {
+		if _, err := e.st.CreateSignin(context.Background(), store.NewSignin{
+			Email: "x@example.com", LinkHash: fmt.Sprint("l", i), CodeHash: "c", BrowserHash: "b", Decoy: true, TTL: TTL,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k, u := e.browser().start("ada@example.com"), e.browser().start("nobody@example.com")
+	if k.Code != http.StatusTooManyRequests || k.Body.String() != u.Body.String() || len(e.mailer.Sent()) != 0 {
+		t.Fatalf("over the cap: %d, same body %v, mails %d", k.Code, k.Body.String() == u.Body.String(), len(e.mailer.Sent()))
+	}
+}
+
+func TestNewestEmailWinsInTheSameTab(t *testing.T) {
+	e := newEnv(t)
+	b := e.browser()
+	b.start("ada@example.com")
+	first, _ := e.lastMail()
+	token := b.cookies[browserCookie]
+	b.start("ada@example.com")
+	second, _ := e.lastMail()
+	if b.cookies[browserCookie] != token {
+		t.Fatal("asking again replaced the browser token")
+	}
+	if first == second {
+		t.Skip("same random code twice")
+	}
+	if w := b.do("POST", "/signin/code", url.Values{"code": {first}}); w.Code != http.StatusOK {
+		t.Fatalf("older code: %d", w.Code)
+	}
+	wantSession(t, b, b.do("POST", "/signin/code", url.Values{"code": {second}}))
+}
+
+func TestDisabledPersonGetsNoMail(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.st.DisablePerson(context.Background(), "ada"); err != nil {
+		t.Fatal(err)
+	}
+	e.browser().start("ada@example.com")
+	if len(e.mailer.Sent()) != 0 {
+		t.Fatal("mail sent to a disabled person")
+	}
+}
+
+func TestFiveWrongCodesKill(t *testing.T) {
+	e := newEnv(t)
+	b := e.browser()
+	b.start("ada@example.com")
+	code, _ := e.lastMail()
+	wrong := "000000"
+	if code == wrong {
+		wrong = "111111"
+	}
+	for i := 1; i <= 4; i++ {
+		w := b.do("POST", "/signin/code", url.Values{"code": {wrong}})
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), fmt.Sprintf("%d tries left", 5-i)) {
+			t.Fatalf("wrong code %d: status %d body %s", i, w.Code, w.Body)
+		}
+	}
+	w := b.do("POST", "/signin/code", url.Values{"code": {wrong}})
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Too many wrong codes") {
+		t.Fatalf("fifth wrong code: %d %s", w.Code, w.Body)
+	}
+	if w := b.do("POST", "/signin/code", url.Values{"code": {code}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("right code after death: %d", w.Code)
+	}
+	if _, ok := b.cookies[SessionCookie]; ok {
+		t.Fatal("session after a dead sign-in")
+	}
+}
+
+func TestExpiry(t *testing.T) {
+	e := newEnv(t)
+	b := e.browser()
+	b.start("ada@example.com")
+	code, token := e.lastMail()
+	e.advance(TTL + time.Second)
+	if w := b.do("POST", "/signin/code", url.Values{"code": {code}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "expired") {
+		t.Fatalf("expired code: %d %s", w.Code, w.Body)
+	}
+	if w := b.do("POST", "/signin/link", url.Values{"t": {token}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("expired link: %d", w.Code)
+	}
+	if w := b.do("GET", "/signin/status", nil); !strings.Contains(w.Body.String(), `"expired"`) {
+		t.Fatalf("status = %s", w.Body)
+	}
+}
+
+func TestHourlyEmailLimit(t *testing.T) {
+	e := newEnv(t)
+	for range MaxEmailsPerHour + 2 {
+		e.browser().start("ada@example.com")
+		e.advance(time.Minute)
+	}
+	if n := len(e.mailer.Sent()); n != MaxEmailsPerHour {
+		t.Fatalf("mails in an hour = %d, want %d", n, MaxEmailsPerHour)
+	}
+	e.advance(time.Hour)
+	e.browser().start("ada@example.com")
+	if n := len(e.mailer.Sent()); n != MaxEmailsPerHour+1 {
+		t.Fatalf("after an hour: %d mails", n)
+	}
+}
+
+func TestLinkInSameBrowser(t *testing.T) {
+	e := newEnv(t)
+	b := e.browser()
+	b.start("ada@example.com")
+	_, token := e.lastMail()
+
+	// The GET only shows a button: a mail scanner fetching it changes nothing.
+	w := b.do("GET", "/signin/link?t="+token, nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Confirm sign-in") {
+		t.Fatalf("link page: %d %s", w.Code, w.Body)
+	}
+	if st, _ := e.st.SigninState(context.Background(), hash(b.cookies[browserCookie])); st != "pending" {
+		t.Fatalf("GET changed state to %s", st)
+	}
+	wantSession(t, b, b.do("POST", "/signin/link", url.Values{"t": {token}}))
+}
+
+func TestLinkInOtherBrowserConfirmsFirstTab(t *testing.T) {
+	e := newEnv(t)
+	first, phone := e.browser(), e.browser()
+	first.start("ada@example.com")
+	_, token := e.lastMail()
+
+	if w := first.do("GET", "/signin/status", nil); !strings.Contains(w.Body.String(), `"pending"`) {
+		t.Fatalf("status before = %s", w.Body)
+	}
+	if w := first.do("POST", "/signin/continue", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Not confirmed yet") {
+		t.Fatalf("continue before confirm: %d %s", w.Code, w.Body)
+	}
+
+	w := phone.do("POST", "/signin/link", url.Values{"t": {token}})
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Go back to the tab") {
+		t.Fatalf("phone confirm: %d %s", w.Code, w.Body)
+	}
+	if _, ok := phone.cookies[SessionCookie]; ok {
+		t.Fatal("the other browser got a session")
+	}
+	if w := first.do("GET", "/signin/status", nil); !strings.Contains(w.Body.String(), `"confirmed"`) {
+		t.Fatalf("status after = %s", w.Body)
+	}
+	wantSession(t, first, first.do("POST", "/signin/continue", nil))
+
+	// The link is spent.
+	if w := phone.do("POST", "/signin/link", url.Values{"t": {token}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("second use of link: %d", w.Code)
+	}
+}
+
+func TestNoLinkOrCodeInLogs(t *testing.T) {
+	e := newEnv(t)
+	e.mailer.Err = errors.New("resend down")
+	b := e.browser()
+	b.start("ada@example.com")
+	e.mailer.Err = nil
+	b2 := e.browser()
+	b2.start("ada@example.com")
+	code, token := e.lastMail()
+	b2.do("POST", "/signin/code", url.Values{"code": {"999999"}})
+	b2.do("POST", "/signin/code", url.Values{"code": {code}})
+
+	logs := e.logs.String()
+	if !strings.Contains(logs, "resend down") {
+		t.Fatalf("expected the send failure in the log, got %q", logs)
+	}
+	if strings.Contains(logs, code) || strings.Contains(logs, token) || strings.Contains(logs, b.cookies[browserCookie]) {
+		t.Fatalf("log leaks a secret: %q", logs)
+	}
+	var stored int
+	e.st.DB.QueryRow(`SELECT COUNT(*) FROM signins WHERE code_hash = ? OR link_hash = ?`, code, token).Scan(&stored)
+	if stored != 0 {
+		t.Fatal("plain code or link stored")
+	}
+}
+
+func TestCrossOriginPostRefused(t *testing.T) {
+	e := newEnv(t)
+	r := httptest.NewRequest("POST", publicURL+"/signin", strings.NewReader("email=ada%40example.com"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", "https://evil.example.net")
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	e.h.Wait()
+	if w.Code != http.StatusForbidden || len(e.mailer.Sent()) != 0 {
+		t.Fatalf("cross-origin post: %d, mails %d", w.Code, len(e.mailer.Sent()))
+	}
+}
+
+func TestOAuthRequestIsHandedBack(t *testing.T) {
+	e := newEnv(t)
+	var gotRaw string
+	var gotPerson store.Person
+	e.h.Describe = func(raw string) (string, error) {
+		if raw != `{"client":"claude"}` {
+			return "", errors.New("bad request")
+		}
+		return "Claude", nil
+	}
+	e.h.Complete = func(w http.ResponseWriter, r *http.Request, p store.Person, raw string) {
+		gotRaw, gotPerson = raw, p
+		w.WriteHeader(http.StatusFound)
+	}
+	b := e.browser()
+
+	// A tampered request is refused before any mail goes out.
+	if w := b.do("POST", "/signin", url.Values{"email": {"ada@example.com"}, "oauth_request": {`{"client":"evil"}`}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("tampered request: %d", w.Code)
+	}
+	if len(e.mailer.Sent()) != 0 {
+		t.Fatal("mail sent for a refused request")
+	}
+
+	w := b.do("POST", "/signin", url.Values{"email": {"ada@example.com"}, "oauth_request": {`{"client":"claude"}`}})
+	if !strings.Contains(w.Body.String(), "<strong>Claude</strong> wants to connect") {
+		t.Fatalf("wait page does not name the client: %s", w.Body)
+	}
+	code, _ := e.lastMail()
+	b.do("POST", "/signin/code", url.Values{"code": {code}})
+	if gotRaw != `{"client":"claude"}` || gotPerson.Name != "ada" {
+		t.Fatalf("Complete got %q for %+v", gotRaw, gotPerson)
+	}
+	if _, ok := b.cookies[SessionCookie]; ok {
+		t.Fatal("OAuth sign-in also created a web session")
+	}
+}
+
+func TestRandomCodeShape(t *testing.T) {
+	seen := map[string]bool{}
+	for range 200 {
+		c := randomCode()
+		if len(c) != 6 || strings.Trim(c, "0123456789") != "" {
+			t.Fatalf("code %q", c)
+		}
+		seen[c] = true
+	}
+	if len(seen) < 190 {
+		t.Fatalf("only %d distinct codes in 200", len(seen))
+	}
+}

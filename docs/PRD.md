@@ -162,6 +162,7 @@ CREATE TABLE signins (                  -- pending email sign-ins (§9.1)
   link_hash TEXT UNIQUE NOT NULL,       -- sha256 of the link token
   code_hash TEXT NOT NULL,              -- sha256 of the 6-digit code. Plain link and code are never stored
   oauth_request TEXT,                   -- the OAuth authorize request this sign-in belongs to (JSON), if any
+  browser_hash TEXT,                    -- sha256 of a cookie token in the tab that started it, so that tab can continue by itself
   attempts INTEGER NOT NULL DEFAULT 0,  -- wrong codes. After 5 the request is dead
   state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','confirmed','used','dead')),
   expires TEXT NOT NULL,                -- 10 minutes after creation. Single use
@@ -397,6 +398,7 @@ Decided by Tushar on 9 Dec 2026 (`docs/M0-report.md`). It replaces passphrases. 
 - A link opened in a different browser only confirms the sign-in and tells the person to return to the first tab, which continues by itself. It never completes the OAuth redirect there.
 - Link and code are single use, expire after 10 minutes, and are stored only as hashes (`signins`, section 6).
 - Limits: 5 emails an hour per address, and 5 wrong codes per request, after which the request is dead.
+- Built in M1 (choices the decision left open): a web session lasts 30 days with scope `read write`; the server accepts at most 500 sign-in requests an hour in total and answers "try later" to everyone beyond that; a request for an unknown, disabled or over-limit address is stored as a decoy that behaves like a real one but can never complete, so no page reveals who is registered; the emailed link's page only shows a confirm button, so mail scanners that fetch links cannot confirm a sign-in.
 
 Considered and not chosen: Google sign-in (no email service needed, but a Google Cloud project and one more outside dependency) and passphrases (nothing to set up, but someone has to hand them out and the server has to store them).
 
@@ -750,6 +752,9 @@ About 60 entries across 8 threads from three fictional authors, containing: one 
 8. Which model writes the daily digest and the meeting brief: the small one or the stronger one? The 9 Dec decision covers extraction, `place`, `refresh` and `review` only.
 9. When do daily use and the trial (M4) start? The founder run now follows M3. §2.3 started daily use at M1 because thread and synthesis prompts cannot be tuned without real entries. Until the founder run, M2 and M3 prompts are tuned on the seeded dataset only.
 10. Codex hooks at user level. Section 11.1 allows installing Codex hooks at user level, but standing consent (section 10.1) is given per repo. If the hooks are installed at user level, how does capture stay limited to the repos the person chose?
+11. Sign-in risks left by 9.1, found while building it in M1:
+    - **Unsolicited confirm.** Anyone who knows a founder's address can start a sign-in in their own browser. If the founder then opens the email and clicks "Confirm sign-in", the other browser is signed in (or their Claude is connected). The confirm page says to confirm only a sign-in you just started, and shows when it was asked for. Options: keep it; or drop the cross-browser confirm, so the link only works in the browser that asked and the code is the only cross-device route.
+    - **Guess budget.** 5 emails an hour with 5 wrong codes each allow 25 guesses an hour at a 1-in-a-million code. Kept up for a year, that is roughly a 20% chance of one success, and the founder gets 5 sign-in emails every hour meanwhile. Options: keep it; or add a daily cap of wrong codes per address, at the cost that someone can then lock a founder out of sign-in for a day.
 
 ## Appendix A: assistant instruction (same for Claude and ChatGPT)
 
