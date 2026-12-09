@@ -115,7 +115,7 @@ type retryState struct {
 }
 
 type flushStats struct {
-	summarised, uploaded, duplicates, empty, waiting, retrying, parked, dropped, droppedEntries int
+	summarised, uploaded, duplicates, empty, waiting, retrying, parked, dropped, droppedEntries, kept int
 }
 
 type flusher struct {
@@ -201,6 +201,7 @@ func (f *flusher) report() {
 		{s.parked, "parked in " + f.paths.parked()},
 		{s.dropped, "dropped: their repo is no longer opted in"},
 		{s.droppedEntries, "summarised entries left out as invalid or beyond 3 per segment"},
+		{s.kept, "kept unsent: " + f.paths.reposFile() + " is missing"},
 	} {
 		if l.n > 0 {
 			fmt.Fprintf(f.env.Stdout, "  %d %s\n", l.n, l.what)
@@ -233,6 +234,10 @@ func (f *flusher) run(ctx context.Context) error {
 		}
 		for _, c := range b.Chunks {
 			taken[c] = true
+		}
+		if f.repos.missing {
+			f.stats.kept++
+			continue
 		}
 		if _, ok := f.repos.find(b.RepoRoot); !ok {
 			f.drop(append(b.Chunks, de.Name()), b.Source+"_"+b.Session)
@@ -275,6 +280,10 @@ func (f *flusher) run(ctx context.Context) error {
 
 // session summarises one session's chunks if it is ready.
 func (f *flusher) session(ctx context.Context, key string, chunks []spoolChunk) {
+	if f.repos.missing {
+		f.stats.kept++
+		return
+	}
 	repo, ok := f.repos.find(chunks[0].h.RepoRoot)
 	if !ok {
 		names := make([]string, len(chunks))

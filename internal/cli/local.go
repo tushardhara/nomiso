@@ -138,6 +138,10 @@ func (l *localLog) Printf(format string, args ...any) {
 // of its main checkout, so its linked worktrees are included.
 type optIn struct {
 	Repos []optInRepo `json:"repos"`
+	// missing: there is no repos.json. Capture then does nothing, and flush
+	// keeps what is spooled rather than read that as every repo opted out
+	// (a launchd job with another XDG_CONFIG_HOME, say).
+	missing bool
 }
 
 type optInRepo struct {
@@ -151,7 +155,7 @@ func loadOptIn(p localPaths) (optIn, error) {
 	var o optIn
 	err := readJSON(p.reposFile(), &o)
 	if errors.Is(err, fs.ErrNotExist) {
-		return optIn{}, nil
+		return optIn{missing: true}, nil
 	}
 	return o, err
 }

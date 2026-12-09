@@ -416,9 +416,12 @@ func TestCaptureRecursionGuard(t *testing.T) {
 	}
 }
 
+// Lines written while capture is paused are never captured, not even after
+// resume: the checkpoint moves past them (PRD 10.2).
 func TestPauseAndResume(t *testing.T) {
 	c := newCapEnv(t)
-	tr := c.transcript("a.jsonl", ccUser("hi"))
+	tr := c.transcript("a.jsonl", ccUser("before the pause"))
+	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
 	if code := Run(t.Context(), []string{"pause", "--for", "2h"}, c.env(nil)); code != 0 {
 		t.Fatalf("pause: exit %d, %s", code, c.stderr)
 	}
@@ -426,29 +429,75 @@ func TestPauseAndResume(t *testing.T) {
 		t.Fatalf("pause said %q", c.stdout)
 	}
 	c.stdout.Reset()
+	appendFile(t, tr, ccUser("my medical appointment")+"\n")
 	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
-	if n := len(c.spoolFiles(".chunk")); n != 0 {
+	if n := len(c.spoolFiles(".chunk")); n != 1 {
 		t.Fatalf("%d chunks while paused", n)
 	}
 	c.clock.advance(2*time.Hour + time.Second) // the pause ran out
+	appendFile(t, tr, ccUser("after the pause")+"\n")
 	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
-	if n := len(c.spoolFiles(".chunk")); n != 1 {
-		t.Fatalf("%d chunks after the pause ended", n)
+	chunks := c.spoolFiles(".chunk")
+	if len(chunks) != 2 {
+		t.Fatalf("%d chunks after the pause ended", len(chunks))
 	}
-	appendFile(t, tr, ccUser("more")+"\n")
+	var after string
+	for _, n := range chunks {
+		if _, body := c.chunk(n); !strings.Contains(body, "before the pause") {
+			after = body
+		}
+	}
+	if strings.Contains(after, "medical") || !strings.Contains(after, "after the pause") {
+		t.Fatalf("chunk after the pause: %q", after)
+	}
+
 	Run(t.Context(), []string{"pause"}, c.env(nil))
+	appendFile(t, tr, ccUser("during the second pause")+"\n")
 	c.clock.advance(1000 * time.Hour)
 	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
-	if n := len(c.spoolFiles(".chunk")); n != 1 {
+	if n := len(c.spoolFiles(".chunk")); n != 2 {
 		t.Fatalf("%d chunks while paused indefinitely", n)
 	}
 	Run(t.Context(), []string{"resume"}, c.env(nil))
+	appendFile(t, tr, ccUser("after resume")+"\n")
 	c.run(claudeStop(sess, tr, c.repo, "x"), "capture")
-	if n := len(c.spoolFiles(".chunk")); n != 2 {
-		t.Fatalf("%d chunks after resume", n)
+	chunks = c.spoolFiles(".chunk")
+	if len(chunks) != 3 {
+		t.Fatalf("%d chunks after resume", len(chunks))
+	}
+	for _, n := range chunks {
+		if _, body := c.chunk(n); strings.Contains(body, "during the second pause") {
+			t.Fatalf("paused line captured in %s", n)
+		}
 	}
 	if code := Run(t.Context(), []string{"pause", "--for", "soon"}, c.env(nil)); code == 0 {
 		t.Fatal("pause --for soon accepted")
+	}
+}
+
+// One line longer than the capture window (an embedded file, say) is left
+// out instead of stalling the session.
+func TestCaptureSkipsHugeLine(t *testing.T) {
+	c := newCapEnv(t)
+	tr := c.transcript("a.jsonl", ccUser("short"))
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture")
+	appendFile(t, tr, `{"type":"user","blob":"`+strings.Repeat("z", maxChunk+10)+`"}`+"\n"+ccUser("after the blob")+"\n")
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture") // skips one window
+	c.run(claudeStop(sess, tr, c.repo, ""), "capture") // the blob's tail and the next line
+	chunks := c.spoolFiles(".chunk")
+	if len(chunks) != 2 {
+		t.Fatalf("chunks %v", chunks)
+	}
+	_, body := c.chunk(chunks[1])
+	if !strings.Contains(body, "after the blob") || len(body) > 1000 {
+		t.Fatalf("second chunk is %d bytes", len(body))
+	}
+	recs, skipped := renderTranscript([]byte(body))
+	if len(recs) != 1 || recs[0] != "User: after the blob" || skipped != 1 {
+		t.Fatalf("records %q, skipped %d", recs, skipped)
+	}
+	if !strings.Contains(c.logText(), "longer than") {
+		t.Fatalf("log %s", c.logText())
 	}
 }
 

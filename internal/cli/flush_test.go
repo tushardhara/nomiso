@@ -56,12 +56,9 @@ func newFlushEnv(t *testing.T) *flushEnv {
 	if _, err := os.Stat("/bin/sh"); err != nil {
 		t.Skip("needs /bin/sh for the fake summariser")
 	}
-	f := &flushEnv{capEnv: newCapEnv(t), fake: t.TempDir()}
-	script := filepath.Join(f.fake, "summarize.sh")
-	if err := os.WriteFile(script, []byte(summarizerScript), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("FAKE_SUMMARIZER_DIR", f.fake) // reaches the script through os.Environ
+	f := &flushEnv{capEnv: newCapEnv(t)}
+	var script string
+	f.fake, script = fakeSummarizer(t)
 	f.config(localConfig{SummarizerCmd: []string{script, "-p", promptArg}, SummarizerTimeoutSeconds: 10})
 
 	// The real ingest handler and store, behind a stand-in for RequireBearer
@@ -115,6 +112,19 @@ func newFlushEnv(t *testing.T) *flushEnv {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// fakeSummarizer writes the fake summariser script; the directory it
+// records into reaches it through the process environment.
+func fakeSummarizer(t *testing.T) (dir, script string) {
+	t.Helper()
+	dir = t.TempDir()
+	script = filepath.Join(dir, "summarize.sh")
+	if err := os.WriteFile(script, []byte(summarizerScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_SUMMARIZER_DIR", dir)
+	return dir, script
 }
 
 func (f *flushEnv) config(c localConfig) {
@@ -449,6 +459,109 @@ func TestFlushSkipsRepoNoLongerOptedIn(t *testing.T) {
 	}
 	if !strings.Contains(f.stdout.String(), "no longer opted in") {
 		t.Fatalf("stdout %s", f.stdout)
+	}
+}
+
+// No repos.json at all (a launchd job with another XDG_CONFIG_HOME, say)
+// is not an opt-out: the spool is kept, unsent.
+func TestFlushKeepsSpoolWithoutReposFile(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"Warming helps","body":"It does."}]`)
+	if err := os.Remove(f.paths.reposFile()); err != nil {
+		t.Fatal(err)
+	}
+	f.flush()
+	if f.calls() != 0 || len(f.posts()) != 0 || len(f.spoolFiles(".chunk")) != 2 {
+		t.Fatalf("calls %d, posts %d, spool %v", f.calls(), len(f.posts()), f.spoolFiles(""))
+	}
+	if !strings.Contains(f.stdout.String(), "repos.json is missing") {
+		t.Fatalf("stdout %s", f.stdout)
+	}
+	// A batch waiting for upload is kept too.
+	f.optIn(optInRepo{Root: f.repo})
+	f.srv.Close()
+	f.flush()
+	os.Remove(f.paths.reposFile())
+	f.clock.advance(time.Hour)
+	f.flush()
+	if len(f.spoolFiles(".batch")) != 1 || len(f.spoolFiles(".chunk")) != 2 {
+		t.Fatalf("spool %v", f.spoolFiles(""))
+	}
+}
+
+// The whole way, with nothing injected: nomiso login (email sign-in and
+// OAuth on the test server), capture from a hook payload, flush, and the
+// real RequireBearer in front of POST /api/captures. The token login gets
+// must carry the write scope.
+func TestCaptureFlushAfterLogin(t *testing.T) {
+	s := newTestServer(t)
+	c := s.newCLI()
+	c.login()
+
+	home := t.TempDir()
+	c.getenv["XDG_STATE_HOME"] = filepath.Join(home, "state")
+	c.getenv["XDG_CONFIG_HOME"] = filepath.Join(home, "config")
+	paths, err := pathsFor(func(k string) string { return c.getenv[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(home, "brain")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(paths.reposFile(), optIn{Repos: []optInRepo{{Root: repo}}}); err != nil {
+		t.Fatal(err)
+	}
+	fake, script := fakeSummarizer(t)
+	if err := writeJSON(paths.configFile(), localConfig{SummarizerCmd: []string{script, promptArg}}); err != nil {
+		t.Fatal(err)
+	}
+	reply := `[{"kind":"finding","evidence":"tested","title":"Warming cuts p95","body":"300 ms to 120 ms."}]`
+	if err := os.WriteFile(filepath.Join(fake, "reply"), []byte(reply), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := filepath.Join(home, "t.jsonl")
+	if err := os.WriteFile(tr, []byte(ccUser("Why is p95 high?")+"\n"+ccAssistant("Warming cut it to 120 ms.")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	capture := func(payload map[string]any) {
+		raw, _ := json.Marshal(payload)
+		env := c.env(nil)
+		env.Stdin = strings.NewReader(string(raw))
+		if code := Run(t.Context(), []string{"capture"}, env); code != 0 {
+			t.Fatalf("capture exit %d", code)
+		}
+	}
+	capture(claudeEnd(sess, tr, repo, "prompt_input_exit"))
+	c.stdout = syncBuf{}
+	if code := c.run(nil, "flush"); code != 0 {
+		t.Fatalf("flush exit %d: %s %s", code, c.stdout.String(), c.stderr.String())
+	}
+	if !strings.Contains(c.stdout.String(), "1 entries uploaded") {
+		t.Fatalf("flush said %s", c.stdout.String())
+	}
+	var author, status, consent, source string
+	if err := s.st.DB.QueryRow(`SELECT p.name, e.status, c.consent, c.source FROM entries e JOIN captures c ON c.id = e.capture_id
+		JOIN people p ON p.id = e.author_id`).Scan(&author, &status, &consent, &source); err != nil {
+		t.Fatal(err)
+	}
+	if author != "ada" || status != "shared" || consent != "standing" || source != "claude-code" {
+		t.Fatalf("stored %s %s %s %s", author, status, consent, source)
+	}
+
+	// Two hours on, the access token has expired: flush refreshes it.
+	c.clock.advance(2 * time.Hour)
+	s.clock.advance(2 * time.Hour)
+	appendFile(t, tr, ccUser("And the pool?")+"\n")
+	capture(claudeEnd(sess, tr, repo, "other"))
+	os.WriteFile(filepath.Join(fake, "reply"), []byte(`[{"kind":"finding","evidence":"observation","title":"Pool is fine","body":"No waits."}]`), 0o600)
+	c.stdout = syncBuf{}
+	if code := c.run(nil, "flush"); code != 0 || !strings.Contains(c.stdout.String(), "1 entries uploaded") {
+		t.Fatalf("flush after expiry: exit %d: %s %s", code, c.stdout.String(), c.stderr.String())
+	}
+	if s.grants("refresh_token") != 1 {
+		t.Fatalf("%d refreshes", s.grants("refresh_token"))
 	}
 }
 

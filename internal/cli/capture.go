@@ -145,9 +145,6 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return errors.New("the hook payload is not JSON")
 	}
-	if paused, _ := isPaused(paths, env.Now()); paused {
-		return nil
-	}
 	switch p.HookEventName {
 	case "Stop", "SessionEnd":
 	default:
@@ -196,8 +193,24 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 	if p.HookEventName == "Stop" {
 		h.LastMessage = p.LastAssistantMessage
 	}
+	save := func() error {
+		cp.Transcript, cp.Updated = p.TranscriptPath, env.Now().UTC()
+		if err := writeJSON(cpPath, cp); err != nil {
+			return fmt.Errorf("saving the checkpoint: %w", err)
+		}
+		return nil
+	}
 
-	body, err := readNew(p.TranscriptPath, &cp, log, key)
+	// Paused (PRD 10.2): what is written now is never captured, so the
+	// checkpoint moves past it, and nothing is spooled.
+	if paused, _ := isPaused(paths, env.Now()); paused {
+		if err := skipToEnd(p.TranscriptPath, &cp, log, key); err != nil {
+			return nil // no transcript: nothing to skip
+		}
+		return save()
+	}
+
+	body, skipped, err := readNew(p.TranscriptPath, &cp, log, key)
 	if err != nil {
 		// Transcript missing or unreadable (PRD 11.3): fall back to the final
 		// reply, once per distinct reply.
@@ -206,6 +219,10 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 	}
 	if time.Now().After(deadline) {
 		return errLate
+	}
+	if skipped > 0 {
+		cp.Offset += skipped
+		return save()
 	}
 	h.Gen, h.Start, h.End = cp.Gen, cp.Offset, cp.Offset+int64(len(body))
 	h.Lines = bytes.Count(body, []byte{'\n'})
@@ -218,48 +235,87 @@ func capture(env Env, paths localPaths, log *localLog, args []string, raw []byte
 	}
 	// The chunk is on disk before the checkpoint moves, so a crash in
 	// between rewrites the same chunk (same name, same bytes) next time.
-	cp.Transcript, cp.Offset, cp.Updated = p.TranscriptPath, h.End, env.Now().UTC()
-	if err := writeJSON(cpPath, cp); err != nil {
-		return fmt.Errorf("saving the checkpoint: %w", err)
-	}
-	return nil
+	cp.Offset = h.End
+	return save()
 }
 
-// readNew returns the transcript bytes after the checkpoint, up to and
-// including the last complete line; a partial last line waits for the next
-// event (PRD 11.2). A transcript shorter than the checkpoint, or a different
-// file, starts a new generation from 0.
-func readNew(path string, cp *checkpoint, log *localLog, key string) ([]byte, error) {
+// openTranscript opens a session's transcript. A transcript shorter than
+// the checkpoint, or a different file, starts a new generation from 0.
+func openTranscript(path string, cp *checkpoint, log *localLog, key string) (*os.File, int64, error) {
 	if path == "" {
-		return nil, errors.New("no transcript_path")
+		return nil, 0, errors.New("no transcript_path")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	defer f.Close()
 	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
+	if err == nil && !fi.Mode().IsRegular() {
+		err = errors.New("transcript is not a regular file")
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, errors.New("transcript is not a regular file")
+	if err != nil {
+		f.Close()
+		return nil, 0, err
 	}
 	if (cp.Transcript != "" && cp.Transcript != path) || fi.Size() < cp.Offset {
 		log.Printf("capture %s: transcript replaced or shorter than the checkpoint; starting it again from 0", key)
 		cp.Gen++
 		cp.Offset = 0
 	}
-	n := min(fi.Size()-cp.Offset, maxChunk)
+	return f, fi.Size(), nil
+}
+
+// readNew returns the transcript bytes after the checkpoint, up to and
+// including the last complete line; a partial last line waits for the next
+// event (PRD 11.2). A window of maxChunk bytes with no newline at all is
+// one enormous line (an embedded file, say): it is skipped, not spooled,
+// and skipped says by how much the checkpoint moves. The rest of that line
+// comes with the next chunk, where it is not JSON and rendering leaves it
+// out.
+func readNew(path string, cp *checkpoint, log *localLog, key string) (body []byte, skipped int64, err error) {
+	f, size, err := openTranscript(path, cp, log, key)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	n := min(size-cp.Offset, maxChunk)
 	if n <= 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	buf := make([]byte, n)
 	if _, err := f.ReadAt(buf, cp.Offset); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, 0, err
 	}
 	last := bytes.LastIndexByte(buf, '\n')
-	return buf[:last+1], nil
+	if last < 0 && n == maxChunk {
+		log.Printf("capture %s: a transcript line longer than %d bytes was left out", key, maxChunk)
+		return nil, n, nil
+	}
+	return buf[:last+1], 0, nil
+}
+
+// skipToEnd moves the checkpoint to the end of the transcript's last
+// complete line without copying anything, reading backwards from the end.
+func skipToEnd(path string, cp *checkpoint, log *localLog, key string) error {
+	f, size, err := openTranscript(path, cp, log, key)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	const window = 64 << 10
+	for end := size; end > cp.Offset; {
+		start := max(cp.Offset, end-window)
+		buf := make([]byte, end-start)
+		if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+			cp.Offset = start + int64(i) + 1
+			return nil
+		}
+		end = start
+	}
+	return nil
 }
 
 func captureFallback(paths localPaths, cpPath string, cp *checkpoint, h chunkHeader, msg string, now time.Time) error {
