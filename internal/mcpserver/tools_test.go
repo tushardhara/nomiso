@@ -233,6 +233,37 @@ func TestWithdrawal(t *testing.T) {
 	}
 }
 
+// Withdrawn stays withdrawn (ask mode, the default): the next cumulative
+// sync from the same chat sends the withdrawn entry again beside a new one.
+// It is reported as withdrawn, without its text, and is not saved or shared.
+func TestWithdrawnStaysWithdrawn(t *testing.T) {
+	e := newEnv(t, "")
+	ada := e.session(e.connect("ada", "read write"), "")
+	bo := e.session(e.connect("bo", "read write"), "")
+	plan := entry("finding", "observation", "Churn secret plan", "Made-up plan.")
+	first := ok[SyncOutput](t, ada, "sync_research", with(syncArgs(plan), "conversation_key", "c1"))
+	id := first.Entries[0].ID
+	ok[DeleteOutput](t, ada, "delete_entry", map[string]any{"entry_id": id})
+
+	again := ok[SyncOutput](t, ada, "sync_research", with(syncArgs(plan, entry("question", "observation", "Who owns retention?", "New.")),
+		"conversation_key", "c1"))
+	if w := again.Entries[0]; w.ID != id || !w.Withdrawn || !w.AlreadySaved || w.Status != store.StatusWithdrawn || w.Title != "" {
+		t.Fatalf("withdrawn entry sent again = %+v", w)
+	}
+	if n := again.Entries[1]; n.Withdrawn || n.AlreadySaved || n.Status != store.StatusShared {
+		t.Fatalf("new entry = %+v", n)
+	}
+	if !strings.Contains(again.Note, "Saved 1 entries") || !strings.Contains(again.Note, "1 were withdrawn earlier and were not saved again") {
+		t.Fatalf("note = %q", again.Note)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM entries WHERE title = 'Churn secret plan'`); n != 0 {
+		t.Fatalf("withdrawn entry stored again: %d rows", n)
+	}
+	if got := ok[SearchOutput](t, bo, "search_brain", map[string]any{"query": "secret plan"}); len(got.Results) != 0 {
+		t.Fatalf("bo finds the withdrawn entry: %+v", got)
+	}
+}
+
 // "What is bo working on?": person, since and an empty query.
 func TestSearchPersonSinceAndRecent(t *testing.T) {
 	e := newEnv(t, ModeAsk)

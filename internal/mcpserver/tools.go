@@ -85,7 +85,11 @@ type SyncedEntry struct {
 	Title  string `json:"title"`
 	// AlreadySaved: the entry matched one saved earlier from this chat, whose
 	// id and status these are. Nothing new was saved for it.
-	AlreadySaved     bool `json:"already_saved"`
+	AlreadySaved bool `json:"already_saved"`
+	// Withdrawn: the entry is withdrawn, so its title is empty. Withdrawn
+	// stays withdrawn: an entry sent again after it was withdrawn from this
+	// chat is reported here and never saved again.
+	Withdrawn        bool `json:"withdrawn"`
 	ProposedDecision bool `json:"proposed_decision,omitempty"`
 }
 
@@ -447,13 +451,17 @@ func idempotencyKey(personID int64, share bool, sourceRef, convKey string, entri
 
 func syncOutput(author string, share bool, res store.CaptureResult) SyncOutput {
 	out := SyncOutput{Author: author, Entries: make([]SyncedEntry, 0, len(res.Entries)), Repeated: res.Repeated}
-	saved, dups := 0, 0
+	saved, dups, withdrawn := 0, 0, 0
 	for _, e := range res.Entries {
+		w := e.Status == store.StatusWithdrawn
 		out.Entries = append(out.Entries, SyncedEntry{ID: e.ID, Status: e.Status, Kind: e.Kind, Title: e.Title,
-			AlreadySaved: e.Duplicate, ProposedDecision: e.Kind == "decision" && e.Status != store.StatusWithdrawn})
-		if e.Duplicate {
+			AlreadySaved: e.Duplicate, Withdrawn: w, ProposedDecision: e.Kind == "decision" && !w})
+		switch {
+		case w:
+			withdrawn++
+		case e.Duplicate:
 			dups++
-		} else {
+		default:
 			saved++
 		}
 	}
@@ -467,6 +475,9 @@ func syncOutput(author string, share bool, res store.CaptureResult) SyncOutput {
 	}
 	if dups > 0 && !res.Repeated {
 		out.Note += fmt.Sprintf(" %d were already saved from this chat and were not saved again.", dups)
+	}
+	if withdrawn > 0 && !res.Repeated {
+		out.Note += fmt.Sprintf(" %d were withdrawn earlier and were not saved again: a withdrawn entry stays withdrawn.", withdrawn)
 	}
 	return out
 }

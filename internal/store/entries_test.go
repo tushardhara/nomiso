@@ -271,25 +271,91 @@ func TestSaveCaptureConversationDuplicates(t *testing.T) {
 		}
 	}
 
-	// A withdrawn entry is no longer there to match: saving it again from
-	// the same chat stores it again.
+	// Withdrawn stays withdrawn: the next cumulative sync from the chat sends
+	// it again, and it is reported as the withdrawn entry, not saved again,
+	// while the new entry beside it is saved.
 	if _, err := s.WithdrawEntry(ctx, ada.ID, r1.Entries[0].ID, "mcp"); err != nil {
 		t.Fatal(err)
 	}
-	c6 := capture(ada, "c6", true, finding("Pricing confuses users", "after withdrawal"))
+	c6 := capture(ada, "c6", true, finding("Pricing confuses users", "after withdrawal"), finding("Newer", "z"),
+		finding(" PRICING confuses users", "twice in one call"))
 	c6.ConversationKey = "chat-1"
 	r6, err := s.SaveCapture(ctx, c6)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r6.Entries[0].Duplicate {
-		t.Fatalf("matched a withdrawn entry: %+v", r6)
+	for _, i := range []int{0, 2} {
+		if e := r6.Entries[i]; !e.Duplicate || e.ID != r1.Entries[0].ID || e.Status != StatusWithdrawn || e.Title != "" {
+			t.Fatalf("entry %d after withdrawal = %+v, want the withdrawn entry %d", i+1, e, r1.Entries[0].ID)
+		}
+	}
+	if r6.Entries[1].Duplicate || r6.Entries[1].Status != StatusShared {
+		t.Fatalf("new entry beside it = %+v", r6.Entries[1])
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM entries`); n != 5 {
 		t.Fatalf("entries = %d, want 5", n)
 	}
+	if n := countRows(t, s, `SELECT COUNT(*) FROM entries WHERE body = 'after withdrawal' OR body = 'twice in one call'`); n != 0 {
+		t.Fatal("withdrawn entry saved again")
+	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM captures WHERE conversation_key = 'chat-1'`); n != 5 {
 		t.Fatalf("captures with the key = %d", n)
+	}
+	// Only this person's withdrawals in this chat count: bo's entry and
+	// ada's entry from chat-2 with the same title are untouched by it.
+	for _, c := range []NewCapture{c4, c5} {
+		c.IdempotencyKey += "-again"
+		r, err := s.SaveCapture(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Entries[0].Status != StatusShared {
+			t.Fatalf("%s after ada's withdrawal in chat-1 = %+v", c.IdempotencyKey, r.Entries[0])
+		}
+	}
+}
+
+// The tombstone that keeps a withdrawn entry withdrawn holds no text: a
+// salted hash, its salt different in every row, kept by withdrawal.
+func TestWithdrawalKeepsTextFreeTombstone(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ada := addPeople(t, s, "ada")[0]
+	var ids []int64
+	for _, key := range []string{"t1", "t2"} {
+		c := capture(ada, key, true, finding("Churn secret plan", "b"))
+		c.ConversationKey = "chat-" + key
+		r, err := s.SaveCapture(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.Entries[0].ID)
+	}
+	plain := capture(ada, "t3", true, finding("No chat key", "b"))
+	r, err := s.SaveCapture(ctx, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.WithdrawEntry(ctx, ada.ID, ids[0], "mcp"); err != nil {
+		t.Fatal(err)
+	}
+	var salts, hashes [2][]byte
+	for i, id := range ids {
+		if err := s.DB.QueryRow(`SELECT dedupe_salt, dedupe_hash FROM entries WHERE id = ?`, id).Scan(&salts[i], &hashes[i]); err != nil {
+			t.Fatal(err)
+		}
+		if len(salts[i]) != 16 || len(hashes[i]) != 32 {
+			t.Fatalf("entry %d: salt %d bytes, hash %d bytes", id, len(salts[i]), len(hashes[i]))
+		}
+		if strings.Contains(strings.ToLower(string(salts[i])+string(hashes[i])), "churn") {
+			t.Fatalf("entry %d: tombstone holds the title", id)
+		}
+	}
+	if string(salts[0]) == string(salts[1]) || string(hashes[0]) == string(hashes[1]) {
+		t.Fatal("two rows with the same title share a salt or a hash")
+	}
+	if n := countRows(t, s, `SELECT COUNT(*) FROM entries WHERE id = ? AND dedupe_salt IS NULL AND dedupe_hash IS NULL`, r.Entries[0].ID); n != 1 {
+		t.Fatal("entry saved without a conversation key has a tombstone")
 	}
 }
 

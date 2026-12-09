@@ -1,7 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -55,8 +58,10 @@ type NewCapture struct {
 	Entries         []NewEntry
 	// DedupeKey says when two of a person's entries in one conversation are
 	// the same: an entry whose key equals that of an entry already saved
-	// under the same ConversationKey is not saved again. Required when
-	// ConversationKey is set.
+	// under the same ConversationKey is not saved again, and neither is one
+	// whose key matches the tombstone of an entry withdrawn from it.
+	// Required when ConversationKey is set. Tombstones store a hash of it,
+	// so changing what it returns orphans every existing tombstone.
 	DedupeKey func(kind, title string) string
 }
 
@@ -64,7 +69,9 @@ type NewCapture struct {
 type SavedEntry struct {
 	ID int64
 	// Duplicate: the entry matched one already saved in the conversation,
-	// which ID names; nothing new was stored for it.
+	// which ID names; nothing new was stored for it. With Status withdrawn,
+	// it matched an entry withdrawn from the conversation: withdrawn stays
+	// withdrawn, so it is never saved again.
 	Duplicate bool
 	Kind      string
 	Title     string // "" once withdrawn
@@ -91,10 +98,10 @@ type outcome struct {
 
 // SaveCapture stores a capture and its entries in one write transaction, in
 // this order: a repeated idempotency key returns the original outcome; an
-// entry that duplicates one already saved in the same conversation is
-// reported, not stored; the rest are stored as drafts or as shared with
-// shared_at = now; the capture's outcome is recorded; and the write is
-// audited, with ids only. A decision is stored unconfirmed (confirmed_by is
+// entry that duplicates one already saved in the same conversation, or one
+// withdrawn from it, is reported, not stored; the rest are stored as drafts
+// or as shared with shared_at = now; the capture's outcome is recorded; and
+// the write is audited, with ids only. A decision is stored unconfirmed (confirmed_by is
 // set only by a person, PRD section 6).
 func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, error) {
 	switch {
@@ -137,8 +144,9 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 		}
 
 		seen := map[string]int64{}
+		var tombs []tombstone
 		if nc.ConversationKey != "" {
-			if err := conversationEntries(ctx, tx, nc, seen); err != nil {
+			if tombs, err = conversationEntries(ctx, tx, nc, seen); err != nil {
 				return err
 			}
 		}
@@ -155,17 +163,28 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 		var added, dups []string
 		for i, e := range nc.Entries {
 			var key string
+			var salt, hash any // NULL without a conversation key
 			if nc.ConversationKey != "" {
 				key = nc.DedupeKey(e.Kind, e.Title)
-				if id, ok := seen[key]; ok {
+				id, ok := seen[key]
+				if !ok {
+					if id, ok = withdrawnMatch(tombs, key); ok {
+						seen[key] = id
+					}
+				}
+				if ok {
 					outs[i] = outcome{ID: id, Duplicate: true}
 					dups = append(dups, strconv.FormatInt(id, 10))
 					continue
 				}
+				if salt, hash, err = newTombstone(key); err != nil {
+					return err
+				}
 			}
-			r, err := tx.ExecContext(ctx, `INSERT INTO entries (capture_id, author_id, kind, evidence, title, body, detail, status, created, shared_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, res.CaptureID, nc.PersonID, e.Kind, e.Evidence, e.Title, e.Body,
-				nullIfEmpty(e.Detail), status, now, sharedAt)
+			r, err := tx.ExecContext(ctx, `INSERT INTO entries (capture_id, author_id, kind, evidence, title, body, detail, status, created, shared_at,
+					dedupe_salt, dedupe_hash)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, res.CaptureID, nc.PersonID, e.Kind, e.Evidence, e.Title, e.Body,
+				nullIfEmpty(e.Detail), status, now, sharedAt, salt, hash)
 			if err != nil {
 				return fmt.Errorf("entry %d: %w", i+1, err)
 			}
@@ -203,27 +222,71 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 	return res, nil
 }
 
+// tombstone is what is left to match a withdrawn entry by: no text, only
+// SHA-256 of a per-row salt and the entry's dedupe key (migration 0006).
+type tombstone struct {
+	id         int64
+	salt, hash []byte
+}
+
+func newTombstone(key string) (salt, hash []byte, err error) {
+	salt = make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, nil, fmt.Errorf("tombstone salt: %w", err)
+	}
+	return salt, tombstoneHash(salt, key), nil
+}
+
+func tombstoneHash(salt []byte, key string) []byte {
+	h := sha256.New()
+	h.Write(salt)
+	h.Write([]byte(key))
+	return h.Sum(nil)
+}
+
+// withdrawnMatch returns the withdrawn entry whose tombstone matches key.
+func withdrawnMatch(tombs []tombstone, key string) (int64, bool) {
+	for _, t := range tombs {
+		if bytes.Equal(tombstoneHash(t.salt, key), t.hash) {
+			return t.id, true
+		}
+	}
+	return 0, false
+}
+
 // conversationEntries fills seen with the dedupe key of every live entry the
-// person already saved under nc.ConversationKey.
-func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen map[string]int64) error {
-	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title FROM entries e JOIN captures c ON c.id = e.capture_id
-		WHERE c.person_id = ? AND c.conversation_key = ? AND e.author_id = ? AND e.status != 'withdrawn'
+// person already saved under nc.ConversationKey, and returns the tombstones
+// of the entries they withdrew from it.
+func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen map[string]int64) ([]tombstone, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title, e.status, e.dedupe_salt, e.dedupe_hash
+		FROM entries e JOIN captures c ON c.id = e.capture_id
+		WHERE c.person_id = ? AND c.conversation_key = ? AND e.author_id = ?
 		ORDER BY e.id`, nc.PersonID, nc.ConversationKey, nc.PersonID)
 	if err != nil {
-		return fmt.Errorf("conversation entries: %w", err)
+		return nil, fmt.Errorf("conversation entries: %w", err)
 	}
 	defer rows.Close()
+	var tombs []tombstone
 	for rows.Next() {
-		var id int64
-		var kind, title string
-		if err := rows.Scan(&id, &kind, &title); err != nil {
-			return fmt.Errorf("conversation entries: %w", err)
+		var t tombstone
+		var kind, title, status string
+		if err := rows.Scan(&t.id, &kind, &title, &status, &t.salt, &t.hash); err != nil {
+			return nil, fmt.Errorf("conversation entries: %w", err)
+		}
+		if status == StatusWithdrawn {
+			if len(t.salt) > 0 && len(t.hash) > 0 {
+				tombs = append(tombs, t)
+			}
+			continue
 		}
 		if k := nc.DedupeKey(kind, title); seen[k] == 0 {
-			seen[k] = id
+			seen[k] = t.id
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("conversation entries: %w", err)
+	}
+	return tombs, nil
 }
 
 // describe reads the current kind, title and status of each outcome's entry,
@@ -245,6 +308,8 @@ func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) (
 // WithdrawEntry withdraws one of the person's own entries (PRD 10.5 step 1):
 // status withdrawn; title, body and detail blanked, which also takes it out
 // of the search index; the id stays so citations resolve to "[withdrawn]".
+// Its tombstone (dedupe_salt, dedupe_hash) stays too, so the same entry sent
+// again from the same conversation is reported as withdrawn, not saved.
 // Links, threads and digests (steps 2 to 5) come in PR 23.
 //
 // It reports whether anything changed: withdrawing an entry that is already
