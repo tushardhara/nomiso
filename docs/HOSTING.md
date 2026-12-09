@@ -1,6 +1,6 @@
 # Hosting: the M0 stub on a shared host
 
-**Status: planned, not installed (9 Dec 2026).** The exact commands are in [`deploy/vps/README.md`](../deploy/vps/README.md).
+**Status: installed and verified on 9 Dec 2026.** The exact commands are in [`deploy/vps/README.md`](../deploy/vps/README.md). What happened is in the install record at the end of this file.
 
 **This repo is public.** It describes the setup only in general terms:
 - **Private:** the host name, the server address, the neighbouring app and its paths, and the install details. They are in `~/nomiso-private/` on Tushar's Mac, outside any repo.
@@ -256,9 +256,31 @@ Sources: [add a domain](https://resend.com/docs/add-a-domain), [DMARC](https://r
 
 ## Install record
 
-Not installed yet. After the install, this section gets only:
-- the date;
-- the revision;
-- whether every neighbour line stayed the same.
+Host details are private. This record keeps only what is safe in a public repo.
 
-Host details stay private.
+**9 Dec 2026, about 13:30–15:20 UTC.** Steps 0 to 9 of `deploy/vps/README.md` were run one at a time, each approved by Tushar. The stub binary was built from `8d60b6a`.
+
+- **Step 0** found one difference from the plan. The planned UID, 10003, was already in use by another container. The stub runs as **10100**, checked to be unused by any container, user, group or file (`cfc7ba0`).
+- **Step 1:**
+  - The first baseline silently dropped two container lines. On this host's Docker, `{{.State.Health}}` errors for containers without a healthcheck, and the proxy has none.
+  - `check.sh` was fixed to fail loudly instead (`8d60b6a`).
+  - The baseline was then run twice, and the runs were identical.
+- **Step 3:** the passphrases were generated on the server from `/dev/urandom` (24 characters each) and written straight to `nomiso.env`, at Tushar's request. Only the mode and the line count were printed.
+- **Steps 2 to 8:** every neighbour line stayed the same after each step.
+  - The proxy's container ID and start time never changed, so it never restarted.
+  - The only differences were the expected ones: the new nomiso container, and `nomiso_access` in the proxy's networks.
+  - The override gained exactly 4 lines, and the Caddyfile only the nomiso block. Both kept their owner and mode, and both were validated before use.
+  - The certificate was issued on the first attempt, over `http-01` through the proxied Cloudflare record.
+- **Step 9:**
+  - Through Cloudflare, `/healthz` returns 200 and the OAuth metadata is correct.
+  - `/mcp` without a token returns 401 with `resource_metadata`.
+  - The stub uses about 3 MB of its 256 MB limit.
+- **Claude pilot** (runbook step 0.5):
+  - The connector was added. The server supplied the name, OAuth was detected, and the client registered itself automatically (DCR).
+  - Claude registered with `client_secret_post`, sent `resource` matching `<host>/mcp`, and used PKCE S256.
+  - Sign-in succeeded, and the token was issued with `offline_access read write`.
+  - One `nomiso sync` made **exactly one** `sync_research` call, which was saved as `tushar`. Its user agent was `Claude-User`.
+  - Cloudflare did not block it, so neither Cloudflare fix was needed.
+- **Scanners:** within the first hour, requests for `/.env`, `/.git/HEAD`, `/.ssh/id_rsa`, `backup.sql` and similar arrived, as expected once a certificate is logged. All got 404. This is why passphrases are long and the stub is stopped between sessions.
+
+Backups of the proxy's two files, taken before each change, are in `/opt/nomiso/backups/` on the server.

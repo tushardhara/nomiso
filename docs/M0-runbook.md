@@ -11,7 +11,7 @@ This covers the steps only a person can do: signing in, adding connectors and ty
 | `m0-results/paste-route.csv` | one row per pasted chat |
 | `m0-results/screens/` | screenshots: error messages, approval prompts, mobile. Crop out email addresses |
 
-The stub also logs every request to `m0-results/raw/` by itself.
+The stub also logs every request by itself. The hosted stub keeps its logs on the server, and Finish copies them into `m0-results/raw/`. The quick-tunnel fallback writes there directly.
 
 When you're done, tell the agent **"tests done"**. It runs `go run ./m0/summarize`, fills in `docs/M0-matrix.md` and `docs/M0-report.md`, and updates the pull request.
 
@@ -38,9 +38,28 @@ Codex skipped the repo's hooks because this project isn't trusted yet. See `m0-r
 2. Type `say hi in five words`.
 3. After the reply, type `/exit`. This records the `SessionEnd` reason for an interactive exit.
 
-### 0.3 Start the stub on a public HTTPS URL
+### 0.3 Make sure the stub is up
 
-The full steps are in `m0/stub/README.md`. In short:
+**Main route: the hosted stub.** Since 9 Dec 2026 the stub runs on a fixed HTTPS address on a shared server ([`docs/HOSTING.md`](HOSTING.md)). The address and the passphrases are private, because this repo is public.
+
+Tushar sends each founder two things privately, outside any AI chat:
+- the **connector URL**, `https://<host>/mcp`;
+- **their own passphrase**.
+
+Their sign-in name is `tushar`, `akshay` or `akhil`.
+
+1. Check that it is running, from the repo root:
+
+   ```sh
+   . deploy/vps/remote.sh && remote <<< 'cd /opt/nomiso && docker compose ps'
+   ```
+
+   If it was stopped, start it with `remote <<< 'cd /opt/nomiso && docker compose start'`.
+2. The passphrases are in `/opt/nomiso/nomiso.env` on the server. Read them over `ssh` in your own terminal, never in a chat.
+
+The URL never changes, but the stub still keeps everything in memory. A stop or restart wipes every sign-in and synced entry, and every founder then removes and re-adds their connector. So keep it running for the whole run, and stop it only at Finish.
+
+**Fallback: a quick tunnel from your laptop**, if the hosted stub is unavailable. The full steps are in `m0/stub/README.md`. In short:
 
 1. `brew install cloudflared`, if it isn't installed. Plug the laptop into power.
 2. In terminal 1:
@@ -59,7 +78,7 @@ The full steps are in `m0/stub/README.md`. In short:
 
 Keep both terminals running until everyone has finished.
 
-A restart changes the URL. The stub also keeps everything in memory, so a restart wipes every sign-in, and all six connectors (three founders × two tools) would have to be removed and added again. That is why the full run is done in **one scheduled session with all three founders** (step 0.6), not spread over days.
+With the tunnel, a restart also changes the URL. On either route, a restart wipes every sign-in, and all six connectors (three founders × two tools) would have to be removed and added again. That is why the full run is done in **one scheduled session with all three founders** (step 0.6), not spread over days.
 
 **Sign-ins expire after an hour.** Access tokens last one hour, and the assistant should refresh them silently. If a connector shows as disconnected or asks you to sign in again in the middle of a run:
 1. Reconnect.
@@ -81,9 +100,15 @@ Before you send the URL to Akshay and Akhil, do these yourself:
 
 If Claude sign-in or the sync fails, stop there and tell the agent. It can read the server logs and fix the stub, and nobody else's time is spent.
 
+The Claude part was done on the hosted stub on 9 Dec 2026. Sign-in worked, and one `nomiso sync` made exactly one `sync_research` call, which was saved as `tushar`. The ChatGPT part is still open.
+
 ### 0.6 Schedule the full run
 
-Book one block of about 1.5 hours with Akshay and Akhil. Start the tunnel and stub at the beginning of that block (step 0.3), send the URL and passphrases, and have everyone work through steps 1 to 6 in parallel. Stop the stub only when all three have finished.
+Book one block of about 1.5 hours with Akshay and Akhil.
+1. At the start of that block, check that the stub is up (step 0.3).
+2. Send the URL and passphrases.
+3. Have everyone work through steps 1 to 6 in parallel.
+4. Stop the stub only when all three have finished.
 
 Prerequisite: each founder signs in to **their own** Claude account, never a shared one.
 
@@ -215,6 +240,14 @@ Then write `instructions added` in that row's notes and continue.
 
 ## Finish
 
-1. Stop the stub with Ctrl+C, and the tunnel too.
+1. **Hosted stub:**
+   1. Copy its logs to the Mac, then stop it until the next session. Stopping wipes its in-memory state.
+
+      ```sh
+      . deploy/vps/remote.sh
+      scp "$SERVER:/opt/nomiso/data/*.jsonl" m0-results/raw/
+      remote <<< 'cd /opt/nomiso && docker compose stop'
+      ```
+   2. **Tunnel fallback instead:** stop the stub with Ctrl+C, and the tunnel too. Its logs are already in `m0-results/raw/`.
 2. Save the CSVs and the checklist.
 3. Tell the agent **"tests done"**.
