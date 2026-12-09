@@ -431,15 +431,6 @@ func (s *Store) ConfirmDecision(ctx context.Context, by Actor, entryID int64) (b
 	return changed, nil
 }
 
-// HasCapture reports whether a capture with this idempotency key exists.
-func (s *Store) HasCapture(ctx context.Context, idempotencyKey string) (bool, error) {
-	var n int
-	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM captures WHERE idempotency_key = ?`, idempotencyKey).Scan(&n); err != nil {
-		return false, fmt.Errorf("store: has capture: %w", err)
-	}
-	return n > 0, nil
-}
-
 // Search filters (PRD section 8, search_brain "only").
 var onlyFilters = map[string]string{
 	"open_questions":        `e.kind = 'question' AND e.resolved = 0`,
@@ -615,4 +606,20 @@ func (s *Store) Audit(ctx context.Context, personID int64, via, action, target s
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		return audit(ctx, tx, s.Now(), &personID, via, action, target)
 	})
+}
+
+// AuditAction writes one audit row for an actor's action.
+func (s *Store) AuditAction(ctx context.Context, by Actor, action, target string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		return audit(ctx, tx, s.Now(), by.person(), by.Via, action, target)
+	})
+}
+
+// Audited reports whether an audit row with this action and target exists.
+func (s *Store) Audited(ctx context.Context, action, target string) (bool, error) {
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit WHERE action = ? AND target = ?`, action, target).Scan(&n); err != nil {
+		return false, fmt.Errorf("store: audited: %w", err)
+	}
+	return n > 0, nil
 }

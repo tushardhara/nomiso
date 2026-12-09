@@ -712,10 +712,13 @@ func TestConfirmDecision(t *testing.T) {
 			t.Errorf("confirm %d: err = %v", id, err)
 		}
 	}
-	if ok, err := s.HasCapture(ctx, "d1"); err != nil || !ok {
-		t.Errorf("HasCapture(d1) = %v, %v", ok, err)
+	if err := s.AuditAction(ctx, Actor{Via: "admin"}, "seed.loaded", "m2"); err != nil {
+		t.Fatal(err)
 	}
-	if ok, err := s.HasCapture(ctx, "nope"); err != nil || ok {
-		t.Errorf("HasCapture(nope) = %v, %v", ok, err)
+	if ok, err := s.Audited(ctx, "seed.loaded", "m2"); err != nil || !ok {
+		t.Errorf("Audited(seed.loaded, m2) = %v, %v", ok, err)
+	}
+	if ok, err := s.Audited(ctx, "seed.loaded", "m3"); err != nil || ok {
+		t.Errorf("Audited(seed.loaded, m3) = %v, %v", ok, err)
 	}
 }
