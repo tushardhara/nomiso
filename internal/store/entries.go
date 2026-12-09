@@ -1,0 +1,432 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Entry statuses (PRD section 6) and capture consents (PRD 10.1).
+const (
+	StatusDraft     = "draft"
+	StatusShared    = "shared"
+	StatusWithdrawn = "withdrawn"
+	// StatusDeleted is not stored: it reports an entry that no longer
+	// exists, such as a draft removed by retention.
+	StatusDeleted = "deleted"
+
+	ConsentExplicit = "explicit"
+	ConsentStanding = "standing"
+	ConsentNone     = "none"
+)
+
+// visibleTo is the one rule for which entries a person may read (PRD 7.1,
+// 10.1): every shared entry and their own drafts, never another person's
+// draft and never a withdrawn entry. It takes the reader's person id.
+const visibleTo = `(e.status = 'shared' OR (e.status = 'draft' AND e.author_id = ?))`
+
+// NewEntry is one entry of a capture about to be stored. Callers validate
+// it first; the table's CHECK constraints are the last line.
+type NewEntry struct {
+	Kind, Evidence, Title, Body, Detail string
+}
+
+// NewCapture is one capture event (a sync, a paste, a hook chunk) with its
+// entries, as SaveCapture stores it.
+type NewCapture struct {
+	PersonID  int64
+	Via       string // audit channel: mcp, cli, web
+	Source    string // captures.source
+	SourceRef string
+	Consent   string // explicit, standing or none
+	// Share stores the entries as shared, with shared_at set to the server's
+	// time, so the digest lists them. Otherwise they are drafts.
+	Share          bool
+	IdempotencyKey string
+	// ConversationKey is the assistant's opaque id for the chat, or "".
+	ConversationKey string
+	Entries         []NewEntry
+	// DedupeKey says when two of a person's entries in one conversation are
+	// the same: an entry whose key equals that of an entry already saved
+	// under the same ConversationKey is not saved again. Required when
+	// ConversationKey is set.
+	DedupeKey func(kind, title string) string
+}
+
+// SavedEntry is what became of one submitted entry.
+type SavedEntry struct {
+	ID int64
+	// Duplicate: the entry matched one already saved in the conversation,
+	// which ID names; nothing new was stored for it.
+	Duplicate bool
+	Kind      string
+	Title     string // "" once withdrawn
+	Status    string // draft, shared, withdrawn, or deleted
+}
+
+// CaptureResult is what SaveCapture did.
+type CaptureResult struct {
+	CaptureID int64
+	// Repeated: the idempotency key was seen before, nothing was stored now,
+	// and Entries is the original request's outcome as it stands today.
+	Repeated bool
+	Entries  []SavedEntry // one per submitted entry, in order
+}
+
+// ErrKeyInUse means the idempotency key is already taken by a capture that
+// is not this person's, or not from a route that records its result.
+var ErrKeyInUse = errors.New("idempotency key already used")
+
+type outcome struct {
+	ID        int64 `json:"id"`
+	Duplicate bool  `json:"duplicate,omitempty"`
+}
+
+// SaveCapture stores a capture and its entries in one write transaction, in
+// this order: a repeated idempotency key returns the original outcome; an
+// entry that duplicates one already saved in the same conversation is
+// reported, not stored; the rest are stored as drafts or as shared with
+// shared_at = now; the capture's outcome is recorded; and the write is
+// audited, with ids only. A decision is stored unconfirmed (confirmed_by is
+// set only by a person, PRD section 6).
+func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, error) {
+	switch {
+	case len(nc.Entries) == 0:
+		return CaptureResult{}, errors.New("store: save capture: no entries")
+	case nc.IdempotencyKey == "":
+		return CaptureResult{}, errors.New("store: save capture: no idempotency key")
+	case nc.ConversationKey != "" && nc.DedupeKey == nil:
+		return CaptureResult{}, errors.New("store: save capture: a conversation key needs DedupeKey")
+	}
+	now := s.Now()
+	status, sharedAt := StatusDraft, any(nil)
+	if nc.Share {
+		status, sharedAt = StatusShared, now
+	}
+	var res CaptureResult
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var owner int64
+		var prior sql.NullString
+		err := tx.QueryRowContext(ctx, `SELECT id, person_id, result FROM captures WHERE idempotency_key = ?`, nc.IdempotencyKey).
+			Scan(&res.CaptureID, &owner, &prior)
+		switch {
+		case err == nil:
+			if owner != nc.PersonID || !prior.Valid {
+				return ErrKeyInUse
+			}
+			var outs []outcome
+			if err := json.Unmarshal([]byte(prior.String), &outs); err != nil {
+				return fmt.Errorf("capture %d result: %w", res.CaptureID, err)
+			}
+			res.Repeated = true
+			res.Entries, err = describe(ctx, tx, nc.PersonID, outs)
+			return err
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+
+		seen := map[string]int64{}
+		if nc.ConversationKey != "" {
+			if err := conversationEntries(ctx, tx, nc, seen); err != nil {
+				return err
+			}
+		}
+		r, err := tx.ExecContext(ctx, `INSERT INTO captures (person_id, source, source_ref, consent, idempotency_key, conversation_key, created)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, nc.PersonID, nc.Source, nullIfEmpty(nc.SourceRef), nc.Consent, nc.IdempotencyKey,
+			nullIfEmpty(nc.ConversationKey), now)
+		if err != nil {
+			return err
+		}
+		if res.CaptureID, err = r.LastInsertId(); err != nil {
+			return err
+		}
+		outs := make([]outcome, len(nc.Entries))
+		var added, dups []string
+		for i, e := range nc.Entries {
+			var key string
+			if nc.ConversationKey != "" {
+				key = nc.DedupeKey(e.Kind, e.Title)
+				if id, ok := seen[key]; ok {
+					outs[i] = outcome{ID: id, Duplicate: true}
+					dups = append(dups, strconv.FormatInt(id, 10))
+					continue
+				}
+			}
+			r, err := tx.ExecContext(ctx, `INSERT INTO entries (capture_id, author_id, kind, evidence, title, body, detail, status, created, shared_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, res.CaptureID, nc.PersonID, e.Kind, e.Evidence, e.Title, e.Body,
+				nullIfEmpty(e.Detail), status, now, sharedAt)
+			if err != nil {
+				return fmt.Errorf("entry %d: %w", i+1, err)
+			}
+			id, err := r.LastInsertId()
+			if err != nil {
+				return err
+			}
+			outs[i] = outcome{ID: id}
+			added = append(added, strconv.FormatInt(id, 10))
+			if nc.ConversationKey != "" {
+				seen[key] = id
+			}
+		}
+		js, err := json.Marshal(outs)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE captures SET result = ? WHERE id = ?`, string(js), res.CaptureID); err != nil {
+			return err
+		}
+		target := fmt.Sprintf("capture %d: %s [%s]; duplicates [%s]", res.CaptureID, status,
+			strings.Join(added, ","), strings.Join(dups, ","))
+		if err := audit(ctx, tx, now, &nc.PersonID, nc.Via, "capture.save", target); err != nil {
+			return err
+		}
+		res.Entries, err = describe(ctx, tx, nc.PersonID, outs)
+		return err
+	})
+	if errors.Is(err, ErrKeyInUse) {
+		return CaptureResult{}, ErrKeyInUse
+	}
+	if err != nil {
+		return CaptureResult{}, fmt.Errorf("store: save capture: %w", err)
+	}
+	return res, nil
+}
+
+// conversationEntries fills seen with the dedupe key of every live entry the
+// person already saved under nc.ConversationKey.
+func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen map[string]int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title FROM entries e JOIN captures c ON c.id = e.capture_id
+		WHERE c.person_id = ? AND c.conversation_key = ? AND e.author_id = ? AND e.status != 'withdrawn'
+		ORDER BY e.id`, nc.PersonID, nc.ConversationKey, nc.PersonID)
+	if err != nil {
+		return fmt.Errorf("conversation entries: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var kind, title string
+		if err := rows.Scan(&id, &kind, &title); err != nil {
+			return fmt.Errorf("conversation entries: %w", err)
+		}
+		if k := nc.DedupeKey(kind, title); seen[k] == 0 {
+			seen[k] = id
+		}
+	}
+	return rows.Err()
+}
+
+// describe reads the current kind, title and status of each outcome's entry,
+// among the person's own entries only.
+func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) ([]SavedEntry, error) {
+	out := make([]SavedEntry, len(outs))
+	for i, o := range outs {
+		se := SavedEntry{ID: o.ID, Duplicate: o.Duplicate, Status: StatusDeleted}
+		err := tx.QueryRowContext(ctx, `SELECT kind, title, status FROM entries WHERE id = ? AND author_id = ?`, o.ID, personID).
+			Scan(&se.Kind, &se.Title, &se.Status)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("entry %d: %w", o.ID, err)
+		}
+		out[i] = se
+	}
+	return out, nil
+}
+
+// WithdrawEntry withdraws one of the person's own entries (PRD 10.5 step 1):
+// status withdrawn; title, body and detail blanked, which also takes it out
+// of the search index; the id stays so citations resolve to "[withdrawn]".
+// Links, threads and digests (steps 2 to 5) come in PR 23.
+//
+// It reports whether anything changed: withdrawing an entry that is already
+// withdrawn changes nothing and is not audited. If the person has no entry
+// with that id, it returns ErrNotFound: another person's entry, draft or
+// shared, answers exactly like an id that does not exist.
+func (s *Store) WithdrawEntry(ctx context.Context, personID, entryID int64, via string) (bool, error) {
+	changed := false
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'withdrawn', title = '', body = '', detail = NULL
+			WHERE id = ? AND author_id = ? AND status != 'withdrawn'`, entryID, personID)
+		if err != nil {
+			return err
+		}
+		n, err := r.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			var one int
+			err := tx.QueryRowContext(ctx, `SELECT 1 FROM entries WHERE id = ? AND author_id = ?`, entryID, personID).Scan(&one)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		changed = true
+		return audit(ctx, tx, s.Now(), &personID, via, "entry.withdraw", fmt.Sprintf("entry %d", entryID))
+	})
+	if errors.Is(err, ErrNotFound) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: withdraw entry %d: %w", entryID, err)
+	}
+	return changed, nil
+}
+
+// Search filters (PRD section 8, search_brain "only").
+var onlyFilters = map[string]string{
+	"open_questions":        `e.kind = 'question' AND e.resolved = 0`,
+	"decisions":             `e.kind = 'decision'`,
+	"unconfirmed_decisions": `e.kind = 'decision' AND e.confirmed_by IS NULL`,
+}
+
+// OnlyFilters lists the values SearchQuery.Only accepts besides "".
+func OnlyFilters() []string {
+	return []string{"open_questions", "decisions", "unconfirmed_decisions"}
+}
+
+// SearchQuery is a search over the entries one person may read.
+type SearchQuery struct {
+	ReaderID int64  // whose drafts may be returned
+	Text     string // words to look for; "" lists the most recent entries
+	Kind     string // "" for any
+	AuthorID int64  // 0 for anyone
+	Since    time.Time
+	Only     string // "" or one of OnlyFilters
+	Limit    int
+	// RecentFrom: entries shared or created at or after it rank higher.
+	RecentFrom time.Time
+}
+
+// Hit is one search result.
+type Hit struct {
+	ID        int64
+	Author    string // people.name
+	Kind      string
+	Evidence  string
+	Status    string // shared, or draft for the reader's own drafts
+	Title     string
+	Body      string
+	Detail    string
+	Snippet   string // matching words in context, marked [like this]; "" without Text
+	Date      string // shared_at, or created for a draft
+	Confirmed bool   // a decision confirmed by a person
+	Resolved  bool   // a question marked resolved
+}
+
+// Search returns the entries the reader may see (visibleTo) that match q.
+// With Text, it ranks by FTS5 bm25 over title, body and detail (title
+// weighted most), boosted for tested evidence, confirmed decisions and
+// recency (PRD section 12). Without Text, it lists the newest first.
+func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
+	if q.Limit <= 0 {
+		return nil, errors.New("store: search: limit must be positive")
+	}
+	where := []string{visibleTo}
+	args := []any{q.ReaderID}
+	if q.Kind != "" {
+		where, args = append(where, `e.kind = ?`), append(args, q.Kind)
+	}
+	if q.AuthorID != 0 {
+		where, args = append(where, `e.author_id = ?`), append(args, q.AuthorID)
+	}
+	if !q.Since.IsZero() {
+		where, args = append(where, `COALESCE(e.shared_at, e.created) >= ?`), append(args, fmtTime(q.Since))
+	}
+	if q.Only != "" {
+		f, ok := onlyFilters[q.Only]
+		if !ok {
+			return nil, fmt.Errorf("store: search: unknown filter %q", q.Only)
+		}
+		where = append(where, f)
+	}
+	cols := `e.id, p.name, e.kind, e.evidence, e.status, e.title, e.body, COALESCE(e.detail, ''),
+		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved`
+	var query string
+	if match := FTSQuery(q.Text); match != "" {
+		query = `SELECT ` + cols + `, snippet(entries_fts, -1, '[', ']', '…', 12)
+			FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid JOIN people p ON p.id = e.author_id
+			WHERE entries_fts MATCH ? AND ` + strings.Join(where, " AND ") + `
+			ORDER BY bm25(entries_fts, 4.0, 1.0, 0.5) * (1.0 + 0.3 * (e.evidence = 'tested')
+				+ 0.3 * (e.confirmed_by IS NOT NULL) + 0.2 * (COALESCE(e.shared_at, e.created) >= ?)), e.id DESC
+			LIMIT ?`
+		args = append([]any{match}, args...)
+		args = append(args, fmtTime(q.RecentFrom), q.Limit)
+	} else {
+		query = `SELECT ` + cols + `, ''
+			FROM entries e JOIN people p ON p.id = e.author_id
+			WHERE ` + strings.Join(where, " AND ") + `
+			ORDER BY COALESCE(e.shared_at, e.created) DESC, e.id DESC
+			LIMIT ?`
+		args = append(args, q.Limit)
+	}
+	rows, err := s.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: search: %w", err)
+	}
+	defer rows.Close()
+	hits := []Hit{}
+	for rows.Next() {
+		var h Hit
+		if err := rows.Scan(&h.ID, &h.Author, &h.Kind, &h.Evidence, &h.Status, &h.Title, &h.Body, &h.Detail,
+			&h.Date, &h.Confirmed, &h.Resolved, &h.Snippet); err != nil {
+			return nil, fmt.Errorf("store: search: %w", err)
+		}
+		hits = append(hits, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: search: %w", err)
+	}
+	return hits, nil
+}
+
+// FTSQuery turns free text into an FTS5 query that cannot be read as FTS5
+// syntax: each word (letters and digits only) is quoted and matched as a
+// prefix, and the words are ORed, so bm25 ranks entries that match more of
+// them first. Words of one character are dropped and at most 16 are kept.
+// It returns "" if no word is left.
+func FTSQuery(text string) string {
+	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	var terms []string
+	for _, w := range words {
+		if utf8.RuneCountInString(w) < 2 {
+			continue
+		}
+		terms = append(terms, `"`+w+`"*`)
+		if len(terms) == 16 {
+			break
+		}
+	}
+	return strings.Join(terms, " OR ")
+}
+
+// PersonByName returns the person with that short name, enabled or not, or
+// ErrNotFound. Names are stored in lower case.
+func (s *Store) PersonByName(ctx context.Context, name string) (Person, error) {
+	var p Person
+	err := s.DB.QueryRowContext(ctx, `SELECT id, name, email, disabled, COALESCE(last_seen, ''), created
+		FROM people WHERE name = ?`, strings.ToLower(strings.TrimSpace(name))).
+		Scan(&p.ID, &p.Name, &p.Email, &p.Disabled, &p.LastSeen, &p.Created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Person{}, ErrNotFound
+	}
+	if err != nil {
+		return Person{}, fmt.Errorf("store: person by name: %w", err)
+	}
+	return p, nil
+}
+
+// Audit writes one audit row for a person's action.
+func (s *Store) Audit(ctx context.Context, personID int64, via, action, target string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		return audit(ctx, tx, s.Now(), &personID, via, action, target)
+	})
+}
