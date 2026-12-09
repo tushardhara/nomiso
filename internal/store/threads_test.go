@@ -73,15 +73,23 @@ func TestMigrationM2OnM1Database(t *testing.T) {
 	m1Share(saveOne(t, m1, ps[0], "m1", false, finding("SQLite enough for three users", "Write rate is tiny.")))
 	saveOne(t, m1, ps[1], "m2", false, finding("Offline mode draft", "Only bo sees this."))
 	// Saved under a conversation key, so withdrawal leaves a tombstone
-	// (migration 0006) that 0007 must keep.
-	c := capture(ps[1], "m3", false, finding("Withdrawn note", "Gone soon."))
-	c.ConversationKey = "chat-m1"
-	r, err := m1.SaveCapture(ctx, c)
+	// (migration 0006) that 0007 must keep. Today's SaveCapture reads the
+	// column 0009 adds for such a save, so the tombstone is written the way
+	// an M1 binary wrote it.
+	gone := saveOne(t, m1, ps[1], "m3", false, finding("Withdrawn note", "Gone soon."))
+	salt, hash, err := newTombstone(lowerTitle("finding", "Withdrawn note"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m1Share(r.Entries[0].ID)
-	if _, err := m1.WithdrawEntry(ctx, ps[1].ID, r.Entries[0].ID, "mcp"); err != nil {
+	if _, err := m1.DB.ExecContext(ctx, `UPDATE entries SET dedupe_salt = ?, dedupe_hash = ? WHERE id = ?`, salt, hash, gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m1.DB.ExecContext(ctx, `UPDATE captures SET conversation_key = 'chat-m1'
+		WHERE id = (SELECT capture_id FROM entries WHERE id = ?)`, gone); err != nil {
+		t.Fatal(err)
+	}
+	m1Share(gone)
+	if _, err := m1.WithdrawEntry(ctx, ps[1].ID, gone, "mcp"); err != nil {
 		t.Fatal(err)
 	}
 	dump := func(s *Store) []string {
@@ -135,6 +143,16 @@ func TestMigrationM2OnM1Database(t *testing.T) {
 	integrityOK(t, s)
 	if got := ftsMatch(t, s, "sqlite"); len(got) != 1 {
 		t.Fatalf("after placing: %v", got)
+	}
+	// The M1 tombstone still answers a resend from its chat.
+	c := capture(ps[1], "m4", true, finding("Withdrawn note", "Sent again."))
+	c.ConversationKey = "chat-m1"
+	r, err := s.SaveCapture(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := r.Entries[0]; e.ID != gone || !e.Duplicate || e.Status != StatusWithdrawn {
+		t.Fatalf("resend after migration = %+v", e)
 	}
 }
 

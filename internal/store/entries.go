@@ -174,7 +174,7 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 				key = nc.DedupeKey(e.Kind, e.Title)
 				id, ok := seen[key]
 				if !ok {
-					if id, ok = withdrawnMatch(tombs, key); ok {
+					if id, ok = tombstoneMatch(tombs, key); ok {
 						seen[key] = id
 					}
 				}
@@ -279,11 +279,15 @@ func repeatedResult(ctx context.Context, tx *sql.Tx, captureID, personID int64, 
 	return describe(ctx, tx, personID, outs)
 }
 
-// tombstone is what is left to match a withdrawn entry by: no text, only
-// SHA-256 of a per-row salt and the entry's dedupe key (migration 0006).
+// tombstone is what matches an entry by the wording it was saved with, even
+// once withdrawal has blanked its title: no text, only SHA-256 of a per-row
+// salt and a dedupe key (migration 0006). hashes holds the first wording's
+// hash and, after a correction changed the kind or title, the latest
+// wording's (migration 0009).
 type tombstone struct {
-	id         int64
-	salt, hash []byte
+	id     int64
+	salt   []byte
+	hashes [][]byte
 }
 
 func newTombstone(key string) (salt, hash []byte, err error) {
@@ -301,11 +305,15 @@ func tombstoneHash(salt []byte, key string) []byte {
 	return h.Sum(nil)
 }
 
-// withdrawnMatch returns the withdrawn entry whose tombstone matches key.
-func withdrawnMatch(tombs []tombstone, key string) (int64, bool) {
+// tombstoneMatch returns the first entry with a tombstone hash that matches
+// key.
+func tombstoneMatch(tombs []tombstone, key string) (int64, bool) {
 	for _, t := range tombs {
-		if bytes.Equal(tombstoneHash(t.salt, key), t.hash) {
-			return t.id, true
+		h := tombstoneHash(t.salt, key)
+		for _, th := range t.hashes {
+			if bytes.Equal(h, th) {
+				return t.id, true
+			}
 		}
 	}
 	return 0, false
@@ -313,10 +321,12 @@ func withdrawnMatch(tombs []tombstone, key string) (int64, bool) {
 
 // conversationEntries fills seen with the dedupe key of every live entry the
 // person already saved under nc.ConversationKey and drafts with the ids of
-// those that are drafts, and returns the tombstones of the entries they
-// withdrew from it.
+// those that are drafts, and returns the tombstones of every entry saved
+// under it, live or withdrawn: a withdrawn entry is matched only by its
+// tombstone, and a corrected one by its tombstone too, under the wording the
+// chat first sent (migration 0009).
 func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen map[string]int64, drafts map[int64]bool) ([]tombstone, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title, e.status, e.dedupe_salt, e.dedupe_hash
+	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title, e.status, e.dedupe_salt, e.dedupe_hash, e.dedupe_hash_corrected
 		FROM entries e JOIN captures c ON c.id = e.capture_id
 		WHERE c.person_id = ? AND c.conversation_key = ? AND e.author_id = ?
 		ORDER BY e.id`, nc.PersonID, nc.ConversationKey, nc.PersonID)
@@ -328,18 +338,24 @@ func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen ma
 	for rows.Next() {
 		var t tombstone
 		var kind, title, status string
-		if err := rows.Scan(&t.id, &kind, &title, &status, &t.salt, &t.hash); err != nil {
+		var first, corrected []byte
+		if err := rows.Scan(&t.id, &kind, &title, &status, &t.salt, &first, &corrected); err != nil {
 			return nil, fmt.Errorf("conversation entries: %w", err)
 		}
-		if status == StatusWithdrawn {
-			if len(t.salt) > 0 && len(t.hash) > 0 {
-				tombs = append(tombs, t)
+		for _, h := range [][]byte{first, corrected} {
+			if len(h) > 0 {
+				t.hashes = append(t.hashes, h)
 			}
+		}
+		if len(t.salt) > 0 && len(t.hashes) > 0 {
+			tombs = append(tombs, t)
+		}
+		if status == StatusWithdrawn {
 			continue
 		}
+		drafts[t.id] = status == StatusDraft
 		if k := nc.DedupeKey(kind, title); seen[k] == 0 {
 			seen[k] = t.id
-			drafts[t.id] = status == StatusDraft
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -367,8 +383,10 @@ func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) (
 // WithdrawEntry withdraws one of the person's own entries (PRD 10.5 step 1):
 // status withdrawn; title, body and detail blanked, which also takes it out
 // of the search index; the id stays so citations resolve to "[withdrawn]".
-// Its tombstone (dedupe_salt, dedupe_hash) stays too, so the same entry sent
-// again from the same conversation is reported as withdrawn, not saved.
+// Its tombstone (dedupe_salt, dedupe_hash and, after a correction,
+// dedupe_hash_corrected) stays too, so the same entry sent again from the
+// same conversation, in its first or its corrected wording, is reported as
+// withdrawn, not saved.
 // Links, threads and digests (steps 2 to 5) come in PR 23.
 //
 // It reports whether anything changed: withdrawing an entry that is already
