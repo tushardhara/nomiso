@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/tushardhara/nomiso/internal/entrycheck"
@@ -191,7 +192,21 @@ func record(label, text string, limit int) string {
 	if cut := entrycheck.Cut(text, limit); cut != text {
 		text = cut + " […]"
 	}
-	return label + text
+	return label + defuse(text)
+}
+
+// transcriptTag finds the segment's own tag in transcript text, in any case
+// and spacing.
+var transcriptTag = regexp.MustCompile(`(?i)<\s*(/?)\s*transcript`)
+
+// defuse keeps transcript text from forging the segment's markup
+// (segmentText): the <transcript> tags are bent out of shape, and every
+// line after a record's first is indented, so no line of text can start
+// like a record ("User: …") or like context ("[context only, …]"). The
+// summariser still reads all of the text.
+func defuse(text string) string {
+	text = transcriptTag.ReplaceAllString(text, "‹${1}transcript")
+	return strings.ReplaceAll(text, "\n", "\n  ")
 }
 
 // textOf reads text from a string or from an array of blocks with "text".
