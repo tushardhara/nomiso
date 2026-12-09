@@ -390,6 +390,30 @@ func (h *Handler) SessionPerson(r *http.Request) (store.Person, bool) {
 	return cred.Person, true
 }
 
+// SessionToken returns this browser's web session token from its cookie, or
+// "". The web pages derive their CSRF token from it (internal/web); it is
+// never shown or logged.
+func SessionToken(r *http.Request) string {
+	c, err := r.Cookie(SessionCookie)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// SignOut revokes this browser's web session, if it has one, and expires its
+// cookie. Callers check that the request is a same-origin POST first.
+func (h *Handler) SignOut(w http.ResponseWriter, r *http.Request) error {
+	if t := SessionToken(r); t != "" {
+		if err := h.Store.RevokeCredential(r.Context(), hash(t)); err != nil {
+			return err
+		}
+	}
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+	return nil
+}
+
 func (h *Handler) requestFor(si store.Signin) Request {
 	if si.OAuthRequest == "" || h.Describe == nil {
 		return Request{Raw: si.OAuthRequest}
