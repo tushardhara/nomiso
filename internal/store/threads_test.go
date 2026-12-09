@@ -89,7 +89,10 @@ func TestMigrationM2OnM1Database(t *testing.T) {
 		t.Fatal(err)
 	}
 	m1Share(gone)
-	if _, err := m1.WithdrawEntry(ctx, ps[1].ID, gone, "mcp"); err != nil {
+	// Today's WithdrawEntry marks the entry's thread stale, which needs
+	// entries.thread_id, so it is withdrawn the way an M1 binary did it.
+	if _, err := m1.DB.ExecContext(ctx, `UPDATE entries SET status = 'withdrawn', title = '', body = '', detail = NULL
+		WHERE id = ?`, gone); err != nil {
 		t.Fatal(err)
 	}
 	dump := func(s *Store) []string {
