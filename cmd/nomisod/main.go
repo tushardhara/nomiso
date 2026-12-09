@@ -18,6 +18,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/admin"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/mail"
+	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/server"
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
@@ -44,7 +45,19 @@ func main() {
 	}
 	defer st.Close()
 
-	signins := &signin.Handler{Store: st, Mailer: chooseMailer(), PublicURL: *publicURL}
+	signins := &signin.Handler{Store: st, Mailer: chooseMailer(), PublicURL: *publicURL, FormAction: oauth.RedirectSources}
+	clientIP := oauth.RemoteIP
+	if h := os.Getenv("NOMISO_CLIENT_IP_HEADER"); h != "" {
+		// Behind the reverse proxy: trust this header from a local peer only.
+		clientIP = oauth.HeaderClientIP(h)
+	}
+	auth, err := oauth.New(oauth.Config{Store: st, PublicURL: *publicURL, SignIn: signins, ClientIP: clientIP})
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+	signins.Describe = auth.Describe
+	signins.Complete = auth.Complete
 
 	// The digest (PR 11) runs on Asia/Kolkata time; fail now, not at 20:00.
 	if _, err := time.LoadLocation(jobs.TeamZone); err != nil {
@@ -62,7 +75,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           server.New(server.Config{Signin: signins}),
+		Handler:           server.New(server.Config{Signin: signins, OAuth: auth}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

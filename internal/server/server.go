@@ -1,19 +1,20 @@
 // Package server builds the HTTP handler for nomisod.
 //
-// Only the liveness endpoint exists so far. MCP, REST and web routes are added
-// milestone by milestone, see docs/PRD.md section 17.
+// Routes are added milestone by milestone, see docs/PRD.md section 17.
 package server
 
 import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/version"
 )
 
 // Config holds the parts the router mounts. Nil parts are not mounted.
 type Config struct {
 	Signin http.Handler // email sign-in pages under /signin (PRD 9.1)
+	OAuth  http.Handler // OAuth metadata, /authorize, /token, /register (PRD 9.2), at oauth.Paths
 }
 
 // New returns the root handler.
@@ -23,6 +24,11 @@ func New(cfg Config) http.Handler {
 	if cfg.Signin != nil {
 		mux.Handle("/signin", cfg.Signin)
 		mux.Handle("/signin/", cfg.Signin)
+	}
+	if cfg.OAuth != nil {
+		for _, p := range oauth.Paths {
+			mux.Handle(p, cfg.OAuth)
+		}
 	}
 	return mux
 }
