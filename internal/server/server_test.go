@@ -9,7 +9,7 @@ import (
 
 func TestHealthz(t *testing.T) {
 	rec := httptest.NewRecorder()
-	New().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	New(Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -25,8 +25,19 @@ func TestHealthz(t *testing.T) {
 
 func TestUnknownRoute(t *testing.T) {
 	rec := httptest.NewRecorder()
-	New().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))
+	New(Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/nope", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestSigninMounted(t *testing.T) {
+	var hit []string
+	h := New(Config{Signin: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = append(hit, r.URL.Path) })})
+	for _, p := range []string{"/signin", "/signin/code", "/signin/link"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+	}
+	if len(hit) != 3 {
+		t.Fatalf("sign-in handler saw %v", hit)
 	}
 }
