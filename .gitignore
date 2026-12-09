@@ -13,3 +13,6 @@ m0-results/raw/
 # ~/nomiso-private/. Never commit either, even by accident.
 nomiso.env
 site.env
+# deploy/nomisod: the real env files live only on the server.
+config.env
+secrets.env
