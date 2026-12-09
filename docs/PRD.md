@@ -550,6 +550,8 @@ Built in M1 (server jobs): one `nomisod` serves a database, with one worker that
 
 Litestream replicates the SQLite file continuously to a Cloudflare R2 bucket. A restore from backup into a fresh server is performed and timed before M1 is accepted, and again before the trial.
 
+Built in M1 (choices this section left open): Litestream v0.5.20 runs `nomisod` as its child (`litestream replicate -restore-if-db-not-exists -exec`), so `nomisod` never runs unreplicated and a missing database file is restored before start, not recreated empty; a snapshot every 24 hours, `snapshot.retention` 720h (10.6); an R2 lifecycle rule deletes objects under the replica prefix after 35 days, the fallback for R2 deletes that report success but keep the file, so such a file can outlive the 30 days by about 6 days; `wal_autocheckpoint` stays at SQLite's default, not the 0 Litestream's tips suggest; config `deploy/litestream/litestream.yml`, runbook and restore drill `docs/BACKUP.md`.
+
 ## 12. Retrieval
 
 - Retrieval starts with FTS5 (BM25) plus filters on kind, author, thread and date, with a recency boost and a boost for `tested` evidence and confirmed decisions.

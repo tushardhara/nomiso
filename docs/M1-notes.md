@@ -321,6 +321,7 @@ dbs:
 - EU data: "Jurisdiction-specific endpoints available for EU data residency: `${ACCOUNT_ID}.eu.r2.cloudflarestorage.com`".
 - Credentials (para): config values first, then `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, then the `LITESTREAM_ACCESS_KEY_ID`/`LITESTREAM_SECRET_ACCESS_KEY` variants.
 - `${VAR}` expansion is on by default; v0.5.20 adds `${VAR:-default}`.
+  - Re-checked 10 Dec 2026 (PR 12): the config page documents only `$VAR` and `${VAR}`. `${VAR:-default}` is in the v0.5.20 source (`cmd/litestream/main.go`, `ParseConfig`) but not on the page, so `deploy/litestream/litestream.yml` doesn't use it.
 - Retention (para): global `snapshot.retention`, default `24h`. Snapshot interval default `24h`.
 
 **Restore**
