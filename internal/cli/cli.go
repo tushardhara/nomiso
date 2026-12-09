@@ -1,9 +1,10 @@
 // Package cli is the nomiso command line (PRD 11): sign-in (`nomiso login`,
 // `logout`, `whoami`; PRD 9, M1 PR 8) and hook capture (`nomiso capture`,
-// `pause`, `resume`; PRD 11, M1 PR 9).
+// `flush`, `pause`, `resume`; PRD 11, M1 PR 9).
 //
 // It imports only the standard library and the stdlib-only internal/version,
-// so the CLI binary does not carry the server's SQLite.
+// internal/redact and internal/entrycheck, so the CLI binary does not carry
+// the server's SQLite.
 package cli
 
 import (
@@ -47,6 +48,8 @@ commands:
   logout                 remove the tokens from this computer
   capture                run by a Claude Code or Codex hook: spool the session's new
                          transcript lines (opted-in repos only; never fails the hook)
+  flush [--now]          summarise spooled sessions with summarizer_cmd, redacted,
+                         and upload the entries; --now skips the 30-minute idle rule
   pause [--for 2h]       stop hook capture on this computer
   resume                 start it again
   version                print the version
@@ -55,7 +58,9 @@ Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
 in ~/.config/nomiso/credentials.json (mode 0600) instead.
 
 Capture works only in repos listed in ~/.config/nomiso/repos.json, and keeps its
-queue in ~/.local/state/nomiso/.
+queue in ~/.local/state/nomiso/. The summariser sends redacted transcript text to
+its own model provider (claude -p by default); only the entries it writes reach
+the Nōmiso server.
 `
 
 // Run runs one command and returns the exit code: 0 on success, 1 on
@@ -79,6 +84,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 0
 	case "resume":
 		if err := runResume(env); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
+	case "flush":
+		if err := runFlush(ctx, env, rest); err != nil {
 			return fail(env.Stderr, err)
 		}
 		return 0

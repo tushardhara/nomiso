@@ -1,0 +1,660 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tushardhara/nomiso/internal/api"
+	"github.com/tushardhara/nomiso/internal/oauth"
+	"github.com/tushardhara/nomiso/internal/store"
+)
+
+// fakeAWS is an AWS-key-shaped string assembled at run time.
+var fakeAWS = "AK" + "IA" + "Q4ZEXAMPLE7FAKE9"
+
+// summarizerScript is a fake summarizer_cmd. Call n records its stdin,
+// arguments, working directory and NOMISO_INTERNAL in dir, then prints
+// reply.n (or reply), sleeps if dir/sleep says so, and exits with dir/exit.
+const summarizerScript = `#!/bin/sh
+d="$FAKE_SUMMARIZER_DIR"
+n=$(cat "$d/count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$d/count"
+cat > "$d/stdin.$n"
+printf '%s\n' "$@" > "$d/args.$n"
+printf '%s\n%s\n' "$(pwd -P)" "$NOMISO_INTERNAL" > "$d/env.$n"
+if [ -f "$d/sleep" ]; then sleep "$(cat "$d/sleep")"; fi
+if [ -f "$d/reply.$n" ]; then cat "$d/reply.$n"; elif [ -f "$d/reply" ]; then cat "$d/reply"; fi
+exit "$(cat "$d/exit" 2>/dev/null || echo 0)"
+`
+
+type flushEnv struct {
+	*capEnv
+	fake  string // the fake summariser's directory
+	srv   *httptest.Server
+	st    *store.Store
+	ada   store.Person
+	creds *FileStore
+
+	mu       sync.Mutex
+	bodies   []string // every POST /api/captures body
+	failNext int      // answer 503 to this many requests, after storing them
+	refuse   bool     // answer 400 without storing
+}
+
+func newFlushEnv(t *testing.T) *flushEnv {
+	t.Helper()
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("needs /bin/sh for the fake summariser")
+	}
+	f := &flushEnv{capEnv: newCapEnv(t), fake: t.TempDir()}
+	script := filepath.Join(f.fake, "summarize.sh")
+	if err := os.WriteFile(script, []byte(summarizerScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_SUMMARIZER_DIR", f.fake) // reaches the script through os.Environ
+	f.config(localConfig{SummarizerCmd: []string{script, "-p", promptArg}, SummarizerTimeoutSeconds: 10})
+
+	// The real ingest handler and store, behind a stand-in for RequireBearer
+	// that knows one token.
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "n.db"), store.WithClock(f.clock.now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	f.st = st
+	if f.ada, err = st.AddPerson(context.Background(), "ada", "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	h := api.New(api.Config{Store: st, Logf: t.Logf})
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok-ada" {
+			http.Error(w, "sign in required", http.StatusUnauthorized)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.bodies = append(f.bodies, string(body))
+		refuse, fail := f.refuse, f.failNext > 0
+		if fail {
+			f.failNext--
+		}
+		f.mu.Unlock()
+		if refuse {
+			http.Error(w, `{"error":"entry 1: kind \"x\" is not one of …"}`, http.StatusBadRequest)
+			return
+		}
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		g := oauth.Grant{Person: f.ada, Kind: store.KindOAuthAccess, Scopes: []string{"read", "write"}}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r.WithContext(oauth.WithGrant(r.Context(), g)))
+		if fail { // stored, but the answer is lost: a retry must not store again
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		for k, v := range rec.Header() {
+			w.Header()[k] = v
+		}
+		w.WriteHeader(rec.Code)
+		w.Write(rec.Body.Bytes())
+	}))
+	t.Cleanup(f.srv.Close)
+	f.creds = &FileStore{Path: filepath.Join(f.home, "config", "nomiso", "credentials.json")}
+	if err := f.creds.Save(context.Background(), Credentials{Server: f.srv.URL, Resource: f.srv.URL + "/mcp",
+		TokenEndpoint: f.srv.URL + "/token", ClientID: "cli", AccessToken: "tok-ada", RefreshToken: "r1",
+		Expiry: f.clock.now().Add(365 * 24 * time.Hour), Scope: "read write"}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func (f *flushEnv) config(c localConfig) {
+	f.t.Helper()
+	if err := writeJSON(f.paths.configFile(), c); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *flushEnv) reply(n int, s string) {
+	f.t.Helper()
+	name := "reply"
+	if n > 0 {
+		name += "." + strconv.Itoa(n)
+	}
+	if err := os.WriteFile(filepath.Join(f.fake, name), []byte(s), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *flushEnv) set(name, v string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.fake, name), []byte(v), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *flushEnv) calls() int {
+	b, _ := os.ReadFile(filepath.Join(f.fake, "count"))
+	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	return n
+}
+
+func (f *flushEnv) fakeFile(name string) string {
+	b, _ := os.ReadFile(filepath.Join(f.fake, name))
+	return string(b)
+}
+
+func (f *flushEnv) flush(args ...string) int {
+	f.t.Helper()
+	f.stdout.Reset()
+	f.stderr.Reset()
+	env := f.env(nil)
+	env.Creds = f.creds
+	return Run(f.t.Context(), append([]string{"flush"}, args...), env)
+}
+
+func (f *flushEnv) posts() []captureRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]captureRequest, len(f.bodies))
+	for i, b := range f.bodies {
+		if err := json.Unmarshal([]byte(b), &out[i]); err != nil {
+			f.t.Fatalf("body %d: %v", i, err)
+		}
+	}
+	return out
+}
+
+func (f *flushEnv) rawPosts() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.bodies, "\n")
+}
+
+func (f *flushEnv) count(q string) int {
+	f.t.Helper()
+	var n int
+	if err := f.st.DB.QueryRow(q).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	return n
+}
+
+// session captures a finished Claude Code session whose transcript holds a
+// credential in the person's message and in a tool result.
+func (f *flushEnv) session(id string) string {
+	f.t.Helper()
+	lines := []string{ccUser("Deploy with token " + fakeKey + " and check p95."), ccAssistant("Warming the cache at start.")}
+	lines = append(lines, ccTool("Bash", "make bench", "p95 120 ms (was 300 ms); GH_TOKEN="+fakeKey)...)
+	lines = append(lines, ccAssistant("Warming cut p95 from 300 ms to 120 ms."), ccBookkeeping)
+	tr := f.transcript(id+".jsonl", lines...)
+	f.run(claudeStop(id, tr, f.repo, "Warming cut p95 from 300 ms to 120 ms."), "capture")
+	f.run(claudeEnd(id, tr, f.repo, "prompt_input_exit"), "capture")
+	return tr
+}
+
+func TestFlushSummarisesRedactsAndUploads(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.reply(0, `[{"kind":"finding","evidence":"tested","title":"Cache warming cuts p95 from 300 ms to 120 ms",`+
+		`"body":"Warming the cache at start-up took p95 from 300 ms to 120 ms in make bench.",`+
+		`"detail":"Ran make bench with key `+fakeAWS+` in the env."}]`)
+	if code := f.flush(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.stderr)
+	}
+	if f.calls() != 1 {
+		t.Fatalf("%d summariser calls", f.calls())
+	}
+	// Before the summariser: redacted, rendered, on stdin.
+	in := f.fakeFile("stdin.1")
+	if strings.Contains(in, fakeKey) || !strings.Contains(in, "[redacted GitHub token]") {
+		t.Fatalf("summariser stdin not redacted:\n%s", in)
+	}
+	for _, want := range []string{`<transcript tool="claude-code" repo="brain">`, "User: Deploy with token", "Ran Bash: {\"command\":\"make bench\"}",
+		"Result: p95 120 ms", "Assistant: Warming cut p95"} {
+		if !strings.Contains(in, want) {
+			t.Fatalf("stdin lacks %q:\n%s", want, in)
+		}
+	}
+	if strings.Contains(in, "last-prompt") || strings.Contains(in, "Assistant (final reply)") {
+		t.Fatalf("stdin has bookkeeping or a needless fallback:\n%s", in)
+	}
+	// The prompt is the argument; the transcript never is.
+	args := f.fakeFile("args.1")
+	if !strings.Contains(args, "You are summarising part of a coding session") || strings.Contains(args, "Deploy with token") {
+		t.Fatalf("args:\n%s", args)
+	}
+	// Run in a fresh temporary directory, with the recursion guard.
+	envLines := strings.Split(strings.TrimSpace(f.fakeFile("env.1")), "\n")
+	if len(envLines) != 2 || envLines[1] != "1" || strings.HasPrefix(envLines[0], realPath(f.repo)) ||
+		!strings.Contains(filepath.Base(envLines[0]), "nomiso-summarize-") {
+		t.Fatalf("summariser env: %q", envLines)
+	}
+	if _, err := os.Stat(envLines[0]); !os.IsNotExist(err) {
+		t.Fatalf("temporary directory left behind: %v", err)
+	}
+	// Before the upload: redacted again.
+	posts := f.posts()
+	if len(posts) != 1 {
+		t.Fatalf("%d posts", len(posts))
+	}
+	p := posts[0]
+	if strings.Contains(f.rawPosts(), fakeAWS) || !strings.Contains(p.Entries[0].Detail, "[redacted AWS access key ID]") {
+		t.Fatalf("upload not redacted: %+v", p.Entries)
+	}
+	if p.Source != "claude-code" || p.Share != "now" || p.ConversationKey != "claude-code:"+sess ||
+		p.SourceRef != "brain, claude-code session "+sess || len(p.IdempotencyKey) != 64 {
+		t.Fatalf("request %+v", p)
+	}
+	// Stored for ada, shared with the team, with standing consent.
+	if n := f.count(`SELECT COUNT(*) FROM entries e JOIN captures c ON c.id = e.capture_id
+		WHERE e.status = 'shared' AND e.shared_at IS NOT NULL AND c.consent = 'standing' AND c.source = 'claude-code'`); n != 1 {
+		t.Fatalf("%d shared entries", n)
+	}
+	// The spool is empty; the context is kept for the next segment.
+	if left := append(f.spoolFiles(".chunk"), f.spoolFiles(".batch")...); len(left) != 0 {
+		t.Fatalf("left in the spool: %v", left)
+	}
+	if _, err := os.Stat(filepath.Join(f.paths.context(), "claude-code_"+sess+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.stdout.String(), "1 segments summarised, 1 entries uploaded") {
+		t.Fatalf("stdout: %s", f.stdout)
+	}
+	// The log has counts, never text or keys.
+	log := f.logText()
+	for _, bad := range []string{fakeKey, fakeAWS, "Warming", "p95", "Deploy"} {
+		if strings.Contains(log, bad) {
+			t.Fatalf("log holds %q:\n%s", bad, log)
+		}
+	}
+	assertPrivate(t, f.paths.state)
+}
+
+// An upload whose answer is lost is retried later with the same key and
+// the same entries; the server stores it once and the summariser runs once.
+func TestFlushRetriesUploadWithSameKey(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"Pool size 20 is enough","body":"No waits at 20."}]`)
+	f.mu.Lock()
+	f.failNext = 1
+	f.mu.Unlock()
+	if code := f.flush(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.stderr)
+	}
+	if len(f.spoolFiles(".chunk")) != 2 || len(f.spoolFiles(".batch")) != 1 {
+		t.Fatalf("spool after a failed upload: %v %v", f.spoolFiles(".chunk"), f.spoolFiles(".batch"))
+	}
+	// Before the retry time: nothing is sent.
+	f.flush()
+	if n := len(f.posts()); n != 1 {
+		t.Fatalf("%d posts before the retry time", n)
+	}
+	f.clock.advance(2 * time.Minute)
+	if code := f.flush(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.stderr)
+	}
+	posts := f.posts()
+	if len(posts) != 2 || posts[0].IdempotencyKey != posts[1].IdempotencyKey || posts[0].Entries[0] != posts[1].Entries[0] {
+		t.Fatalf("posts %+v", posts)
+	}
+	if f.calls() != 1 {
+		t.Fatalf("summariser ran %d times", f.calls())
+	}
+	if n := f.count(`SELECT COUNT(*) FROM entries`); n != 1 {
+		t.Fatalf("%d entries stored", n)
+	}
+	if left := append(f.spoolFiles(".chunk"), f.spoolFiles(".batch")...); len(left) != 0 {
+		t.Fatalf("left in the spool: %v", left)
+	}
+}
+
+// Offline: everything stays, and goes once the server is back.
+func TestFlushOffline(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.reply(0, `[{"kind":"question","evidence":"ai_suggestion","title":"Should the pool grow?","body":"Unclear."}]`)
+	f.srv.Close()
+	if code := f.flush(); code != 0 {
+		t.Fatalf("exit %d: %s", code, f.stderr)
+	}
+	if len(f.spoolFiles(".chunk")) != 2 || len(f.spoolFiles(".batch")) != 1 || !strings.Contains(f.logText(), "server unreachable") {
+		t.Fatalf("spool %v %v, log %s", f.spoolFiles(".chunk"), f.spoolFiles(".batch"), f.logText())
+	}
+	var b batch
+	if err := readJSON(filepath.Join(f.paths.spool(), f.spoolFiles(".batch")[0]), &b); err != nil || b.Attempts != 1 || !b.NextTry.After(f.clock.now()) {
+		t.Fatalf("batch %+v, %v", b, err)
+	}
+}
+
+// A failing summariser keeps the chunks and backs off; nothing is uploaded.
+func TestFlushSummarizerFailure(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.set("exit", "3")
+	f.flush()
+	if len(f.spoolFiles(".chunk")) != 2 || len(f.posts()) != 0 {
+		t.Fatalf("spool %v, posts %d", f.spoolFiles(".chunk"), len(f.posts()))
+	}
+	var rs retryState
+	if err := readJSON(filepath.Join(f.paths.spool(), "claude-code_"+sess+".retry"), &rs); err != nil || rs.Attempts != 1 {
+		t.Fatalf("retry %+v, %v", rs, err)
+	}
+	if log := f.logText(); !strings.Contains(log, "exited with status 3") {
+		t.Fatalf("log %s", log)
+	}
+	f.flush() // backing off: not run again
+	if f.calls() != 1 {
+		t.Fatalf("summariser ran %d times while backing off", f.calls())
+	}
+	os.Remove(filepath.Join(f.fake, "exit"))
+	f.reply(0, `[]`)
+	f.clock.advance(2 * time.Minute)
+	f.flush()
+	if f.calls() != 2 || len(f.spoolFiles(".chunk")) != 0 || len(f.spoolFiles(".retry")) != 0 {
+		t.Fatalf("calls %d, spool %v", f.calls(), f.spoolFiles(""))
+	}
+	// [] means nothing to share: no upload.
+	if len(f.posts()) != 0 || !strings.Contains(f.stdout.String(), "1 with nothing to share") {
+		t.Fatalf("posts %d, stdout %s", len(f.posts()), f.stdout)
+	}
+}
+
+func TestFlushSummarizerTimeout(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.config(localConfig{SummarizerCmd: []string{filepath.Join(f.fake, "summarize.sh"), promptArg}, SummarizerTimeoutSeconds: 1})
+	f.set("sleep", "20")
+	start := time.Now()
+	f.flush()
+	if d := time.Since(start); d > 8*time.Second {
+		t.Fatalf("flush took %s", d)
+	}
+	if len(f.spoolFiles(".chunk")) != 2 || !strings.Contains(f.logText(), "timed out") {
+		t.Fatalf("spool %v, log %s", f.spoolFiles(""), f.logText())
+	}
+}
+
+// Invalid JSON gets one repair attempt; if that fails too, the segment is
+// parked and nothing is uploaded.
+func TestFlushRepairsThenParks(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.reply(1, "I think the main finding is that warming helps.")
+	f.reply(2, `[{"kind":"finding","evidence":"observation","title":"Warming helps","body":"It does."}]`)
+	f.flush()
+	if f.calls() != 2 || len(f.posts()) != 1 {
+		t.Fatalf("calls %d, posts %d", f.calls(), len(f.posts()))
+	}
+	if in := f.fakeFile("stdin.2"); !strings.Contains(in, "I think the main finding") || !strings.Contains(f.fakeFile("args.2"), "meant to be only a JSON array") {
+		t.Fatalf("repair input %q", in)
+	}
+
+	g := newFlushEnv(t)
+	g.session(sess)
+	g.reply(0, "no JSON here")
+	g.flush()
+	if g.calls() != 2 || len(g.posts()) != 0 || len(g.spoolFiles(".chunk")) != 0 {
+		t.Fatalf("calls %d, posts %d, spool %v", g.calls(), len(g.posts()), g.spoolFiles(""))
+	}
+	parked, _ := os.ReadDir(g.paths.parked())
+	if len(parked) != 3 { // two chunks and the note
+		t.Fatalf("parked %v", parked)
+	}
+	if !strings.Contains(g.stdout.String(), "1 parked") {
+		t.Fatalf("stdout %s", g.stdout)
+	}
+}
+
+// A batch the server refuses is parked, not retried forever.
+func TestFlushParksRefusedBatch(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"Warming helps","body":"It does."}]`)
+	f.mu.Lock()
+	f.refuse = true
+	f.mu.Unlock()
+	f.flush()
+	if left := append(f.spoolFiles(".chunk"), f.spoolFiles(".batch")...); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+	if parked, _ := os.ReadDir(f.paths.parked()); len(parked) != 4 { // 2 chunks, the batch, the note
+		t.Fatalf("parked %v", parked)
+	}
+	if log := f.logText(); !strings.Contains(log, "HTTP 400") {
+		t.Fatalf("log %s", log)
+	}
+}
+
+// A repo taken out of repos.json is skipped: its chunks are not summarised
+// or sent, and are deleted (the standing consent ended).
+func TestFlushSkipsRepoNoLongerOptedIn(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.optIn() // nothing opted in any more
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"Warming helps","body":"It does."}]`)
+	f.flush()
+	if f.calls() != 0 || len(f.posts()) != 0 || len(f.spoolFiles(".chunk")) != 0 {
+		t.Fatalf("calls %d, posts %d, spool %v", f.calls(), len(f.posts()), f.spoolFiles(""))
+	}
+	if !strings.Contains(f.stdout.String(), "no longer opted in") {
+		t.Fatalf("stdout %s", f.stdout)
+	}
+}
+
+// A repo opted in with --review sends drafts.
+func TestFlushReviewRepoSendsDrafts(t *testing.T) {
+	f := newFlushEnv(t)
+	f.optIn(optInRepo{Root: f.repo, Review: true})
+	f.session(sess)
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"Warming helps","body":"It does."}]`)
+	f.flush()
+	if p := f.posts(); len(p) != 1 || p[0].Share != "draft" {
+		t.Fatalf("posts %+v", p)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM entries e JOIN captures c ON c.id = e.capture_id WHERE e.status = 'draft' AND c.consent = 'none'`); n != 1 {
+		t.Fatalf("%d drafts", n)
+	}
+}
+
+// A session still going waits for 30 idle minutes, more than 200 new lines,
+// its end, or --now.
+func TestFlushIdleRule(t *testing.T) {
+	f := newFlushEnv(t)
+	tr := f.transcript("a.jsonl", ccUser("hi"), ccAssistant("hello"))
+	f.run(claudeStop(sess, tr, f.repo, "hello"), "capture")
+	f.reply(0, `[]`)
+	f.clock.advance(10 * time.Minute)
+	f.flush()
+	if f.calls() != 0 || !strings.Contains(f.stdout.String(), "1 sessions still active") {
+		t.Fatalf("calls %d, stdout %s", f.calls(), f.stdout)
+	}
+	f.flush("--now")
+	if f.calls() != 1 {
+		t.Fatalf("--now: %d calls", f.calls())
+	}
+	// Idle for 30 minutes.
+	appendFile(t, tr, ccUser("more")+"\n")
+	f.run(claudeStop(sess, tr, f.repo, ""), "capture")
+	f.clock.advance(30 * time.Minute)
+	f.flush()
+	if f.calls() != 2 {
+		t.Fatalf("after 30 idle minutes: %d calls", f.calls())
+	}
+	// More than 200 new lines.
+	var lines []string
+	for i := range 201 {
+		lines = append(lines, ccAssistant(fmt.Sprintf("step %d", i)))
+	}
+	appendFile(t, tr, strings.Join(lines, "\n")+"\n")
+	f.run(claudeStop(sess, tr, f.repo, ""), "capture")
+	f.flush()
+	if f.calls() != 3 {
+		t.Fatalf("after 201 lines: %d calls", f.calls())
+	}
+}
+
+// The next segment of a session gets the previous one's last lines, marked
+// as context only.
+func TestFlushContextLines(t *testing.T) {
+	f := newFlushEnv(t)
+	tr := f.transcript("a.jsonl", ccUser("first question"), ccAssistant("first answer"))
+	f.run(claudeStop(sess, tr, f.repo, "first answer"), "capture")
+	f.reply(0, `[]`)
+	f.flush("--now")
+	appendFile(t, tr, ccUser("second question")+"\n"+ccAssistant("second answer")+"\n")
+	f.run(claudeStop(sess, tr, f.repo, "second answer"), "capture")
+	f.flush("--now")
+	in := f.fakeFile("stdin.2")
+	if !strings.Contains(in, "[context only, already processed] User: first question") ||
+		!strings.Contains(in, "\nUser: second question") || strings.Contains(in, "\nUser: first question") {
+		t.Fatalf("second segment:\n%s", in)
+	}
+}
+
+// Without a transcript, the captured final reply is summarised.
+func TestFlushFallbackReply(t *testing.T) {
+	f := newFlushEnv(t)
+	missing := filepath.Join(f.home, "gone.jsonl")
+	f.run(claudeStop(sess, missing, f.repo, "Pool size 20 is enough; no waits."), "capture")
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"Pool size 20 is enough","body":"No waits."}]`)
+	f.flush("--now")
+	if in := f.fakeFile("stdin.1"); !strings.Contains(in, "Assistant (final reply; the transcript was missing): Pool size 20") {
+		t.Fatalf("stdin %s", in)
+	}
+	if len(f.posts()) != 1 || len(f.spoolFiles(".chunk")) != 0 {
+		t.Fatalf("posts %d, spool %v", len(f.posts()), f.spoolFiles(""))
+	}
+}
+
+// Not signed in: the batch waits, and the person is told.
+func TestFlushNotSignedIn(t *testing.T) {
+	f := newFlushEnv(t)
+	f.session(sess)
+	f.reply(0, `[{"kind":"finding","evidence":"observation","title":"Warming helps","body":"It does."}]`)
+	f.creds.Delete(context.Background())
+	if code := f.flush(); code != 1 || !strings.Contains(f.stderr.String(), "not signed in") {
+		t.Fatalf("exit %d, stderr %s", code, f.stderr)
+	}
+	if len(f.spoolFiles(".batch")) != 1 || len(f.spoolFiles(".chunk")) != 2 {
+		t.Fatalf("spool %v", f.spoolFiles(""))
+	}
+}
+
+// Two flushes at once: the second does nothing.
+func TestFlushOneAtATime(t *testing.T) {
+	f := newFlushEnv(t)
+	unlock, ok, err := tryLockFile(filepath.Join(f.paths.locks(), "flush.lock"))
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	defer unlock()
+	f.session(sess)
+	if code := f.flush("--now"); code != 0 || !strings.Contains(f.stdout.String(), "Another nomiso flush is running") || f.calls() != 0 {
+		t.Fatalf("exit %d, stdout %s, calls %d", code, f.stdout, f.calls())
+	}
+}
+
+func TestRenderTranscript(t *testing.T) {
+	long := strings.Repeat("y", 5000)
+	lines := []string{
+		ccUser("Why is p95 high?"),
+		`{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>x"}}`,
+		ccUser("<command-name>/clear</command-name>"),
+		`{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"secret thoughts"},{"type":"text","text":"Cache is cold."}]}}`,
+		`{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":"subagent chatter"}}`,
+		ccTool("Bash", "go test ./...", long)[0], ccTool("Bash", "go test ./...", long)[1],
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","is_error":true,"content":[{"type":"text","text":"exit 1"}]}]}}`,
+		ccBookkeeping,
+		`not json at all`,
+		codexMessage("developer", "You are Codex."),
+		codexMessage("user", "<environment_context>cwd</environment_context>"),
+		codexMessage("user", "Is the pool too small?"),
+		`{"type":"response_item","payload":{"type":"reasoning","summary":[]}}`,
+		`{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"cmd\":\"ls\"}","call_id":"c1"}}`,
+		`{"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"a.go\nb.go"}}`,
+		`{"type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch","call_id":"c2"}}`,
+		`{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"c2","output":[{"type":"input_text","text":"Done"}]}}`,
+		`{"type":"event_msg","payload":{"type":"agent_message","message":"dup"}}`,
+		codexMessage("assistant", "20 is enough, token "+fakeKey),
+	}
+	recs, skipped := renderTranscript([]byte(strings.Join(lines, "\n") + "\n"))
+	want := []string{
+		"User: Why is p95 high?",
+		"Assistant: Cache is cold.",
+		`Ran Bash: {"command":"go test ./..."}`,
+		"Result: " + strings.Repeat("y", maxResultChars) + " […]",
+		"Result (error): exit 1",
+		"User: Is the pool too small?",
+		`Ran shell: {"cmd":"ls"}`,
+		"Result: a.go\nb.go",
+		"Ran apply_patch: *** Begin Patch",
+		"Result: Done",
+		"Assistant: 20 is enough, token [redacted GitHub token]",
+	}
+	if strings.Join(recs, "\n---\n") != strings.Join(want, "\n---\n") {
+		t.Fatalf("records:\n%s\n\nwant:\n%s", strings.Join(recs, "\n---\n"), strings.Join(want, "\n---\n"))
+	}
+	if skipped != 1 {
+		t.Fatalf("skipped %d, want 1 (the line that is not JSON)", skipped)
+	}
+}
+
+func TestParseSummary(t *testing.T) {
+	for name, c := range map[string]struct {
+		out  string
+		n    int
+		fail bool
+	}{
+		"array":       {`[{"kind":"finding"}]`, 1, false},
+		"empty":       {" [] \n", 0, false},
+		"fenced":      {"```json\n[{\"kind\":\"finding\"},{\"kind\":\"question\"}]\n```", 2, false},
+		"chatter":     {"Sure! [{\"kind\":\"finding\"}] Hope that helps.", 1, false},
+		"json output": {`{"type":"result","result":"[{\"kind\":\"finding\"}]"}`, 1, false},
+		"prose":       {"Nothing to share today.", 0, true},
+		"object":      {`{"kind":"finding"}`, 0, true},
+		"wrong types": {`[{"kind":1}]`, 0, true},
+	} {
+		items, err := parseSummary([]byte(c.out))
+		if (err != nil) != c.fail || len(items) != c.n {
+			t.Errorf("%s: %d items, err %v", name, len(items), err)
+		}
+	}
+}
+
+func TestNormalise(t *testing.T) {
+	items := []summaryItem{
+		{Kind: " Finding ", Evidence: "TESTED", Title: "  A   title " + strings.Repeat("t", 200), Body: "Key " + fakeAWS, Detail: "d"},
+		{Kind: "rumour", Evidence: "tested", Title: "bad kind", Body: "b"},
+		{Kind: "question", Evidence: "observation", Title: "", Body: "no title"},
+		{Kind: "question", Evidence: "observation", Title: "q2", Body: "b"},
+		{Kind: "decision", Evidence: "ai_suggestion", Title: "d1", Body: "b"},
+		{Kind: "hypothesis", Evidence: "ai_suggestion", Title: "beyond three", Body: "b"},
+	}
+	out, dropped := normalise(items)
+	if len(out) != 3 || dropped != 3 {
+		t.Fatalf("out %d, dropped %d", len(out), dropped)
+	}
+	if e := out[0]; e.Kind != "finding" || e.Evidence != "tested" || len([]rune(e.Title)) != 140 || !strings.HasPrefix(e.Title, "A title t") ||
+		e.Body != "Key [redacted AWS access key ID]" {
+		t.Fatalf("first %+v", e)
+	}
+}
+
+func TestBackoff(t *testing.T) {
+	for attempt, want := range map[int]time.Duration{1: time.Minute, 2: 2 * time.Minute, 5: 16 * time.Minute, 20: 6 * time.Hour} {
+		if got := backoff(attempt); got != want {
+			t.Errorf("backoff(%d) = %s, want %s", attempt, got, want)
+		}
+	}
+}
