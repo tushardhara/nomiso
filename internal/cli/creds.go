@@ -151,8 +151,13 @@ type Keychain struct {
 // could not be found in the keychain" (errSecItemNotFound).
 const errKeychainNotFound = 44
 
-// maxInteractiveLine stays under the length security -i reads in one line
-// (go-keyring documents 4096 bytes for the same approach).
+// maxInteractiveLine stays under the longest line `security -i` reads
+// whole. go-keyring, which stores secrets the same way, puts it at 4095
+// bytes with the newline, and notes that a longer line is split, which can
+// hide a failed add; it base64-encodes secrets because security hex-encodes
+// multi-line or non-ASCII ones on the way back
+// (https://github.com/zalando/go-keyring/blob/master/keyring_darwin.go,
+// read 10 Dec 2026). man security states no limit.
 const maxInteractiveLine = 4000
 
 func (k *Keychain) run(ctx context.Context, stdin []byte, args ...string) ([]byte, []byte, int, error) {
