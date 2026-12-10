@@ -387,7 +387,10 @@ func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) (
 // dedupe_hash_corrected) stays too, so the same entry sent again from the
 // same conversation, in its first or its corrected wording, is reported as
 // withdrawn, not saved.
-// Links, threads and digests (steps 2 to 5) come in PR 23.
+// A shared entry's thread becomes stale, so the next refresh (job refresh,
+// PRD 7.2) rewrites its understanding without the entry (PRD 17, M3: "within
+// one refresh"); a draft never reached it. Links, insights, queuing the
+// refresh at once and digests (the rest of steps 2 to 5) come in PR 23.
 //
 // It reports whether anything changed: withdrawing an entry that is already
 // withdrawn changes nothing and is not audited. If the person has no entry
@@ -396,22 +399,26 @@ func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) (
 func (s *Store) WithdrawEntry(ctx context.Context, personID, entryID int64, via string) (bool, error) {
 	changed := false
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		r, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'withdrawn', title = '', body = '', detail = NULL
-			WHERE id = ? AND author_id = ? AND status != 'withdrawn'`, entryID, personID)
-		if err != nil {
+		var status string
+		var thread sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT status, thread_id FROM entries WHERE id = ? AND author_id = ?`,
+			entryID, personID).Scan(&status, &thread)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return ErrNotFound
+		case err != nil:
+			return err
+		case status == StatusWithdrawn:
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'withdrawn', title = '', body = '', detail = NULL
+			WHERE id = ?`, entryID); err != nil {
 			return err
 		}
-		n, err := r.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			var one int
-			err := tx.QueryRowContext(ctx, `SELECT 1 FROM entries WHERE id = ? AND author_id = ?`, entryID, personID).Scan(&one)
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
+		if status == StatusShared && thread.Valid {
+			if _, err := tx.ExecContext(ctx, `UPDATE threads SET stale = 1 WHERE id = ?`, thread.Int64); err != nil {
+				return err
 			}
-			return err
 		}
 		changed = true
 		return audit(ctx, tx, s.Now(), &personID, via, "entry.withdraw", fmt.Sprintf("entry %d", entryID))

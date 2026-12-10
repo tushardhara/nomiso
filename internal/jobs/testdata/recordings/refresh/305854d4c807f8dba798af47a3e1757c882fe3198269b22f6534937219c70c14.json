@@ -1,0 +1,55 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "305854d4c807f8dba798af47a3e1757c882fe3198269b22f6534937219c70c14",
+  "model": "test-model-strong",
+  "in_tokens": 1379,
+  "out_tokens": 173,
+  "output": {
+    "links": [],
+    "open_questions": [
+      {
+        "citations": [
+          53
+        ],
+        "text": "Should we build importers before launch?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              15
+            ],
+            "text": "external claim: Competitor A is free up to 5 members, then $8 per seat."
+          },
+          {
+            "citations": [
+              19
+            ],
+            "text": "observation: Competitor B onboards new users with a three-step checklist."
+          },
+          {
+            "citations": [
+              32
+            ],
+            "text": "external claim: Competitor B shows a price for the whole team above the seat price."
+          },
+          {
+            "citations": [
+              37
+            ],
+            "text": "external claim: Competitor A's getting-started guide asks new users to import notes first."
+          },
+          {
+            "citations": [
+              48
+            ],
+            "text": "external claim: Both competitors keep offline access for their top plan."
+          }
+        ]
+      }
+    ]
+  }
+}

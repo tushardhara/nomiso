@@ -430,25 +430,8 @@ func (s *Store) SetUnderstanding(ctx context.Context, by Actor, threadID int64, 
 	now := s.Now()
 	rev := 0
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		var old string
-		err := tx.QueryRowContext(ctx, `SELECT understanding_md FROM threads WHERE id = ?`, threadID).Scan(&old)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if old != "" && old != md {
-			// The write lock is held from BEGIN (_txlock=immediate), so
-			// MAX(rev)+1 cannot race another writer; the primary key would
-			// refuse a duplicate anyway.
-			if err := tx.QueryRowContext(ctx, `INSERT INTO thread_revisions (thread_id, rev, understanding_md, created)
-				SELECT ?, COALESCE(MAX(rev), 0) + 1, ?, ? FROM thread_revisions WHERE thread_id = ?
-				RETURNING rev`, threadID, old, now, threadID).Scan(&rev); err != nil {
-				return fmt.Errorf("save revision: %w", err)
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE threads SET understanding_md = ?, stale = 0 WHERE id = ?`, md, threadID); err != nil {
+		var err error
+		if rev, err = setUnderstanding(ctx, tx, now, threadID, md, false); err != nil {
 			return err
 		}
 		return audit(ctx, tx, now, by.person(), by.Via, "thread.understanding", fmt.Sprintf("thread %d: rev %d saved", threadID, rev))
@@ -458,6 +441,41 @@ func (s *Store) SetUnderstanding(ctx context.Context, by Actor, threadID int64, 
 	}
 	if err != nil {
 		return 0, fmt.Errorf("store: set understanding of thread %d: %w", threadID, err)
+	}
+	return rev, nil
+}
+
+// setUnderstanding is SetUnderstanding inside a transaction, without the
+// audit row: it saves the old text as the next rev unless it is empty or
+// equal to md, writes md, and sets stale to keepStale. It returns the rev
+// saved, or 0. An unknown thread is ErrNotFound.
+func setUnderstanding(ctx context.Context, tx *sql.Tx, now string, threadID int64, md string, keepStale bool) (int, error) {
+	var old string
+	err := tx.QueryRowContext(ctx, `SELECT understanding_md FROM threads WHERE id = ?`, threadID).Scan(&old)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	rev := 0
+	if old != "" && old != md {
+		// The write lock is held from BEGIN (_txlock=immediate), so
+		// MAX(rev)+1 cannot race another writer; the primary key would
+		// refuse a duplicate anyway.
+		if err := tx.QueryRowContext(ctx, `INSERT INTO thread_revisions (thread_id, rev, understanding_md, created)
+			SELECT ?, COALESCE(MAX(rev), 0) + 1, ?, ? FROM thread_revisions WHERE thread_id = ?
+			RETURNING rev`, threadID, old, now, threadID).Scan(&rev); err != nil {
+			return 0, fmt.Errorf("save revision: %w", err)
+		}
+	}
+	stale := 0
+	if keepStale {
+		stale = 1
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE threads SET understanding_md = ?, stale = ? WHERE id = ?`,
+		md, stale, threadID); err != nil {
+		return 0, err
 	}
 	return rev, nil
 }

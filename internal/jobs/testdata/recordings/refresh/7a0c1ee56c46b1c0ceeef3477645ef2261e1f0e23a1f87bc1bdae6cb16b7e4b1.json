@@ -1,0 +1,69 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "7a0c1ee56c46b1c0ceeef3477645ef2261e1f0e23a1f87bc1bdae6cb16b7e4b1",
+  "model": "test-model-strong",
+  "in_tokens": 1344,
+  "out_tokens": 257,
+  "output": {
+    "links": [
+      {
+        "from": 43,
+        "note": "Looks like the same investigation",
+        "relation": "duplicates",
+        "to": 12
+      },
+      {
+        "from": 44,
+        "note": "Looks like the same investigation",
+        "relation": "duplicates",
+        "to": 13
+      }
+    ],
+    "open_questions": [
+      {
+        "citations": [
+          25
+        ],
+        "text": "How many sign-ups never receive their confirmation email?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              51
+            ],
+            "text": "observation: 11% of October sign-ups asked for the confirmation email again."
+          },
+          {
+            "citations": [
+              56
+            ],
+            "text": "Tested: After publishing DMARC, Outlook.com delivered 3 of 3 to the inbox."
+          }
+        ]
+      },
+      {
+        "heading": "What changed or conflicts",
+        "sentences": [
+          {
+            "citations": [
+              43,
+              12
+            ],
+            "text": "fictional-bo and fictional-cy found the same thing separately: Confirmation emails go to the junk folder at Outlook.com; Sign-up mail to Hotmail and Outlook addresses lands in spam."
+          },
+          {
+            "citations": [
+              44,
+              13
+            ],
+            "text": "fictional-bo and fictional-cy found the same thing separately: Our sending domain publishes no DMARC record; A missing DMARC policy is the likely cause of the spam folder."
+          }
+        ]
+      }
+    ]
+  }
+}
