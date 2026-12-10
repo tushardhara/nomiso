@@ -47,7 +47,7 @@ func usageCmd(ctx context.Context, dbPath string, args []string, stdout, stderr 
 	if err != nil {
 		return fail(stderr, err)
 	}
-	s, err := store.Open(ctx, dbPath)
+	s, err := openStore(ctx, dbPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

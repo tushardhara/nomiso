@@ -20,7 +20,7 @@ func runReview(ctx context.Context, dbPath string, args []string, stdout, stderr
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	s, err := store.Open(ctx, dbPath)
+	s, err := openStore(ctx, dbPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

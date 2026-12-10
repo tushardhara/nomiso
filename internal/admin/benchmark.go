@@ -48,7 +48,7 @@ func runBenchmark(ctx context.Context, dbPath string, args []string, stdout, std
 		fmt.Fprintf(stderr, "error: no database at %s: load the dataset into a scratch database first (nomisod admin -db FILE seed)\n", dbPath)
 		return 1
 	}
-	s, err := store.Open(ctx, dbPath)
+	s, err := openStore(ctx, dbPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

@@ -23,21 +23,28 @@ type captureRow struct{ Source, Last string }
 
 type meData struct {
 	base
-	Msg      string
-	Captures []captureRow
-	Drafts   []entryRow
-	Shared   []entryRow
+	Msg string
+	// Offer is an entry just withdrawn that was in a digest already
+	// emailed: the page offers its one-line correction notice (PRD 10.5
+	// step 5). Older is an entry it had superseded, now current again.
+	Offer, Older int64
+	Captures     []captureRow
+	Drafts       []entryRow
+	Shared       []entryRow
 }
 
 // doneMessages are the notes My page shows after an action. The query only
 // picks one by name and gives an entry id or a count, so no text from the
 // URL reaches the page.
 var doneMessages = map[string]string{
-	"withdrawn":    "Entry #%d is withdrawn: its text is gone and it no longer appears in search.",
-	"already-gone": "Entry #%d was already withdrawn.",
-	"shared":       "Entry #%d is shared with the team now.",
-	"already":      "Entry #%d was not a draft, so nothing changed.",
-	"shared-all":   "Drafts shared with the team now: %d.",
+	"withdrawn":          "Entry #%d is withdrawn: its text is gone, it no longer appears in search, and the team's summaries, links, insights and stored digests no longer show it.",
+	"already-gone":       "Entry #%d was already withdrawn.",
+	"correction-queued":  "A one-line correction notice about entry #%d goes to the team within a minute.",
+	"correction-already": "The correction notice about entry #%d was already sent or queued, so nothing changed.",
+	"correction-none":    "Entry #%d is not a withdrawn entry from an emailed digest, so no notice was sent.",
+	"shared":             "Entry #%d is shared with the team now.",
+	"already":            "Entry #%d was not a draft, so nothing changed.",
+	"shared-all":         "Drafts shared with the team now: %d.",
 }
 
 // me is My page (PRD 10.2 and 13): capture status, drafts with Share and
@@ -60,7 +67,18 @@ func (h *Handler) me(w http.ResponseWriter, r request) {
 		h.fail(w, "load your capture status", err)
 		return
 	}
-	d := meData{base: r.base("My page"), Msg: doneMessage(r.URL.Query().Get("done"), r.URL.Query().Get("n"))}
+	q := r.URL.Query()
+	d := meData{base: r.base("My page"), Msg: doneMessage(q.Get("done"), q.Get("n"))}
+	if q.Get("done") == "withdrawn" || q.Get("done") == "already-gone" {
+		// Ids only, so nothing from the URL but a number reaches the page;
+		// the notice's own POST checks the entry again.
+		if n, err := strconv.ParseInt(q.Get("n"), 10, 64); err == nil && n > 0 && q.Get("mailed") == "1" {
+			d.Offer = n
+		}
+		if n, err := strconv.ParseInt(q.Get("older"), 10, 64); err == nil && n > 0 {
+			d.Older = n
+		}
+	}
 	for _, c := range caps {
 		d.Captures = append(d.Captures, captureRow{Source: c.Source, Last: h.when(c.Last)})
 	}
@@ -113,7 +131,7 @@ func (h *Handler) withdraw(w http.ResponseWriter, r request) {
 		http.NotFound(w, r.Request)
 		return
 	}
-	changed, err := h.cfg.Store.WithdrawEntry(r.Context(), r.person.ID, id, "web")
+	wd, err := h.cfg.Store.Withdraw(r.Context(), r.person.ID, id, "web")
 	if errors.Is(err, store.ErrNotFound) {
 		h.notYours(w, r, id)
 		return
@@ -122,11 +140,43 @@ func (h *Handler) withdraw(w http.ResponseWriter, r request) {
 		h.fail(w, "withdraw the entry", err)
 		return
 	}
-	if !changed {
-		done(w, r, "already-gone", id)
+	name := "withdrawn"
+	if !wd.Changed {
+		name = "already-gone"
+	}
+	url := fmt.Sprintf("/?done=%s&n=%d", name, id)
+	if len(wd.EmailedDigests) > 0 {
+		url += "&mailed=1"
+	}
+	if len(wd.Unsuperseded) > 0 {
+		url += fmt.Sprintf("&older=%d", wd.Unsuperseded[0])
+	}
+	http.Redirect(w, r.Request, url, http.StatusSeeOther)
+}
+
+// correction queues the one-line correction notice for one of the person's
+// own withdrawn entries that was in a digest already emailed (PRD 10.5 step
+// 5), once: My page offers it after the withdrawal, and only the author's
+// press sends it.
+func (h *Handler) correction(w http.ResponseWriter, r request) {
+	id, ok := entryID(r)
+	if !ok {
+		http.NotFound(w, r.Request)
 		return
 	}
-	done(w, r, "withdrawn", id)
+	cn, err := h.cfg.Store.RequestCorrectionNotice(r.Context(), r.person.ID, id, "web")
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		h.notYours(w, r, id)
+	case errors.Is(err, store.ErrNotWithdrawn), errors.Is(err, store.ErrNotEmailed):
+		done(w, r, "correction-none", id)
+	case err != nil:
+		h.fail(w, "queue the correction notice", err)
+	case cn.Queued:
+		done(w, r, "correction-queued", id)
+	default:
+		done(w, r, "correction-already", id)
+	}
 }
 
 // shareDraft shares one of the person's drafts.
