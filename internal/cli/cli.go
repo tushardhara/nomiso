@@ -1,8 +1,10 @@
-// Package cli is the nomiso command line (PRD 11). So far it signs in:
-// `nomiso login`, `logout` and `whoami` (PRD 9, M1 PR 8).
+// Package cli is the nomiso command line (PRD 11): sign-in (`nomiso login`,
+// `logout`, `whoami`; PRD 9, M1 PR 8) and hook capture (`nomiso capture`,
+// `flush`, `pause`, `resume`; PRD 11, M1 PR 9).
 //
-// It imports only the standard library and internal/version, so the CLI
-// binary does not carry the server's SQLite.
+// It imports only the standard library and the stdlib-only internal/version,
+// internal/redact and internal/entrycheck, so the CLI binary does not carry
+// the server's SQLite.
 package cli
 
 import (
@@ -27,6 +29,7 @@ const EnvServer = "NOMISO_SERVER"
 
 // Env is what Run needs from the outside. Nil fields get the real thing.
 type Env struct {
+	Stdin          io.Reader // nil: os.Stdin
 	Stdout, Stderr io.Writer
 	HTTP           *http.Client           // nil: 30-second timeout
 	Creds          CredStore              // nil: chosen by NOMISO_CREDENTIALS
@@ -43,10 +46,21 @@ commands:
                          then to the server of the last login
   whoami                 show who is signed in, and where
   logout                 remove the tokens from this computer
+  capture                run by a Claude Code or Codex hook: spool the session's new
+                         transcript lines (opted-in repos only; never fails the hook)
+  flush [--now]          summarise spooled sessions with summarizer_cmd, redacted,
+                         and upload the entries; --now skips the 30-minute idle rule
+  pause [--for 2h]       stop hook capture on this computer
+  resume                 start it again
   version                print the version
 
 Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
 in ~/.config/nomiso/credentials.json (mode 0600) instead.
+
+Capture works only in repos listed in ~/.config/nomiso/repos.json, and keeps its
+queue in ~/.local/state/nomiso/. The summariser sends redacted transcript text to
+its own model provider (claude -p by default); only the entries it writes reach
+the Nōmiso server.
 `
 
 // Run runs one command and returns the exit code: 0 on success, 1 on
@@ -59,6 +73,25 @@ func Run(ctx context.Context, args []string, env Env) int {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "capture":
+		// Before any flag parsing or credential store: a hook must always get
+		// exit 0 and an empty stdout.
+		return runCapture(env, rest)
+	case "pause":
+		if err := runPause(env, rest); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
+	case "resume":
+		if err := runResume(env); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
+	case "flush":
+		if err := runFlush(ctx, env, rest); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
 	case "version", "--version", "-v":
 		fmt.Fprintln(env.Stdout, "nomiso", version.Version)
 		return 0
@@ -108,6 +141,9 @@ func Run(ctx context.Context, args []string, env Env) int {
 }
 
 func (e Env) withDefaults() Env {
+	if e.Stdin == nil {
+		e.Stdin = os.Stdin
+	}
 	if e.Stdout == nil {
 		e.Stdout = os.Stdout
 	}

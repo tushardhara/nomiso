@@ -46,7 +46,9 @@ var patterns = []pattern{
 	{"Stripe secret key", regexp.MustCompile(`\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}`), nil},
 	{"GitHub token", regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`), nil},
 	{"AWS access key ID", regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), nil},
-	{"private key", regexp.MustCompile(`-----BEGIN[A-Z0-9 ]* PRIVATE KEY(?: BLOCK)?-----`), nil},
+	// The BEGIN or the END line: either is enough to refuse. Redact also
+	// removes the key's body (keyblock.go).
+	{"private key", regexp.MustCompile(`-----(?:BEGIN|END)[A-Z0-9 ]* PRIVATE KEY(?: BLOCK)?-----`), nil},
 	{"Slack token", regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`), hasDigit},
 	{"Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`), nil},
 	{"JSON Web Token", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), nil},
@@ -54,12 +56,13 @@ var patterns = []pattern{
 	// password=value in code, config and URLs. A placeholder such as
 	// $DB_PASSWORD or <your-password> is not a secret, and neither is code.
 	// The group keeps the opening quote, so a quoted value reads as a
-	// literal.
-	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*=\s*(["']?[^\s"'&,;]{3,})`),
+	// literal. The name may have a prefix (DB_PASSWORD, PGPASSWORD,
+	// MYSQL_ROOT_PASSWORD), as the API key pattern below allows.
+	{"password", regexp.MustCompile(`(?i)\b[a-z0-9_-]*(?:password|passwd|pwd)["']?\s*=\s*(["']?[^\s"'&,;]{3,})`),
 		func(s string) bool { return notPlaceholder(s) && !looksLikeCode(s) && !passwordName(s) }},
 	// password: value in YAML or JSON. Prose ("password: rotate it monthly")
 	// has the same shape, so the value must hold a digit or a symbol.
-	{"password", regexp.MustCompile(`(?i)\b(?:password|passwd|pwd)["']?\s*:\s*(["']?[^\s"',;]{6,})`),
+	{"password", regexp.MustCompile(`(?i)\b[a-z0-9_-]*(?:password|passwd|pwd)["']?\s*:\s*(["']?[^\s"',;]{6,})`),
 		func(s string) bool {
 			return notPlaceholder(s) && !looksLikeCode(s) && (hasDigit(s) || strings.ContainsAny(s, "!@#$%^&*"))
 		}},
@@ -189,13 +192,23 @@ func Kinds(text string) []string {
 	return kinds
 }
 
+var unescaper = strings.NewReplacer(`\"`, `"`, `\'`, `'`)
+
+// Unescape turns escaped quotes (\" and \') into plain ones. A credential
+// inside an escaped string, such as JSON quoted in a transcript or an entry
+// ({\"password\": \"…\"}), has the shape the patterns look for only once
+// unescaped; callers check both forms.
+func Unescape(text string) string { return unescaper.Replace(text) }
+
 // Redact returns text with every credential-shaped span replaced by
-// "[redacted <kind>]". Overlapping spans are replaced once, as one.
+// "[redacted <kind>]". Overlapping spans are replaced once, as one. A
+// private key goes whole, its base64 body included (keyBlocks).
 func Redact(text string) string {
-	fs := Find(text)
+	fs := append(Find(text), keyBlocks(text)...)
 	if len(fs) == 0 {
 		return text
 	}
+	sort.SliceStable(fs, func(i, j int) bool { return fs[i].Start < fs[j].Start })
 	var b strings.Builder
 	pos := 0
 	for i := 0; i < len(fs); {
