@@ -27,7 +27,7 @@ Nōmiso (脳みそ, "brains") is the shared research memory of the three Playabl
 
 ```
 cmd/nomisod/     server binary (only /healthz so far)
-cmd/nomiso/      CLI binary (login, whoami, logout and version so far)
+cmd/nomiso/      CLI binary: sign-in, hook capture, flush, hook install, schedule, doctor
 internal/        shared packages
 docs/            PRD, M0 matrix, prompts
 scripts/         helper scripts (hook probe for M0, backup round trip)

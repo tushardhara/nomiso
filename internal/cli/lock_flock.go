@@ -68,3 +68,13 @@ func tryLockFile(path string) (unlock func(), ok bool, err error) {
 		f.Close()
 	}, true, nil
 }
+
+// ownedByOther says whether path exists and belongs to another user.
+func ownedByOther(path string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) != os.Getuid()
+}

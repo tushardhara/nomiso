@@ -20,11 +20,13 @@ import (
 //	  spool/<source>_<session>_fb-<hash>.chunk   last_assistant_message, transcript missing
 //	  spool/<same name>.batch                summarised entries waiting for upload
 //	  spool/<source>_<session>.retry         summariser backoff
-//	  spool/parked/                          what nomiso doctor (PR 10) will show
+//	  spool/parked/                          what nomiso doctor shows
 //	  context/<source>_<session>.txt         last 30 processed lines, redacted
 //	  locks/                                 one flock per session, one for flush
 //	  paused                                 nomiso pause
 //	  nomiso.log                             counts and errors, never text
+//	  bin/nomiso                             link to the binary the hooks and launchd run
+//	  launchd.log                            output of the scheduled nomiso flush
 //	$XDG_CONFIG_HOME/nomiso/ (default ~/.config/nomiso)
 //	  repos.json                             repos opted in to capture
 //	  config.json                            summarizer_cmd and its timeout
@@ -133,8 +135,8 @@ func (l *localLog) Printf(format string, args ...any) {
 // hook capture (PRD 10.1, route C). It lives in the person's own config,
 // not in the repo: a marker committed to the repo would opt in everyone who
 // clones it, and a hook in a shared .claude/settings.json runs for them too.
-// `nomiso hook install` (PR 10) adds the repo it installs into, and
-// `nomiso hook uninstall` removes it. A repo is named by the top directory
+// `nomiso hook install` adds the repo it installs into, and `nomiso hook
+// uninstall` removes it. A repo is named by the top directory
 // of its main checkout, so its linked worktrees are included.
 type optIn struct {
 	Repos []optInRepo `json:"repos"`
@@ -149,6 +151,35 @@ type optInRepo struct {
 	// Review makes the repo's entries drafts (nomiso hook install --review).
 	Review bool      `json:"review,omitempty"`
 	Added  time.Time `json:"added,omitzero"`
+	// Hooks is what `nomiso hook install` added, one record per tool, so
+	// `nomiso hook uninstall` removes exactly that (PRD 11.1).
+	Hooks []hookRecord `json:"hooks,omitempty"`
+}
+
+// hookRecord is one tool's hook entries in one settings file.
+type hookRecord struct {
+	Tool    string   `json:"tool"`    // claude-code or codex
+	File    string   `json:"file"`    // absolute path of the file the entries are in
+	Events  []string `json:"events"`  // Stop, SessionEnd
+	Command string   `json:"command"` // the command of each entry
+	// What install created, which uninstall deletes again once empty.
+	CreatedFile bool `json:"created_file,omitempty"`
+	CreatedDir  bool `json:"created_dir,omitempty"`
+	// ExcludeFile and ExcludeLine: the line install added to the repo's
+	// info/exclude to keep File out of git.
+	ExcludeFile string `json:"exclude_file,omitempty"`
+	ExcludeLine string `json:"exclude_line,omitempty"`
+}
+
+// homeDir is $HOME from env, then the OS's answer. Everything under the home
+// directory that nomiso writes or reads outside its own XDG directories
+// (~/Library/LaunchAgents, ~/.codex) goes through it, so tests can point it
+// at a temporary directory.
+func homeDir(getenv func(string) string) (string, error) {
+	if h := getenv("HOME"); h != "" {
+		return h, nil
+	}
+	return os.UserHomeDir()
 }
 
 func loadOptIn(p localPaths) (optIn, error) {

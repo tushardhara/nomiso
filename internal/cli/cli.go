@@ -1,6 +1,7 @@
 // Package cli is the nomiso command line (PRD 11): sign-in (`nomiso login`,
-// `logout`, `whoami`; PRD 9, M1 PR 8) and hook capture (`nomiso capture`,
-// `flush`, `pause`, `resume`; PRD 11, M1 PR 9).
+// `logout`, `whoami`; PRD 9, M1 PR 8), hook capture (`nomiso capture`,
+// `flush`, `pause`, `resume`; PRD 11, M1 PR 9) and its setup (`nomiso hook`,
+// `doctor`, `schedule`; PRD 11.1, M1 PR 10).
 //
 // It imports only the standard library and the stdlib-only internal/version,
 // internal/redact and internal/entrycheck, so the CLI binary does not carry
@@ -37,6 +38,13 @@ type Env struct {
 	Getenv         func(string) string    // nil: os.Getenv
 	Now            func() time.Time       // nil: time.Now
 	LoginTimeout   time.Duration          // zero: DefaultLoginTimeout
+	// Executable is the running binary, which the hooks' link points at.
+	Executable func() (string, error) // nil: os.Executable
+	// Launchctl runs /bin/launchctl with args and returns its combined
+	// output and exit code; err is set only when it could not run.
+	Launchctl func(ctx context.Context, args ...string) (out []byte, code int, err error) // nil: the real one
+	// GOOS is the operating system launchd questions depend on.
+	GOOS string // empty: runtime.GOOS
 }
 
 const usage = `usage: nomiso <command>
@@ -52,6 +60,18 @@ commands:
                          and upload the entries; --now skips the 30-minute idle rule
   pause [--for 2h]       stop hook capture on this computer
   resume                 start it again
+  hook install [--repo PATH] [--tool claude-code|codex|both] [--review | --share]
+                         opt a repo in to capture and add the Claude Code and Codex
+                         hooks to its main checkout; --review makes entries drafts,
+                         --share shares them at once (the default for a new repo)
+  hook uninstall [--repo PATH]
+                         remove exactly what hook install added, and the opt-in
+  schedule install [--every 15m]
+                         run nomiso flush from launchd every 15 minutes and at login
+  schedule uninstall     stop and remove that launchd job
+  doctor [--clean-parked]
+                         check sign-in, hooks, Codex trust, the schedule and the
+                         queue; --clean-parked deletes parked segments
   version                print the version
 
 Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
@@ -92,6 +112,18 @@ func Run(ctx context.Context, args []string, env Env) int {
 			return fail(env.Stderr, err)
 		}
 		return 0
+	case "hook":
+		if err := runHook(ctx, env, rest); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
+	case "schedule":
+		if err := runSchedule(ctx, env, rest); err != nil {
+			return fail(env.Stderr, err)
+		}
+		return 0
+	case "doctor":
+		return runDoctor(ctx, env, rest)
 	case "version", "--version", "-v":
 		fmt.Fprintln(env.Stdout, "nomiso", version.Version)
 		return 0
@@ -164,6 +196,15 @@ func (e Env) withDefaults() Env {
 	}
 	if e.LoginTimeout <= 0 {
 		e.LoginTimeout = DefaultLoginTimeout
+	}
+	if e.Executable == nil {
+		e.Executable = os.Executable
+	}
+	if e.Launchctl == nil {
+		e.Launchctl = runLaunchctl
+	}
+	if e.GOOS == "" {
+		e.GOOS = runtime.GOOS
 	}
 	return e
 }

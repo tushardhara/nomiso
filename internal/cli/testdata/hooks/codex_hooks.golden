@@ -1,0 +1,46 @@
+{
+	"description": "team hooks",
+	"hooks": {
+		"SessionStart": [
+			{
+				"matcher": "startup",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "echo \"start\" > /dev/null",
+						"statusMessage": "Starting"
+					}
+				]
+			}
+		],
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "./scripts/lint.sh && ./scripts/notify.sh",
+						"timeout": 30
+					}
+				]
+			},
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "/home/ada/.local/state/nomiso/bin/nomiso capture --source codex"
+					}
+				]
+			}
+		],
+		"SessionEnd": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "/home/ada/.local/state/nomiso/bin/nomiso capture --source codex"
+					}
+				]
+			}
+		]
+	}
+}
