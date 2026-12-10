@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -34,9 +32,10 @@ import (
 //     "Not decided here", decided by PR 23): the old entry reads as current
 //     again, and Withdrawal.Unsuperseded names it so the author can withdraw
 //     it too;
-//   - every stored digest that listed it is flagged corrected and its stored
-//     copy re-rendered without it (step 4), delivered or not, so a retry
-//     never sends it;
+//   - every stored digest and meeting brief that listed or cited it is
+//     flagged corrected and its stored copy rendered again, as the
+//     template, without it (step 4), delivered or not, so a retry never
+//     sends it;
 //   - its job place loses its thread hint, its capture loses any pasted text
 //     and, once no live entry of the capture is left, the chat title; a
 //     thread left with no live entry gets a neutral title and objective,
@@ -365,44 +364,18 @@ func execCount(ctx context.Context, tx *sql.Tx, query string, args ...any) (int,
 	return int(n), err
 }
 
-// digestEntryLine is an entry's line in the template digest (jobs
-// RenderDigest): "- [#12] Finding (tested): title", followed by its body on
-// a line indented by two spaces.
-var digestEntryLine = regexp.MustCompile(`^- \[#(\d+)\] `)
-
-// ScrubTemplateDigest replaces entry id's line in a template digest with
-// "- [#id] [withdrawn]" and drops its body line, leaving every other line,
-// the counts and the capture status as they were sent. Lines of other
-// entries that mention #id are their authors' words and stay.
-func ScrubTemplateDigest(body string, id int64) string {
-	want := strconv.FormatInt(id, 10)
-	lines := strings.Split(body, "\n")
-	out := make([]string, 0, len(lines))
-	skipBody := false
-	for _, line := range lines {
-		if skipBody && strings.HasPrefix(line, "  ") {
-			continue
-		}
-		skipBody = false
-		if m := digestEntryLine.FindStringSubmatch(line); m != nil && m[1] == want {
-			out = append(out, "- [#"+want+"] [withdrawn]")
-			skipBody = true
-			continue
-		}
-		out = append(out, line)
-	}
-	return strings.Join(out, "\n")
-}
-
-// correctDigests flags every stored digest whose entry_ids list id as
-// corrected and re-renders its stored copy without it (PRD 10.5 step 4). A
-// template digest has the entry's line replaced (ScrubTemplateDigest). A
-// written (LLM) digest cannot be edited by line, since its sentences may
-// speak of several entries, so it is replaced by the template rendered
-// again for its period by the WithDigestRender function, and stored as a
-// template; without one it gets correctedDigestBody. entry_ids keeps the id,
-// so the digest still says which entries it covered, and the subject stays
-// as sent.
+// correctDigests flags every stored digest and meeting brief whose entry_ids
+// list id (every entry it listed or cited: store.CreateDigest) as corrected,
+// and replaces its stored copy with the template rendered again for its
+// period from what is shared now, which leaves the withdrawn entry out
+// wherever it appeared: listed, cited, in a link or an insight (PRD 10.5
+// step 4, "re-renders the stored copy without it"). A written (LLM) copy is
+// replaced the same way, since its sentences may speak of several entries at
+// once; synthesis becomes template. The rendering is the WithDigestRender
+// function's; without one the copy becomes correctedDigestBody. entry_ids
+// keeps the id, so the digest still says what it covered, the subject stays
+// as sent, and prepare_meeting builds a fresh brief rather than return this
+// one. Undelivered or not, a retry sends the corrected copy.
 func (s *Store) correctDigests(ctx context.Context, tx *sql.Tx, id int64) (int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, kind, period_start, period_end, body_md, synthesis, corrected FROM digests
 		WHERE EXISTS (SELECT 1 FROM json_each(digests.entry_ids) j WHERE j.value = ?) ORDER BY id`, id)
@@ -429,18 +402,15 @@ func (s *Store) correctDigests(ctx context.Context, tx *sql.Tx, id int64) (int, 
 	}
 	n := 0
 	for _, d := range ds {
-		body, synthesis := ScrubTemplateDigest(d.body, id), d.synthesis
-		if d.synthesis != "template" {
-			synthesis = "template"
-			if body, err = s.rerenderDigest(ctx, tx, d.kind, d.start, d.end); err != nil {
-				return 0, fmt.Errorf("digest %d: %w", d.id, err)
-			}
+		body, err := s.rerenderDigest(ctx, tx, d.kind, d.start, d.end)
+		if err != nil {
+			return 0, fmt.Errorf("digest %d: %w", d.id, err)
 		}
-		if body == d.body && synthesis == d.synthesis && d.corrected {
+		if body == d.body && d.synthesis == DigestTemplate && d.corrected {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE digests SET body_md = ?, synthesis = ?, corrected = 1 WHERE id = ?`,
-			body, synthesis, d.id); err != nil {
+			body, DigestTemplate, d.id); err != nil {
 			return 0, fmt.Errorf("digest %d: %w", d.id, err)
 		}
 		n++
@@ -448,30 +418,28 @@ func (s *Store) correctDigests(ctx context.Context, tx *sql.Tx, id int64) (int, 
 	return n, nil
 }
 
-// correctedDigestBody is a written digest's stored copy after a withdrawal
-// when the store has no WithDigestRender function to render the template
-// again (tools and tests; nomisod sets one).
-const correctedDigestBody = "This Nōmiso digest was corrected: an entry in it was withdrawn by its author after it was written.\n"
+// DigestTemplate is digests.synthesis for a template digest or brief.
+const DigestTemplate = "template"
 
-// rerenderDigest renders the template digest of the period [start, end)
-// again, as it reads now: its shared entries (the withdrawn one is not
-// shared any more) and the capture status at its end.
+// correctedDigestBody is a corrected digest's stored copy when the store has
+// no WithDigestRender function to render the template again (tools and
+// tests; nomisod sets one). It holds no entry's text.
+const correctedDigestBody = "This Nōmiso digest was corrected: an entry in it was withdrawn by its author after it was made.\n"
+
+// rerenderDigest renders the template digest or brief of kind for the period
+// [start, end) again, as the database reads now (periodInput): the
+// withdrawn entry is not shared any more, so nothing of it is read.
 func (s *Store) rerenderDigest(ctx context.Context, tx *sql.Tx, kind, start, end string) (string, error) {
 	if s.digestRender == nil {
 		return correctedDigestBody, nil
 	}
-	in := DigestInput{Kind: kind}
-	var err error
-	if in.Start, err = time.Parse(TimeLayout, start); err != nil {
-		return "", fmt.Errorf("period_start: %w", err)
+	from, err1 := time.Parse(TimeLayout, start)
+	to, err2 := time.Parse(TimeLayout, end)
+	if err := errors.Join(err1, err2); err != nil {
+		return "", fmt.Errorf("period: %w", err)
 	}
-	if in.End, err = time.Parse(TimeLayout, end); err != nil {
-		return "", fmt.Errorf("period_end: %w", err)
-	}
-	if in.Entries, err = digestEntries(ctx, tx, in.Start, in.End); err != nil {
-		return "", err
-	}
-	if in.Captures, err = captureStatus(ctx, tx, in.End); err != nil {
+	in, err := periodInput(ctx, tx, kind, from, to)
+	if err != nil {
 		return "", err
 	}
 	return s.digestRender(in), nil

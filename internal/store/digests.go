@@ -184,6 +184,18 @@ func (s *Store) DigestByEnd(ctx context.Context, kind string, end time.Time) (Di
 	return d, nil
 }
 
+// DigestByID returns one stored digest or brief, or ErrNotFound.
+func (s *Store) DigestByID(ctx context.Context, id int64) (Digest, error) {
+	d, err := scanDigest(s.DB.QueryRowContext(ctx, `SELECT `+digestCols+` FROM digests WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Digest{}, ErrNotFound
+	}
+	if err != nil {
+		return Digest{}, fmt.Errorf("store: digest %d: %w", id, err)
+	}
+	return d, nil
+}
+
 // CreateDigest returns the digest of nd.Kind ending at nd.End, creating it
 // first if there is none (created reports which). A new digest's period
 // starts where the previous digest of its kind ended, delivered or not, or
@@ -321,6 +333,16 @@ func digestInput(ctx context.Context, q queryer, nd NewDigest) (DigestInput, err
 			return DigestInput{}, fmt.Errorf("previous period_end: %w", err)
 		}
 	}
+	return periodInput(ctx, q, in.Kind, in.Start, in.End)
+}
+
+// periodInput reads what a digest of kind for the period [start, end)
+// covers, as the database reads now: its shared entries, the capture status
+// at its end, and Threads, Links, Insights and Context. A withdrawal renders
+// a stored digest again from it (PRD 10.5 step 4).
+func periodInput(ctx context.Context, q queryer, kind string, start, end time.Time) (DigestInput, error) {
+	in := DigestInput{Kind: kind, Start: start.UTC(), End: end.UTC()}
+	var err error
 	if in.Entries, err = digestEntries(ctx, q, in.Start, in.End); err != nil {
 		return DigestInput{}, err
 	}

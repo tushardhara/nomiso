@@ -213,8 +213,10 @@ func TestDigestInputContext(t *testing.T) {
 	if daily.Entries[0].ThreadID != t1.ID || daily.Entries[1].ThreadID != 0 {
 		t.Fatalf("entry threads = %+v", daily.Entries)
 	}
+	// The withdrawal took the sentence citing it out of the understanding
+	// (PRD 10.5).
 	if len(daily.Threads) != 1 || daily.Threads[0].ID != t1.ID || !slices.Equal(daily.Threads[0].EntryIDs, []int64{new1}) ||
-		daily.Threads[0].Understanding != understanding {
+		daily.Threads[0].Understanding != "## Now\n- WAL is fine. [#"+itoa(old1)+"]\n" {
 		t.Fatalf("daily threads = %+v", daily.Threads)
 	}
 	wantLinks := []DigestLink{
