@@ -189,6 +189,75 @@ func (s *Store) RequeueRunningJobs(ctx context.Context, now time.Time, maxAttemp
 	return requeued, failed, nil
 }
 
+// JobStates counts the queue's jobs by state at now: what a worker would
+// run now, what waits for later (a retry's backoff, or a token cap's reset),
+// what runs, and what has finished. The eval harness (internal/eval) drains
+// the queue with it and reports what was left.
+type JobStates struct {
+	Due     int // queued and due at now
+	Later   int // queued for after now
+	Running int
+	Done    int
+	Failed  int
+	// NextLater is the earliest run_after of the jobs queued for later;
+	// zero when there is none.
+	NextLater time.Time
+	// Attempted counts jobs that were ever claimed, in any state.
+	Attempted int
+}
+
+// JobStates reads the queue's counts at now.
+func (s *Store) JobStates(ctx context.Context, now time.Time) (JobStates, error) {
+	var js JobStates
+	var next sql.NullString
+	at := fmtTime(now)
+	err := s.DB.QueryRowContext(ctx, `SELECT
+		COUNT(*) FILTER (WHERE state = 'queued' AND run_after <= ?),
+		COUNT(*) FILTER (WHERE state = 'queued' AND run_after > ?),
+		COUNT(*) FILTER (WHERE state = 'running'),
+		COUNT(*) FILTER (WHERE state = 'done'),
+		COUNT(*) FILTER (WHERE state = 'failed'),
+		MIN(run_after) FILTER (WHERE state = 'queued' AND run_after > ?),
+		COUNT(*) FILTER (WHERE attempts > 0)
+		FROM jobs`, at, at, at).Scan(&js.Due, &js.Later, &js.Running, &js.Done, &js.Failed, &next, &js.Attempted)
+	if err != nil {
+		return JobStates{}, fmt.Errorf("store: job states: %w", err)
+	}
+	if next.Valid {
+		t, err := time.Parse(TimeLayout, next.String)
+		if err != nil {
+			return JobStates{}, fmt.Errorf("store: job states: run_after %q: %w", next.String, err)
+		}
+		js.NextLater = t
+	}
+	return js, nil
+}
+
+// JobsInState lists up to limit jobs in state (queued, running, done or
+// failed), oldest first.
+func (s *Store) JobsInState(ctx context.Context, state string, limit int) ([]Job, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("store: jobs in state %s: limit must be positive", state)
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+jobCols+` FROM jobs WHERE state = ? ORDER BY id LIMIT ?`, state, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: jobs in state %s: %w", state, err)
+	}
+	defer rows.Close()
+	var out []Job
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			return nil, fmt.Errorf("store: jobs in state %s: %w", state, err)
+		}
+		out = append(out, j)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: jobs in state %s: %w", state, err)
+	}
+	return out, nil
+}
+
 // truncateError keeps at most MaxJobError bytes of msg, cut on a rune
 // boundary.
 func truncateError(msg string) string {

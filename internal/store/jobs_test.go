@@ -292,3 +292,63 @@ func TestEnqueueJobOnce(t *testing.T) {
 		t.Fatalf("concurrent once: %d adds, %d rows; want 1 and 1", adds, n)
 	}
 }
+
+func TestJobStates(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	if js, err := s.JobStates(ctx, testNow); err != nil || js != (JobStates{}) {
+		t.Fatalf("empty queue = %+v, %v", js, err)
+	}
+	enqueue := func(at time.Time) int64 {
+		t.Helper()
+		id, err := s.EnqueueJob(ctx, "k", `{}`, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	later := testNow.Add(time.Hour)
+	enqueue(testNow.Add(-time.Minute)) // runs and is done
+	enqueue(testNow.Add(-time.Second)) // runs and fails
+	enqueue(testNow)                   // runs and stays running
+	due := enqueue(testNow)            // due, never claimed
+	enqueue(later)                     // queued for later
+	enqueue(later.Add(time.Hour))      // later still
+	for i, finish := range []func(int64) error{
+		func(id int64) error { return s.CompleteJob(ctx, id) },
+		func(id int64) error { return s.FailJob(ctx, id, "boom") },
+		func(int64) error { return nil },
+	} {
+		j, err := s.ClaimJob(ctx, testNow)
+		if err != nil {
+			t.Fatalf("claim %d: %v", i, err)
+		}
+		if err := finish(j.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	js, err := s.JobStates(ctx, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := JobStates{Due: 1, Later: 2, Running: 1, Done: 1, Failed: 1, NextLater: later, Attempted: 3}
+	if js != want {
+		t.Fatalf("states = %+v, want %+v", js, want)
+	}
+	// At the later time the first later job is due too.
+	if js, _ := s.JobStates(ctx, later); js.Due != 2 || js.Later != 1 || !js.NextLater.Equal(later.Add(time.Hour)) {
+		t.Fatalf("states later = %+v", js)
+	}
+
+	failed, err := s.JobsInState(ctx, "failed", 10)
+	if err != nil || len(failed) != 1 || failed[0].LastError != "boom" {
+		t.Fatalf("failed = %+v, %v", failed, err)
+	}
+	queued, err := s.JobsInState(ctx, "queued", 2)
+	if err != nil || len(queued) != 2 || queued[0].ID != due {
+		t.Fatalf("queued = %+v, %v", queued, err)
+	}
+	if _, err := s.JobsInState(ctx, "queued", 0); err == nil {
+		t.Fatal("limit 0 accepted")
+	}
+}
