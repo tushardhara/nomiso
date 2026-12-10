@@ -19,7 +19,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/llm"
@@ -190,19 +189,11 @@ func (h *Handler) post(limit int64, fn handlerFunc) http.Handler {
 	})
 }
 
-// sameOrigin is the sign-in pages' rule: browsers send Origin on POST, and
-// one from another site is refused. A request without Origin still needs
-// the session cookie and the CSRF token.
+// sameOrigin is the sign-in pages' rule (signin.SameOrigin). A request it
+// lets through without Origin still needs the session cookie and the CSRF
+// token.
 func (h *Handler) sameOrigin(r *http.Request) bool {
-	o := r.Header.Get("Origin")
-	if o == "" {
-		return true
-	}
-	u, err := url.Parse(h.cfg.PublicURL)
-	if err != nil {
-		return false
-	}
-	return o == u.Scheme+"://"+u.Host
+	return signin.SameOrigin(r, h.cfg.PublicURL)
 }
 
 // csrfToken is HMAC-SHA256 of a fixed label, keyed by the web session token:
