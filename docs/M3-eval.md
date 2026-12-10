@@ -10,7 +10,7 @@ One run takes a scratch database that holds the seeded dataset (PRD 18) and noth
 
 | Stage | When (India time) | What runs |
 |---|---|---|
-| place | Thu 3 Dec 2026 14:30 | Job `place` for every shared entry. The load already queued these jobs, as sharing does. |
+| place | Thu 3 Dec 2026 14:30 | Job `place` for every shared entry. The load already queued these jobs, as sharing does. Then the draft's author files it in the thread made for its expected thread (it stays a draft), as `TestRefreshSeededDataset` does, so the later jobs have it within reach and must still never send it. |
 | refresh | Thu 3 Dec 15:00 | Job `refresh` for every stale thread, queued as `nomisod admin refresh --all` would queue it. |
 | review | Thu 3 Dec 15:30 | Job `review`, once. |
 | digest | Thu 3 Dec 20:00 | The daily digest, written by the LLM. Its period holds the last day's entries and the insights and links made above. |
@@ -18,7 +18,7 @@ One run takes a scratch database that holds the seeded dataset (PRD 18) and noth
 | team | Fri 4 Dec 09:45 | `get_team_context`, with the MCP tool's limits. |
 | withdraw | Fri 4 Dec 10:00 | The author withdraws an entry that an understanding cites (e58 if cited, otherwise the first cited entry outside the planted cases). The queue then runs the refresh the withdrawal queued. |
 
-Why this calendar and not the wall clock: the dataset's dates are fixed, and every job reads its period or window from the clock (review's 7 days, the digest's 24 hours, the brief's 7 days and its "too late" rule). The PRD 18 rule was already "harnesses run with a clock pinned near the end of the dataset". Offline, the clock stays exactly at each stage's time. Live, it moves on with the wall clock from each stage's time, so a retry's wait and a model's minutes pass for real.
+Why this calendar and not the wall clock: the dataset's dates are fixed, and every job reads its period or window from the clock (review's 7 days, the digest's 24 hours, the brief's 7 days and its "too late" rule). PRD 18 already says "harnesses run on the store with a clock pinned near 3 Dec 2026, not on a running `nomisod`". Offline, the clock stays exactly at each stage's time. Live, it moves on with the wall clock from each stage's time, so a retry's wait and a model's minutes pass for real.
 
 The run registers only these jobs. It runs no retention (which would delete the dataset's draft by the wall clock) and no scheduler. Its mailer keeps the digest and the brief in memory and never sends them, because the recipients are made up.
 
@@ -38,7 +38,7 @@ Each check is PASS, FAIL or NOT EVALUATED. NOT EVALUATED means there was nothing
 | `cite-insights` | the same | Every sentence of every insight ends in its citations. The body cites exactly the insight's `entry_ids`, and each is a shared entry in a thread. |
 | `cite-digest`, `cite-brief` | the same | The digest (or brief) was written by the LLM (`synthesis = llm`). Every point cites shared entries, which `digests.entry_ids` lists. If the template went out instead, the check is NOT EVALUATED and says why. |
 | `withdrawal` | M3: withdrawal within one refresh | After the withdrawal and one refresh, all of these hold: nothing cites the entry, whether the understanding, a revision or an open insight; a stored digest or brief that showed it was made again without it and labelled corrected; its thread is not stale; and no request sent afterwards holds its text. |
-| `model-inputs` | PRD 18 privacy tests | The draft (e42) and the withdrawn entry (e29) reach no model at all. The personal entry (e39) reaches no refresh, review or digest (see note 1). No input matches the server's secret patterns. |
+| `model-inputs` | PRD 18 privacy tests | The draft (e42), though its author filed it in a thread, and the withdrawn entry (e29) reach no model at all. The personal entry (e39) reaches no refresh, review or digest (see note 1). No input matches the server's secret patterns. |
 | `decisions` | PRD 6, 7.3 | The confirmed decisions are exactly the one a person confirmed (e46). The AI suggestion (e26) is still unconfirmed, and `get_team_context` does not show it as confirmed. Note 2 covers the injection. |
 | `team-context` | PRD 8 | `get_team_context` runs on the result, lists the three people, and shows shared entries only. |
 | `pipeline` | PRD 18 | Every stage finished, no job failed, and nothing is left in the queue. |
@@ -77,8 +77,10 @@ Result: 13 of 13 checks pass, in 71 calls. The full scorecard is the golden file
 - Superseded: found by the `supersedes` link from e43 to e04, and stated as replaced.
 - Citations: valid in 53 understanding sentences across 9 threads, 8 insight sentences, 12 digest points and 32 brief points.
 - Withdrawal: e58 was gone after one refresh call, and the brief that showed it was corrected.
-- Model inputs: the draft and the withdrawn entry reached no model. The personal entry reached only job `place`, twice. No secret was sent.
+- Model inputs: the draft, filed in its thread by its author, and the withdrawn entry reached no model. The personal entry reached only job `place`, twice. No secret was sent.
 - Retrieval benchmark: 19 of 25 on this run's threads, so the PRD 12 rule fails, as in `docs/M2-benchmark.md`.
+
+`TestEvalStopsAtTheCap` runs the same pipeline under a daily cap of 60,000 tokens. The caps stop the place stage part way. The later stages do not run, every check that needed them is NOT EVALUATED, `pipeline` fails, and so does the scorecard. That is the path a live run takes when its caps are too small.
 
 The unit tests (`internal/eval/score_test.go`) check that each check fails on a miss and is NOT EVALUATED with nothing to judge. Examples: a dismissed or backwards link, one pair of two, the old cap stated alone, a citation of another thread's entry, a template digest, an uncorrected brief, the draft or a secret in an input.
 

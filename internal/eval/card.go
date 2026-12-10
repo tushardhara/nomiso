@@ -202,7 +202,7 @@ func (s Scorecard) Write(w io.Writer) {
 		if st.Failed > 0 {
 			result += fmt.Sprintf("; %d jobs failed", st.Failed)
 		}
-		if st.Refused > 0 {
+		if st.Refused > 0 && st.Done {
 			result += fmt.Sprintf("; %d calls refused by the caps", st.Refused)
 		}
 		fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\n", st.Name, at, st.Calls, result)

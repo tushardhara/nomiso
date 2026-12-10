@@ -66,12 +66,13 @@ type facts struct {
 	ids map[string]int64 // shared entries' keys to ids, before the withdrawal
 	sc  Scenario
 
-	placed    bool // the place stage finished
-	retrieval *bench.Report
-	team      *jobs.Team
-	snap      *snapshot // the latest
-	before    *snapshot // before the withdrawal
-	withdrawn *withdrawal
+	placed     bool   // the place stage finished
+	draftFiled string // what fileDraft did; "" if nothing
+	retrieval  *bench.Report
+	team       *jobs.Team
+	snap       *snapshot // the latest
+	before     *snapshot // before the withdrawal
+	withdrawn  *withdrawal
 }
 
 // withdrawal is the entry the run withdrew.
@@ -822,7 +823,9 @@ func inputsCheck(f *facts, calls []Call) Check {
 			bad = true
 			c.add("%s (%s) reached a model %d times", n.what, n.key, hits)
 		case n.synthOnly:
-			c.add("%s (%s) reached no refresh, review or digest; it reached job place %d times, which must judge it as it is shared", n.what, n.key, places)
+			c.add("%s (%s) reached no refresh, review or digest; it reached job place %d %s, which must judge it as it is shared", n.what, n.key, places, plural(places, "time", "times"))
+		case n.what == "the draft" && f.draftFiled != "":
+			c.add("%s (%s) reached no model, though its author filed it in a thread", n.what, n.key)
 		default:
 			c.add("%s (%s) reached no model", n.what, n.key)
 		}

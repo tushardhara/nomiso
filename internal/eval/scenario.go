@@ -16,7 +16,8 @@ import (
 // pinned near the end of the dataset).
 type Scenario struct {
 	// Place: the shared entries, all waiting, are placed, as at a start of
-	// nomisod after the dataset's last capture.
+	// nomisod after the dataset's last capture. Then the draft's author
+	// files it in its thread, where it stays a draft.
 	Place time.Time
 	// Refresh: every stale thread is refreshed, as `nomisod admin refresh
 	// --all` queues it.

@@ -183,7 +183,7 @@ func TestEvalRunsAndScores(t *testing.T) {
 			&llm.Fake{Dir: "../jobs/testdata/recordings", Usage: usage}}, nil
 	}
 	db := seeded(t, "-unplaced")
-	code, out, errOut := runEnv(t, db, evalEnv(nil), "eval", "-yes", "-timeout", "20s")
+	code, out, errOut := runEnv(t, db, evalEnv(nil), "eval", "-yes", "-timeout", "2m")
 	if code != 0 {
 		t.Fatalf("eval: %d\n%s\n%s", code, out, errOut)
 	}

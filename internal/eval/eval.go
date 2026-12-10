@@ -331,6 +331,12 @@ func (r *run) pipeline(ctx context.Context, f *facts) {
 					return err
 				}
 				f.retrieval = rep
+				if f.draftFiled, err = r.fileDraft(ctx, f); err != nil {
+					return err
+				}
+				if f.draftFiled != "" {
+					s.Note = f.draftFiled
+				}
 			}
 			return nil
 		}},
@@ -469,7 +475,7 @@ func (r *run) drain(ctx context.Context, s *Stage) {
 		}
 		wait := js.NextLater.Sub(now)
 		if !r.cfg.Live {
-			s.Problem = fmt.Sprintf("%d jobs wait until %s, which a frozen clock never reaches", js.Later, js.NextLater.UTC().Format(store.TimeLayout))
+			s.Problem = fmt.Sprintf("%d jobs wait until %s, which a frozen clock never reaches", js.Later, js.NextLater.In(r.cfg.Zone).Format("Mon 2 Jan 15:04"))
 			return
 		}
 		if !r.deadline.IsZero() && r.cfg.Wall().Add(wait).After(r.deadline) {
@@ -500,6 +506,65 @@ func (r *run) retrieval(ctx context.Context, f *facts) (*bench.Report, error) {
 		return nil, fmt.Errorf("eval: retrieval benchmark: %w", err)
 	}
 	return &rep, nil
+}
+
+// fileDraft puts the dataset's draft in the thread job place made for its
+// expected thread, as its author may (it stays a draft), so refresh, review
+// and the digest have it within reach and must still never send it (PRD
+// 18, as TestRefreshSeededDataset does). The thread is the one most of the
+// expected thread's shared entries are in. It says what it did; "" if there
+// is no draft or no such thread.
+func (r *run) fileDraft(ctx context.Context, f *facts) (string, error) {
+	for _, k := range casesOf(f.key, "draft") {
+		var ke seed.KeyEntry
+		for _, e := range f.key.Entries {
+			if e.Key == k {
+				ke = e
+			}
+		}
+		if ke.Thread == "" {
+			continue
+		}
+		votes := map[int64]int{}
+		for _, e := range f.key.Entries {
+			if id, ok := f.ids[e.Key]; ok && e.Thread == ke.Thread {
+				sub, err := r.st.PlaceSubject(ctx, id)
+				if err != nil {
+					return "", err
+				}
+				if sub.ThreadID != 0 {
+					votes[sub.ThreadID]++
+				}
+			}
+		}
+		var thread int64
+		for t, n := range votes {
+			if n > votes[thread] || (n == votes[thread] && t < thread) {
+				thread = t
+			}
+		}
+		if thread == 0 {
+			continue
+		}
+		author, err := r.st.PersonByName(ctx, ke.Author)
+		if err != nil {
+			return "", err
+		}
+		drafts, err := r.st.OwnEntries(ctx, author.ID, store.StatusDraft, 100)
+		if err != nil {
+			return "", err
+		}
+		for _, d := range drafts {
+			if d.Title != ke.Title {
+				continue
+			}
+			if err := r.st.SetEntryThread(ctx, store.Actor{PersonID: author.ID, Via: "web"}, d.ID, thread); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("its author filed the draft %s in thread %d, where it stays a draft", k, thread), nil
+		}
+	}
+	return "", nil
 }
 
 // withdraw withdraws an entry an understanding cites, as its author does

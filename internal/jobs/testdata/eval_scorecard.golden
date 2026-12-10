@@ -5,7 +5,7 @@ model quality. The M2 and M3 exit checks need `nomisod admin eval` with the conf
 
 Pipeline, on the dataset's calendar (Asia/Kolkata):
   STAGE     AT               CALLS  RESULT
-  place     Thu 3 Dec 14:30  58     done
+  place     Thu 3 Dec 14:30  58     done; its author filed the draft e42 in thread 4, where it stays a draft
   refresh   Thu 3 Dec 15:00  9      done; 9 stale threads queued
   review    Thu 3 Dec 15:30  1      done
   digest    Thu 3 Dec 20:00  1      done
@@ -44,7 +44,7 @@ Checks:
                             after one refresh the understanding does not cite it
                             the stored meeting brief 2, which showed it, was made again without it and labelled corrected
   PASS           PRD 18   model-inputs: no draft, withdrawn or personal text, and no secret, in what the model was sent
-                            the draft (e42) reached no model
+                            the draft (e42) reached no model, though its author filed it in a thread
                             the withdrawn entry (e29) reached no model
                             the personal entry (e39) reached no refresh, review or digest; it reached job place 2 times, which must judge it as it is shared
                             no input matches the secret patterns, across 71 calls

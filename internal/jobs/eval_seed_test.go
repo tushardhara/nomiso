@@ -80,8 +80,13 @@ func (b byKind) Complete(ctx context.Context, req llm.Request) (json.RawMessage,
 }
 
 // runOfflineEval loads the dataset unplaced into a fresh database and runs
-// the eval on recordings.
+// the eval on recordings, under the default daily cap.
 func runOfflineEval(t *testing.T) (eval.Report, *store.Store, seed.Result) {
+	t.Helper()
+	return runOfflineEvalCapped(t, llm.DefaultDailyTokens)
+}
+
+func runOfflineEvalCapped(t *testing.T, daily int64) (eval.Report, *store.Store, seed.Result) {
 	t.Helper()
 	ctx := context.Background()
 	zone, err := time.LoadLocation(jobs.TeamZone)
@@ -112,7 +117,7 @@ func runOfflineEval(t *testing.T) (eval.Report, *store.Store, seed.Result) {
 		return layered{&llm.Fake{Dir: evalRecordings, Usage: usage}, place}, nil
 	}
 	rep, err := eval.Run(ctx, eval.Config{Store: st, Dataset: ds, Zone: zone, NewLLM: newLLM,
-		Caps: llm.Caps{Daily: llm.DefaultDailyTokens, Zone: zone}, Answers: evalAnswers, Logf: t.Logf})
+		Caps: llm.Caps{Daily: daily, Zone: zone}, Answers: evalAnswers, Logf: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +160,7 @@ func TestEvalSeededDataset(t *testing.T) {
 	evidence("withdrawal", "1 refresh call for its thread afterwards")
 	evidence("withdrawal", "made again without it")
 	evidence("model-inputs", "reached job place")
+	evidence("model-inputs", "though its author filed it in a thread")
 	evidence("cite-digest", "daily digest")
 	evidence("cite-brief", "meeting brief")
 
@@ -220,6 +226,60 @@ func TestEvalSeededDataset(t *testing.T) {
 	}
 
 	golden(t, out.String())
+}
+
+// A run the token caps stop: the place stage cannot finish (the refused
+// placements wait for the cap's reset, which the frozen clock never
+// reaches), the later stages do not run, every check that needed them is
+// NOT EVALUATED rather than passed, the pipeline check fails, and so does
+// the scorecard. This is the path a live run takes when its caps are too
+// small; admin eval refuses to start one whose budget does not fit.
+func TestEvalStopsAtTheCap(t *testing.T) {
+	if *jobs.Update {
+		t.Skip("recordings are being rewritten")
+	}
+	rep, _, _ := runOfflineEvalCapped(t, 60_000)
+	card := rep.Scorecard
+	var out bytes.Buffer
+	card.Write(&out)
+	t.Logf("\n%s", out.String())
+	if card.Passed() {
+		t.Fatal("a stopped run passed")
+	}
+	place := card.Stages[0]
+	if place.Name != eval.StagePlace || place.Done || place.Refused == 0 || place.Calls == 0 ||
+		!strings.Contains(place.Problem, "token caps refused") {
+		t.Fatalf("place stage = %+v", place)
+	}
+	for _, s := range card.Stages[1:] {
+		if s.Ran || s.Done || !strings.Contains(s.Problem, "not run: stage place did not finish") {
+			t.Errorf("stage %s = %+v", s.Name, s)
+		}
+	}
+	for id, want := range map[string]eval.Status{
+		"placement": eval.NotEvaluated, "contradiction": eval.NotEvaluated, "duplicate": eval.NotEvaluated,
+		"superseded": eval.NotEvaluated, "cite-understandings": eval.NotEvaluated, "cite-insights": eval.NotEvaluated,
+		"cite-digest": eval.NotEvaluated, "cite-brief": eval.NotEvaluated, "withdrawal": eval.NotEvaluated,
+		"team-context": eval.NotEvaluated, "pipeline": eval.Fail,
+		// What it sent is still checked, and the decisions are as loaded.
+		"model-inputs": eval.Pass, "decisions": eval.Pass,
+	} {
+		if c, ok := card.Check(id); !ok || c.Status != want {
+			t.Errorf("%s: %s, want %s\n  %s", id, c.Status, want, strings.Join(c.Evidence, "\n  "))
+		}
+	}
+	refused := 0
+	for _, c := range rep.Calls {
+		if !c.Sent {
+			refused++
+			if !errors.Is(c.Err, llm.ErrCapReached) {
+				t.Errorf("unsent call: %v", c.Err)
+			}
+		}
+	}
+	if refused != place.Refused || len(rep.Mail) != 0 {
+		t.Fatalf("%d refused calls, stage says %d; %d messages", refused, place.Refused, len(rep.Mail))
+	}
 }
 
 // golden compares the scorecard with testdata/eval_scorecard.golden, or
