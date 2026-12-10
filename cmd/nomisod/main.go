@@ -109,6 +109,8 @@ func main() {
 	refresher := &jobs.Refresher{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
 	queue.Handle(jobs.KindRefresh, refresher.Handle)
 	queue.Handle(jobs.KindRefreshNightly, refresher.HandleNightly)
+	// Job review (PRD 7.2), nightly; a token cap moves it to the next night's run.
+	queue.Handle(jobs.KindReview, (&jobs.Reviewer{Store: st, LLM: brain, Queue: queue, Zone: team, Logf: log.Printf}).Handle)
 	// Jobs a stopped server left running go back in the queue (PRD 11.3)
 	// before any worker starts.
 	if err := queue.Recover(context.Background()); err != nil {
@@ -124,10 +126,10 @@ func main() {
 	}
 	// Retention every hour; the digest daily at 20:00 India time (PRD 14);
 	// the refresh of stale threads nightly at 00:30 India time, after the
-	// caps' day starts (PRD 7.2, 15). A period missed while the server was
-	// down is caught up on start.
+	// caps' day starts (PRD 7.2, 15), and review at 02:00, after it. A
+	// period missed while the server was down is caught up on start.
 	sched := &jobs.Scheduler{Queue: queue, Schedules: []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team),
-		jobs.RefreshSchedule(team)}}
+		jobs.RefreshSchedule(team), jobs.ReviewSchedule(team)}}
 
 	srv := &http.Server{
 		Addr: *listen,

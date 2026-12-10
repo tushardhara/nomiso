@@ -1,0 +1,109 @@
+{
+  "job_kind": "review",
+  "input_sha256": "446989b333030e919ece37d6276791c2f9e6a431819c9f5a2fa2fb265c055de3",
+  "model": "test-model-large",
+  "in_tokens": 6280,
+  "out_tokens": 319,
+  "output": {
+    "insights": [
+      {
+        "kind": "conflict",
+        "sentences": [
+          {
+            "entry_ids": [
+              30
+            ],
+            "text": "fictional-bo's load test ran 200 concurrent writers against one SQLite file with no lock errors"
+          },
+          {
+            "entry_ids": [
+              30,
+              39
+            ],
+            "text": "fictional-cy's test through the sync service hit lock errors at 50 writers, so the two results may conflict"
+          }
+        ],
+        "thread_ids": [
+          2
+        ]
+      },
+      {
+        "kind": "overlap",
+        "sentences": [
+          {
+            "entry_ids": [
+              12,
+              43
+            ],
+            "text": "fictional-cy's spam-folder investigation looks like a repeat of fictional-bo's nine days earlier"
+          },
+          {
+            "entry_ids": [
+              13,
+              44
+            ],
+            "text": "Both traced the spam folder to the missing DMARC record"
+          }
+        ],
+        "thread_ids": [
+          7
+        ]
+      },
+      {
+        "kind": "conflict",
+        "sentences": [
+          {
+            "entry_ids": [
+              4,
+              42
+            ],
+            "text": "The 50 MB iOS storage cap may conflict with 1 GB stored on a current iPhone"
+          }
+        ],
+        "thread_ids": [
+          3
+        ]
+      },
+      {
+        "kind": "discuss",
+        "sentences": [
+          {
+            "entry_ids": [
+              26
+            ],
+            "text": "fictional-cy's entry proposes usage-based pricing, an AI suggestion that nobody has checked or confirmed"
+          },
+          {
+            "entry_ids": [
+              26
+            ],
+            "text": "The team may want to discuss it before anyone treats it as decided"
+          }
+        ],
+        "thread_ids": [
+          1
+        ]
+      },
+      {
+        "kind": "gap",
+        "sentences": [
+          {
+            "entry_ids": [
+              57
+            ],
+            "text": "fictional-bo asks whether cold start is measured to first draw or to first input, and nobody has answered"
+          },
+          {
+            "entry_ids": [
+              49
+            ],
+            "text": "The 2.1 s result may depend on the answer"
+          }
+        ],
+        "thread_ids": [
+          6
+        ]
+      }
+    ]
+  }
+}
