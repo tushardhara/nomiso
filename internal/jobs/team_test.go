@@ -55,12 +55,6 @@ func teamSeed(t *testing.T, e *env) teamFix {
 	if err := e.st.SetEntryThread(ctx, store.Actor{PersonID: f.p.ids["bo"], Via: "web"}, f.draft, f.th.ID); err != nil {
 		t.Fatal(err)
 	}
-	u := fmt.Sprintf("## Where it stands\n- WAL serves reads well. [#%d]\n- A draft says otherwise. [#%d]\n"+
-		"- Lock errors appear at 50 writers. [#%d, #%d]\n- Safari keeps data offline. [#%d]\n- An invented claim. [#9999]\n\n"+
-		"## Open questions\n- How many writers in production? [#%d]\n", f.kept, f.draft, f.gone, f.kept, f.outside, f.kept)
-	if _, err := e.st.SetUnderstanding(ctx, store.Actor{Via: "job"}, f.th.ID, u); err != nil {
-		t.Fatal(err)
-	}
 	insight := func(kind, body string, ids ...int64) int64 {
 		t.Helper()
 		in, err := e.st.CreateInsight(ctx, store.Actor{Via: "job"}, store.NewInsight{Kind: kind, Body: body, EntryIDs: ids, ThreadIDs: []int64{f.th.ID}})
@@ -76,6 +70,15 @@ func teamSeed(t *testing.T, e *env) teamFix {
 		t.Fatal(err)
 	}
 	if _, err := e.st.WithdrawEntry(ctx, f.p.ids["ada"], f.gone, "mcp"); err != nil {
+		t.Fatal(err)
+	}
+	// Written after the withdrawal, which scrubs the stored understanding
+	// itself (PRD 10.5), so the team context's own cleaning is what keeps
+	// the withdrawn entry out here.
+	u := fmt.Sprintf("## Where it stands\n- WAL serves reads well. [#%d]\n- A draft says otherwise. [#%d]\n"+
+		"- Lock errors appear at 50 writers. [#%d, #%d]\n- Safari keeps data offline. [#%d]\n- An invented claim. [#9999]\n\n"+
+		"## Open questions\n- How many writers in production? [#%d]\n", f.kept, f.draft, f.gone, f.kept, f.outside, f.kept)
+	if _, err := e.st.SetUnderstanding(ctx, store.Actor{Via: "job"}, f.th.ID, u); err != nil {
 		t.Fatal(err)
 	}
 	return f
