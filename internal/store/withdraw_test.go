@@ -208,6 +208,42 @@ func TestWithdrawPropagates(t *testing.T) {
 	}
 }
 
+// A written digest that cited fewer entries than the template shows: once a
+// withdrawal renders it again, entry_ids lists what the new copy shows, so
+// withdrawing one of those later finds and corrects it too.
+func TestCorrectedDigestTracksWhatItShows(t *testing.T) {
+	s := openTest(t)
+	s.digestRender = stubRender
+	ctx := context.Background()
+	ps := addPeople(t, s, "ada", "bo")
+	ada, bo := ps[0], ps[1]
+	earlier := s.Clocked(func() time.Time { return testNow.Add(-48 * time.Hour) })
+	old := saveOne(t, earlier, bo, "k-old", true, finding("Snorkelbane old result", "Before the period."))
+	p := saveOne(t, s, ada, "k-p", true, finding("Period finding", "In the period."))
+	q := saveOne(t, s, ada, "k-q", true, finding("Another period finding", "Also in it."))
+	if _, err := s.CreateLink(ctx, job, NewLink{From: q, To: old, Relation: RelContradicts, Origin: OriginAI, Note: "Snorkelbane disagrees"}); err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := s.CreateDigest(ctx, NewDigest{Kind: DigestMeeting, End: testNow.Add(time.Hour), FirstPeriod: 24 * time.Hour,
+		Synthesis: "llm", Render: func(DigestInput) (string, error) { return fmt.Sprintf("- A point. [#%d]\n", p), nil }})
+	if err != nil || slices.Contains(d.EntryIDs, old) {
+		t.Fatalf("digest = %+v, %v", d, err)
+	}
+	if _, err := s.Withdraw(ctx, ada.ID, p, "mcp"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.DigestByID(ctx, d.ID)
+	if err != nil || !strings.Contains(got.BodyMD, "Snorkelbane old result") || !slices.Contains(got.EntryIDs, old) || !slices.Contains(got.EntryIDs, p) {
+		t.Fatalf("after the first withdrawal = %+v, %v", got, err)
+	}
+	if _, err := s.Withdraw(ctx, bo.ID, old, "mcp"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.DigestByID(ctx, d.ID); err != nil || strings.Contains(strings.ToLower(got.BodyMD), "snorkelbane") {
+		t.Fatalf("after the second withdrawal = %+v, %v", got, err)
+	}
+}
+
 // Withdrawal clears the free text kept beside an entry: its job place's
 // thread hint, its capture's chat title once nothing live is left in it,
 // and the title and objective of a thread left with no live entry, which
@@ -252,7 +288,7 @@ func TestWithdrawClearsTextBeside(t *testing.T) {
 		t.Fatalf("source_ref = %v, %v", ref, err)
 	}
 	th, err := s.Thread(ctx, pr.ThreadID)
-	if err != nil || th.Title != WithdrawnThreadTitle(th.ID) || th.Objective != WithdrawnObjective {
+	if err != nil || th.Title != WithdrawnThreadTitle(th.ID) || th.Objective != WithdrawnObjective || th.State != "dormant" {
 		t.Fatalf("thread = %+v, %v", th, err)
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM links WHERE note IS NOT NULL`); n != 0 {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -39,7 +40,8 @@ import (
 //   - its job place loses its thread hint, its capture loses any pasted text
 //     and, once no live entry of the capture is left, the chat title; a
 //     thread left with no live entry gets a neutral title and objective,
-//     since job place may have written them from the entry.
+//     since job place may have written them from the entry, and goes
+//     dormant, so job place does not offer it.
 //
 // Step 5, the correction notice for a digest already emailed, is offered
 // through Withdrawal.EmailedDigests and RequestCorrectionNotice: emails
@@ -339,7 +341,9 @@ func (s *Store) propagate(ctx context.Context, tx *sql.Tx, now string, id, stale
 	}
 	if thread.Valid {
 		title := WithdrawnThreadTitle(thread.Int64)
-		if _, err := tx.ExecContext(ctx, `UPDATE threads SET title = ?2, objective = ?3
+		// Dormant too, so job place does not offer it for new entries.
+		if _, err := tx.ExecContext(ctx, `UPDATE threads SET title = ?2, objective = ?3,
+				state = CASE WHEN state IN ('active', 'blocked') THEN 'dormant' ELSE state END
 			WHERE id = ?1 AND title != ?2
 				AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.thread_id = ?1 AND e.status IN ('draft', 'shared'))
 				AND NOT EXISTS (SELECT 1 FROM threads t WHERE t.title = ?2 COLLATE NOCASE)`,
@@ -373,25 +377,28 @@ func execCount(ctx context.Context, tx *sql.Tx, query string, args ...any) (int,
 // replaced the same way, since its sentences may speak of several entries at
 // once; synthesis becomes template. The rendering is the WithDigestRender
 // function's; without one the copy becomes correctedDigestBody. entry_ids
-// keeps the id, so the digest still says what it covered, the subject stays
-// as sent, and prepare_meeting builds a fresh brief rather than return this
-// one. Undelivered or not, a retry sends the corrected copy.
+// keeps every id it had, so the digest still says what it covered, the
+// subject stays as sent, and prepare_meeting builds a fresh brief rather than
+// return this one; it gains the entries the new copy shows that the old one
+// did not (a written brief cites fewer link ends than the template lists),
+// so a later withdrawal of one of those finds this copy too. Undelivered or
+// not, a retry sends the corrected copy.
 func (s *Store) correctDigests(ctx context.Context, tx *sql.Tx, id int64) (int, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, kind, period_start, period_end, body_md, synthesis, corrected FROM digests
+	rows, err := tx.QueryContext(ctx, `SELECT id, kind, period_start, period_end, body_md, entry_ids, synthesis, corrected FROM digests
 		WHERE EXISTS (SELECT 1 FROM json_each(digests.entry_ids) j WHERE j.value = ?) ORDER BY id`, id)
 	if err != nil {
 		return 0, err
 	}
 	type row struct {
-		id               int64
-		kind, start, end string
-		body, synthesis  string
-		corrected        bool
+		id                   int64
+		kind, start, end     string
+		body, ids, synthesis string
+		corrected            bool
 	}
 	var ds []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.kind, &r.start, &r.end, &r.body, &r.synthesis, &r.corrected); err != nil {
+		if err := rows.Scan(&r.id, &r.kind, &r.start, &r.end, &r.body, &r.ids, &r.synthesis, &r.corrected); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -402,15 +409,24 @@ func (s *Store) correctDigests(ctx context.Context, tx *sql.Tx, id int64) (int, 
 	}
 	n := 0
 	for _, d := range ds {
-		body, err := s.rerenderDigest(ctx, tx, d.kind, d.start, d.end)
+		body, shown, err := s.rerenderDigest(ctx, tx, d.kind, d.start, d.end)
 		if err != nil {
 			return 0, fmt.Errorf("digest %d: %w", d.id, err)
 		}
-		if body == d.body && d.synthesis == DigestTemplate && d.corrected {
+		var had []int64
+		if err := json.Unmarshal([]byte(d.ids), &had); err != nil {
+			return 0, fmt.Errorf("digest %d entry_ids: %w", d.id, err)
+		}
+		all := slices.Compact(slices.Sorted(slices.Values(slices.Concat(had, shown))))
+		idsJSON, err := json.Marshal(all)
+		if err != nil {
+			return 0, err
+		}
+		if body == d.body && string(idsJSON) == d.ids && d.synthesis == DigestTemplate && d.corrected {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE digests SET body_md = ?, synthesis = ?, corrected = 1 WHERE id = ?`,
-			body, DigestTemplate, d.id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE digests SET body_md = ?, entry_ids = ?, synthesis = ?, corrected = 1 WHERE id = ?`,
+			body, string(idsJSON), DigestTemplate, d.id); err != nil {
 			return 0, fmt.Errorf("digest %d: %w", d.id, err)
 		}
 		n++
@@ -428,21 +444,23 @@ const correctedDigestBody = "This Nōmiso digest was corrected: an entry in it w
 
 // rerenderDigest renders the template digest or brief of kind for the period
 // [start, end) again, as the database reads now (periodInput): the
-// withdrawn entry is not shared any more, so nothing of it is read.
-func (s *Store) rerenderDigest(ctx context.Context, tx *sql.Tx, kind, start, end string) (string, error) {
+// withdrawn entry is not shared any more, so nothing of it is read. It
+// returns the entries the new copy shows, as CreateDigest records them.
+func (s *Store) rerenderDigest(ctx context.Context, tx *sql.Tx, kind, start, end string) (string, []int64, error) {
 	if s.digestRender == nil {
-		return correctedDigestBody, nil
+		return correctedDigestBody, nil, nil
 	}
 	from, err1 := time.Parse(TimeLayout, start)
 	to, err2 := time.Parse(TimeLayout, end)
 	if err := errors.Join(err1, err2); err != nil {
-		return "", fmt.Errorf("period: %w", err)
+		return "", nil, fmt.Errorf("period: %w", err)
 	}
 	in, err := periodInput(ctx, tx, kind, from, to)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return s.digestRender(in), nil
+	body := s.digestRender(in)
+	return body, digestEntryIDs(in, body), nil
 }
 
 // emailedDigests lists the delivered digests whose entry_ids list id,
