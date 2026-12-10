@@ -72,6 +72,70 @@ func ScrubUnderstanding(md string, keep func(id int64) bool) string {
 	return strings.Join(out, "\n") + "\n"
 }
 
+// OpenQuestionsHeading is the heading job refresh gives the open questions
+// section. The server writes it, not the model.
+const OpenQuestionsHeading = "Open questions"
+
+// WithdrawnHeading replaces a model-written heading whose section lost a
+// sentence to a withdrawal (ScrubWithdrawn).
+const WithdrawnHeading = "(heading removed with a withdrawn entry)"
+
+// ScrubWithdrawn takes withdrawn entry id out of an understanding (PRD
+// 10.5): every sentence citing it goes whole, as in ScrubUnderstanding, and
+// so does every line that is not a heading or a cited sentence. A heading is
+// not traced to entries, but the model wrote it to sum up its section, so a
+// section that lost a sentence keeps its other sentences under
+// WithdrawnHeading instead of its own heading (the server's Open questions
+// heading stays); a section left with no sentence goes. Sections it does
+// not touch are kept as ScrubUnderstanding keeps them.
+func ScrubWithdrawn(md string, id int64) string {
+	type section struct {
+		heading string
+		lines   []string
+		touched bool
+	}
+	var secs []section
+	cur := section{}
+	for _, line := range strings.Split(md, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			secs = append(secs, cur)
+			cur = section{heading: line}
+			continue
+		}
+		_, cites, ok := ParseSentence(line)
+		switch {
+		case !ok:
+			cur.touched = cur.touched || mentions(line, id)
+		case slices.Contains(cites, id):
+			cur.touched = true
+		default:
+			cur.lines = append(cur.lines, line)
+		}
+	}
+	secs = append(secs, cur)
+	var out []string
+	for _, s := range secs {
+		if len(s.lines) == 0 {
+			continue
+		}
+		h := s.heading
+		if s.touched && h != "" && h != "## "+OpenQuestionsHeading {
+			h = "## " + WithdrawnHeading
+		}
+		if h != "" {
+			if len(out) > 0 {
+				out = append(out, "")
+			}
+			out = append(out, h)
+		}
+		out = append(out, s.lines...)
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return strings.Join(out, "\n") + "\n"
+}
+
 // mentions reports whether text cites entry id anywhere as "#id", in a
 // citation or not: "#12" but not "#120" or "#1". It is the broad test for
 // what withdrawal looks at; what it then removes is decided line by line.

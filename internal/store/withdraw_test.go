@@ -145,11 +145,14 @@ func TestWithdrawPropagates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wantMD := fmt.Sprintf("## Load\n- Bo saw no errors. [#%d]\n", y); got.Understanding != wantMD || !got.Stale {
+	// The "Load" heading summed up a section that cited it, so it goes;
+	// "Next" cited it alone, so the whole section goes.
+	wantMD := fmt.Sprintf("## %s\n- Bo saw no errors. [#%d]\n", WithdrawnHeading, y)
+	if got.Understanding != wantMD || !got.Stale {
 		t.Fatalf("thread = %+v", got)
 	}
 	revs, err := s.ThreadRevisions(ctx, th.ID, 5)
-	if err != nil || len(revs) != 1 || revs[0].Understanding != fmt.Sprintf("## Load\n- Bo saw no errors. [#%d]\n", y) {
+	if err != nil || len(revs) != 1 || revs[0].Understanding != wantMD {
 		t.Fatalf("revisions = %+v, %v", revs, err)
 	}
 	var seenNow string

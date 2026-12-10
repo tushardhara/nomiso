@@ -217,10 +217,10 @@ func (s *Store) propagate(ctx context.Context, tx *sql.Tx, now string, id, stale
 	slices.Sort(w.Unsuperseded)
 
 	// Step 3, and the history of section 7: sentences citing it leave every
-	// understanding and every revision. The current understanding is
-	// rewritten in place, not through setUnderstanding, so the text that
-	// cited it is never saved as a revision.
-	keep := func(c int64) bool { return c != id }
+	// understanding and every revision, and the headings over them
+	// (ScrubWithdrawn). The current understanding is rewritten in place, not
+	// through setUnderstanding, so the text that cited it is never saved as
+	// a revision.
 	tag := "#" + strconv.FormatInt(id, 10)
 	type text struct {
 		thread int64
@@ -255,7 +255,7 @@ func (s *Store) propagate(ctx context.Context, tx *sql.Tx, now string, id, stale
 	}
 	for _, t := range current {
 		if _, err := tx.ExecContext(ctx, `UPDATE threads SET understanding_md = ? WHERE id = ?`,
-			ScrubUnderstanding(t.md, keep), t.thread); err != nil {
+			ScrubWithdrawn(t.md, id), t.thread); err != nil {
 			return fmt.Errorf("understanding of thread %d: %w", t.thread, err)
 		}
 		w.Understandings++
@@ -268,7 +268,7 @@ func (s *Store) propagate(ctx context.Context, tx *sql.Tx, now string, id, stale
 	for _, t := range revs {
 		// A revision left empty stays, empty: its date is history too.
 		if _, err := tx.ExecContext(ctx, `UPDATE thread_revisions SET understanding_md = ? WHERE thread_id = ? AND rev = ?`,
-			ScrubUnderstanding(t.md, keep), t.thread, t.rev); err != nil {
+			ScrubWithdrawn(t.md, id), t.thread, t.rev); err != nil {
 			return fmt.Errorf("revision %d of thread %d: %w", t.rev, t.thread, err)
 		}
 		w.Revisions++

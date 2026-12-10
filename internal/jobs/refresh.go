@@ -480,7 +480,7 @@ func (r *Refresher) input(sub store.RefreshSubject, current map[int64]string) (r
 var citeLike = regexp.MustCompile(`#\s*\d`)
 
 // OpenQuestionsHeading is the heading of the open questions section.
-const OpenQuestionsHeading = "Open questions"
+const OpenQuestionsHeading = store.OpenQuestionsHeading
 
 type citedSentence struct {
 	text  string

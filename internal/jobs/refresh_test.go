@@ -454,7 +454,7 @@ func TestRefreshWithdrawalWithinOneRefresh(t *testing.T) {
 	if !cleaned.Stale {
 		t.Fatal("withdrawal left the thread fresh")
 	}
-	if want := store.ScrubUnderstanding(first, func(id int64) bool { return id != ids.wal }); cleaned.Understanding != want ||
+	if want := store.ScrubWithdrawn(first, ids.wal); cleaned.Understanding != want ||
 		strings.Contains(cleaned.Understanding, "WAL served") {
 		t.Fatalf("understanding after the withdrawal = %q, want %q", cleaned.Understanding, want)
 	}
