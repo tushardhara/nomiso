@@ -28,7 +28,7 @@ type Mode struct {
 	Name         string
 	Instructions string // sent to clients as the server instructions
 	// Tool descriptions.
-	Sync, Search, Delete, Thread, Correct, Meeting string
+	Sync, Search, Delete, Thread, Correct, Meeting, Team string
 	// Share describes sync_research's share argument. Empty: the mode keeps
 	// no drafts, the argument is not offered, and every save is shared.
 	Share           string
@@ -40,7 +40,8 @@ func (m Mode) Drafts() bool { return m.Share != "" }
 
 const (
 	searchDescription = `Search the Playable team's shared Nōmiso memory: findings, hypotheses, experiment results, decisions and open questions, each with its author and date. ` +
-		`Use it to check what the team already knows before researching a topic, and to answer questions such as "what is <teammate> working on?". ` +
+		`Use it to check what the team already knows before researching a topic, and to find what a teammate shared about something; ` +
+		`for what each teammate is working on overall, get_team_context gives the whole picture. ` +
 		`query: words to look for; leave it empty to list the newest entries first. person: a teammate's name, for their entries only. ` +
 		`since: a date (YYYY-MM-DD), for entries from that day on. thread_id: one research thread's entries. kind and only narrow the results further. ` +
 		`Each result names its research thread, which get_thread reads in full.`
@@ -59,6 +60,12 @@ const (
 		`every point citing entries like [#412]. Use it when the user asks to prepare for, or catch up before or during, a team meeting. It takes no arguments. ` +
 		`Around a meeting it returns the brief emailed before it; otherwise a plain list built now, which you should summarise for the user, keeping the [#n] ids. ` +
 		`search_brain and get_thread show any entry in full. The brief holds shared entries only.`
+	teamDescription = `What the Playable team is working on, from its shared Nōmiso memory. For each teammate: the entries they shared in the last days (titles and ids), ` +
+		`the research threads they touched, and when their captures last arrived. Then the open and blocked research threads, each with the start of its current understanding ` +
+		`(claims cite entries like [#412]); open insights and possible conflicts, which are AI proposals; decisions, each marked proposed or confirmed; and open questions. ` +
+		`Use it for "what is the team working on?", "what is <teammate> doing?" or "what needs attention?", and before starting work, to see what teammates are already doing. ` +
+		`person: one teammate's name. days: how many days back, default 14, at most 60. topic: words, for matching work only. ` +
+		`It shows shared work only. search_brain and get_thread show any entry or thread in full.`
 	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
 		`Its title and text are removed, it no longer appears in search, and the team's thread summaries, links, insights and stored digests drop it; ` +
 		`the id stays, so earlier references show it as withdrawn. Entries by other people cannot be withdrawn. ` +
@@ -81,7 +88,8 @@ var modes = map[string]Mode{
 			`passing the same conversation_key every time. ` +
 			`If the user says no, or does not answer, do not call Nōmiso tools in this chat unless the user asks you to. ` +
 			`If the user types "nomiso sync" in any chat, call sync_research once with this chat's findings. ` +
-			`To answer questions such as "what is a teammate working on?", or to check what the team already knows before researching a Playable topic, call search_brain. ` +
+			`To answer questions such as "what is the team working on?" or "what is a teammate doing?", call get_team_context, with person for one teammate. ` +
+			`To check what the team already knows before researching a Playable topic, call search_brain. ` +
 			`Never include personal topics or credentials. Mark evidence honestly: "ai_suggestion" for your own ideas, "tested" only if the user ran or measured it.`,
 		Sync: `Save findings, hypotheses, experiment results, proposed decisions and open questions from this chat to the Playable team's shared Nōmiso memory. ` +
 			`Use it after the user said yes to sharing this chat, or typed "nomiso sync". Everything saved is shared with the whole team at once; there are no drafts. ` +
@@ -93,12 +101,14 @@ var modes = map[string]Mode{
 		Thread:          threadDescription,
 		Correct:         correctDescription,
 		Meeting:         meetingDescription,
+		Team:            teamDescription,
 		ConversationKey: conversationKeyDescription,
 	},
 	ModeAsked: {
 		Name: ModeAsked,
 		// PRD Appendix A, word for word, backticks included.
 		Instructions: "You have a Nōmiso connector for the Playable founding team. Before starting research on a Playable topic, call `search_brain` to check what the team already knows, and mention anything relevant. " +
+			"To answer questions such as \"what is the team working on?\" or \"what is a teammate doing?\", call `get_team_context`, with `person` for one teammate. " +
 			"When the user types \"nomiso sync\" or asks you to log something, call `sync_research` once with the findings, hypotheses, experiment results, proposed decisions and open questions from this conversation, with `share` set to \"now\". " +
 			"At the natural end of a conversation about Playable work, you may offer once to sync it. Do not sync without being asked. If you do save something unasked, use `share` set to \"draft\". " +
 			`Never include personal topics such as travel, health, money or family, and never include credentials. ` +
@@ -114,6 +124,7 @@ var modes = map[string]Mode{
 		Thread:          threadDescription + ` The user's own drafts in it are marked as drafts.`,
 		Correct:         correctDescription + ` A draft stays a draft.`,
 		Meeting:         meetingDescription + ` The user's own drafts are not in it.`,
+		Team:            teamDescription + ` The user's own drafts are not in it.`,
 		Share:           `"now" if the user asked for this sync in this conversation, otherwise "draft"`,
 		ConversationKey: conversationKeyDescription,
 	},

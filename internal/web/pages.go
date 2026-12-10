@@ -36,7 +36,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 </style>
 </head><body>
 <header><strong>Nōmiso</strong>
-<nav>{{if .Person}}<a href="/">My page</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
+<nav>{{if .Person}}<a href="/">My page</a><a href="/team">Team</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
 <form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out ({{.Person}})</button></form>
 {{else}}<a href="/about">About</a><a href="/signin">Sign in</a>{{end}}</nav></header>
 <main>{{end}}

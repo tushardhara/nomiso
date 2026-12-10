@@ -143,7 +143,7 @@ func (h *Handler) noThread(w http.ResponseWriter, r request) {
 // only a link whose two entries they can see (store.DecideProposal); any
 // other answers like a link that does not exist. A link that is not a
 // proposal any more (confirmed, or dismissed) does not change. The form's
-// thread field only says which thread page to return to.
+// thread field, or back=team, only says which page to return to.
 func (h *Handler) setLink(state string) handlerFunc {
 	return func(w http.ResponseWriter, r request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -165,7 +165,7 @@ func (h *Handler) setLink(state string) handlerFunc {
 		case !changed:
 			done = "link-already"
 		}
-		back := "/threads"
+		back := backTo(r, "/threads")
 		if t, err := strconv.ParseInt(r.PostForm.Get("thread"), 10, 64); err == nil && t > 0 {
 			back = fmt.Sprintf("/threads/%d", t)
 		}

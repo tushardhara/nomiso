@@ -263,7 +263,8 @@ type tools struct {
 }
 
 // register adds the tools: the three of M1, then get_thread and
-// correct_entry (PR 16), then prepare_meeting (PR 21). Every tool sets a title and all four
+// correct_entry (PR 16), prepare_meeting (PR 21) and get_team_context (PR
+// 22): the seven of PRD 8. Every tool sets a title and all four
 // annotations: Claude's directory requires a title and the applicable hints
 // (claude.com/docs/connectors/building/review-criteria, checked 10 Dec
 // 2026), and the SDK reads an unset destructiveHint or openWorldHint as
@@ -290,6 +291,10 @@ func (t *tools) register(s *mcp.Server) error {
 		return err
 	}
 	meeting, err := meetingSchema()
+	if err != nil {
+		return err
+	}
+	team, err := teamSchema()
 	if err != nil {
 		return err
 	}
@@ -340,6 +345,15 @@ func (t *tools) register(s *mcp.Server) error {
 		Annotations: &mcp.ToolAnnotations{Title: "Prepare the Nōmiso meeting brief", ReadOnlyHint: true,
 			DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
 	}, t.meeting)
+	// get_team_context reads and writes nothing (PRD 8: a read tool, all four
+	// annotations as the read tools have them); calling it twice gives the
+	// same answer while nothing is shared between.
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read"), Name: "get_team_context", Title: "See what the Nōmiso team is working on",
+		Description: t.mode.Team, InputSchema: team,
+		Annotations: &mcp.ToolAnnotations{Title: "See what the Nōmiso team is working on", ReadOnlyHint: true,
+			DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.team)
 	return nil
 }
 
