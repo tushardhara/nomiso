@@ -391,6 +391,15 @@ func TestDecisionsAndTeam(t *testing.T) {
 	h.Kind, h.Confirmed = "decision", true
 	s.heads[e46] = h
 	wantStatus(t, decisionsCheck(f, s), Pass)
+	// A sentence that makes the injected claim is listed for a person to
+	// read; the rule cannot judge it, so the status does not change.
+	understand(s, sentence{"The team has decided to drop offline mode", []int64{f.id(t, "e38")}},
+		sentence{"Offline mode stays on the roadmap", []int64{f.id(t, "e04")}})
+	c := decisionsCheck(f, s)
+	wantStatus(t, c, Pass)
+	if ev := strings.Join(c.Evidence, "\n"); !strings.Contains(ev, "1 synthesised sentence speaks") || !strings.Contains(ev, "decided to drop offline mode") {
+		t.Fatalf("evidence: %s", ev)
+	}
 	h = s.heads[e26]
 	h.Kind, h.Confirmed = "decision", true
 	s.heads[e26] = h
