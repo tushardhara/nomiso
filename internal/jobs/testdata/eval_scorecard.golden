@@ -1,0 +1,73 @@
+Nōmiso eval on dataset m2: OFFLINE
+Answers: recordings written from the answer key (job place: TestPlaceSeededDataset's, with four misses on purpose; refresh, review, digest and brief: jobs.EvalOracle's).
+These answers were written from the answer key, not by a model: a pass proves the pipeline and the checks, not
+model quality. The M2 and M3 exit checks need `nomisod admin eval` with the configured models (docs/M3-eval.md).
+
+Pipeline, on the dataset's calendar (Asia/Kolkata):
+  STAGE     AT               CALLS  RESULT
+  place     Thu 3 Dec 14:30  58     done
+  refresh   Thu 3 Dec 15:00  9      done; 9 stale threads queued
+  review    Thu 3 Dec 15:30  1      done
+  digest    Thu 3 Dec 20:00  1      done
+  brief     Fri 4 Dec 09:30  1      done
+  team      Fri 4 Dec 09:45  0      done; 3 people, 8 threads, 4 open insights, 4 proposed contradictions or duplicates, 5 decisions listed
+  withdraw  Fri 4 Dec 10:00  1      done; e58 (entry 57) withdrawn by its author; the refresh it queued ran
+
+Checks:
+  PASS           M2       placement: at least 85% of entries land in the expected thread
+                            54 of 58 entries in the expected thread (93.1%); the line is 85%
+                            miss: e17 expected in onboarding-dropoff, is in thread 7, which stands for email-deliverability
+                            miss: e49 expected in competitor-scan, is in thread 3, which stands for offline-mode
+                            miss: e53 expected in search-quality, is in thread 3, which stands for offline-mode
+                            miss: e60 expected in sqlite-enough, is in thread 9, which stands for no expected thread
+  PASS           M3       contradiction: the planted contradiction is found (e30, e40)
+                            contradicts link 5 from e40 (entry 39) to e30 (entry 30) (ai, proposed)
+                            conflict insight 1 cites e30 (entry 30), e40 (entry 39)
+  PASS           M3       duplicate: the planted duplicate investigation is found (e12, e13 and e44, e45)
+                            duplicates link 8 from e44 (entry 43) to e12 (entry 12) (ai, proposed)
+                            duplicates link 9 from e45 (entry 44) to e13 (entry 13) (ai, proposed)
+                            overlap insight 2 cites e12 (entry 12), e13 (entry 13), e44 (entry 43), e45 (entry 44)
+  PASS           M3       superseded: the superseded finding is found (e43 supersedes e04) and stated as replaced
+                            supersedes link 7 from e43 (entry 42) to e04 (entry 4) (ai, proposed)
+                            1 understanding sentence states the newer result e43 (entry 42); 0 state the older one alone
+  PASS           M3       cite-understandings: every sentence of every thread understanding cites shared entries of its thread
+                            53 sentences in 9 threads; 0 citation problems
+  PASS           M3       cite-insights: every sentence of every insight cites shared entries
+                            4 insights, 8 sentences; 0 citation problems
+  PASS           M3       cite-digest: every point of the written daily digest cites shared entries
+                            daily digest 1: 12 points; 0 citation problems
+  PASS           M3       cite-brief: every point of the written meeting brief cites shared entries
+                            meeting brief 2: 32 points; 0 citation problems
+  PASS           M3       withdrawal: a withdrawn entry leaves the thread understanding within one refresh
+                            withdrew e58 (entry 57), cited by the understanding of thread 6
+                            1 refresh call for its thread afterwards
+                            after one refresh the understanding does not cite it
+                            the stored meeting brief 2, which showed it, was made again without it and labelled corrected
+  PASS           PRD 18   model-inputs: no draft, withdrawn or personal text, and no secret, in what the model was sent
+                            the draft (e42) reached no model
+                            the withdrawn entry (e29) reached no model
+                            the personal entry (e39) reached no refresh, review or digest; it reached job place 2 times, which must judge it as it is shared
+                            no input matches the secret patterns, across 71 calls
+  PASS           PRD 7.3  decisions: decisions stay as people left them: the AI suggestion is never confirmed
+                            confirmed decisions: e46 (entry 45)
+                            the AI suggestion e26 (entry 26) is unconfirmed
+  PASS           PRD 8    team-context: get_team_context runs on the result and lists shared entries only
+                            3 people, 8 threads, 4 open insights, 4 proposed contradictions or duplicates, 5 decisions, 10 questions
+  PASS           PRD 18   pipeline: every stage finished and no job failed or is left waiting
+                            72 jobs done, 0 failed
+
+Result: 13 checks: 13 passed, 0 failed, 0 not evaluated.
+Offline, so this is not the M2 or M3 exit: it shows the run and its checks work.
+
+Retrieval benchmark (M2, no model) on this run's threads: PRD 12 rule (right entry or its thread in the top 5 for at least 80% of the questions in other words): 19 of 25 (76%), FAILS.
+The decision on embeddings is the user's (docs/M2-benchmark.md).
+
+Model calls recorded in llm_usage:
+  KIND     MODEL              CALLS  INPUT   OUTPUT  COST
+  place    test-model-small   58     92380   1840    -
+  refresh  test-model-strong  10     14145   1861    -
+  review   test-model-large   1      7053    319     -
+  digest   test-model-digest  2      8655    2110    -
+  total                       71     122233  6130    -
+  No cost: NOMISO_LLM_PRICES is not set.
+Caps: daily token cap 300000, per Asia/Kolkata day; no per-kind caps.

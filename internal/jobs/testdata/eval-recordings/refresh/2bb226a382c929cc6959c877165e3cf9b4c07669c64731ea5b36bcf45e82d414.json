@@ -1,0 +1,54 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "2bb226a382c929cc6959c877165e3cf9b4c07669c64731ea5b36bcf45e82d414",
+  "model": "test-model-strong",
+  "in_tokens": 1215,
+  "out_tokens": 150,
+  "output": {
+    "links": [],
+    "open_questions": [
+      {
+        "citations": [
+          57
+        ],
+        "text": "Is cold start measured to first draw or to first input?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              10
+            ],
+            "text": "Tested: Cold start takes 4.8 s on a low-end Android phone."
+          },
+          {
+            "citations": [
+              20
+            ],
+            "text": "Tested: Half of Android cold start is spent loading the whole notes index."
+          },
+          {
+            "citations": [
+              49
+            ],
+            "text": "Tested: Lazy index loading cut Android cold start to 2.1 s."
+          }
+        ]
+      },
+      {
+        "heading": "Ideas not yet tested",
+        "sentences": [
+          {
+            "citations": [
+              33
+            ],
+            "text": "Untested: Loading only the 50 newest notes first may halve cold start."
+          }
+        ]
+      }
+    ]
+  }
+}

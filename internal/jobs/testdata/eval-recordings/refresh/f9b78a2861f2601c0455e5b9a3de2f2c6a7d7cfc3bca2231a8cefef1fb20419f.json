@@ -1,0 +1,53 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "f9b78a2861f2601c0455e5b9a3de2f2c6a7d7cfc3bca2231a8cefef1fb20419f",
+  "model": "test-model-strong",
+  "in_tokens": 1353,
+  "out_tokens": 162,
+  "output": {
+    "links": [],
+    "open_questions": [],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              9
+            ],
+            "text": "Tested: Keyword search put the right note in the top 5 for 68% of test queries."
+          },
+          {
+            "citations": [
+              18
+            ],
+            "text": "observation: A third of failed searches use a synonym of the note's words."
+          },
+          {
+            "citations": [
+              35
+            ],
+            "text": "Tested: Hosted embeddings put the right note in the top 5 for 86% of queries."
+          },
+          {
+            "citations": [
+              40
+            ],
+            "text": "Tested: Stemming plus 200 synonym pairs reached 78% top-5 hits."
+          }
+        ]
+      },
+      {
+        "heading": "Ideas not yet tested",
+        "sentences": [
+          {
+            "citations": [
+              28
+            ],
+            "text": "Untested: Stemming and a synonym list may close most of the search gap."
+          }
+        ]
+      }
+    ]
+  }
+}

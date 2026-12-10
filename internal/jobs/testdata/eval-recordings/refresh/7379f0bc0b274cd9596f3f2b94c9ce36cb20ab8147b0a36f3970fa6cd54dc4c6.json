@@ -1,0 +1,89 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "7379f0bc0b274cd9596f3f2b94c9ce36cb20ab8147b0a36f3970fa6cd54dc4c6",
+  "model": "test-model-strong",
+  "in_tokens": 1842,
+  "out_tokens": 311,
+  "output": {
+    "links": [],
+    "open_questions": [
+      {
+        "citations": [
+          7
+        ],
+        "text": "Which notes do people need when they are offline?"
+      },
+      {
+        "citations": [
+          52
+        ],
+        "text": "Could embeddings run on the phone for offline search?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              23
+            ],
+            "text": "Tested: Android WebView kept 600 MB of IndexedDB data for a week."
+          },
+          {
+            "citations": [
+              27
+            ],
+            "text": "observation: 80% of note opens in the diary study were notes from the last 30 days."
+          },
+          {
+            "citations": [
+              47
+            ],
+            "text": "Tested: Paragraph merging resolved 46 of 50 simulated offline conflicts."
+          },
+          {
+            "citations": [
+              48
+            ],
+            "text": "external claim: Both competitors keep offline access for their top plan."
+          }
+        ]
+      },
+      {
+        "heading": "What changed or conflicts",
+        "sentences": [
+          {
+            "citations": [
+              42,
+              4
+            ],
+            "text": "A newer tested result replaces an earlier claim: Safari on a current iPhone stored 1 GB offline without a prompt; the earlier figure (iOS Safari caps offline storage at 50 MB per site) no longer applies."
+          }
+        ]
+      },
+      {
+        "heading": "Decisions",
+        "sentences": [
+          {
+            "citations": [
+              55
+            ],
+            "text": "Proposed, not yet confirmed: Keep the last 30 days of notes offline by default."
+          }
+        ]
+      },
+      {
+        "heading": "Ideas not yet tested",
+        "sentences": [
+          {
+            "citations": [
+              14
+            ],
+            "text": "Untested: Merging offline edits per paragraph should make conflicts rare."
+          }
+        ]
+      }
+    ]
+  }
+}
