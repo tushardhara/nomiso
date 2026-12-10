@@ -162,13 +162,21 @@ func TestEvalSeededDataset(t *testing.T) {
 	// (the oracle's ninth thread included) and one after the withdrawal,
 	// one review, the digest and the brief. All sent, none refused.
 	want := map[llm.JobKind]int{llm.Place: 58, llm.Refresh: 10, llm.Review: 1, llm.Digest: 2}
+	// Each call's input fits the live budget's allowance for its kind
+	// (eval.PerCallInput), so the budget admin eval prints stays a ceiling.
 	got := map[llm.JobKind]int{}
+	largest := map[llm.JobKind]int64{}
 	for _, c := range rep.Calls {
 		if !c.Sent || c.Err != nil {
 			t.Errorf("%s call in stage %s: sent %v, %v", c.Kind, c.Stage, c.Sent, c.Err)
 		}
 		got[c.Kind]++
+		largest[c.Kind] = max(largest[c.Kind], c.InputEstimate())
+		if allow := eval.PerCallInput[c.Kind]; c.InputEstimate() > allow {
+			t.Errorf("a %s call's input is %d tokens by the caps' estimate, over the budget's %d (eval.PerCallInput)", c.Kind, c.InputEstimate(), allow)
+		}
 	}
+	t.Logf("largest input per kind, as the caps estimate it: %v", largest)
 	for k, n := range want {
 		if got[k] != n {
 			t.Errorf("%d %s calls, want %d", got[k], k, n)

@@ -104,7 +104,16 @@ type Call struct {
 	// recordings). A request the caps refused was never sent.
 	Sent bool
 	Err  error
+	// Reserved is what the caps held for it (llm.Reservation): the input
+	// estimated at half a token per byte plus llm.RequestOverhead, and
+	// MaxTokens of output.
+	Reserved  int64
+	MaxTokens int
 }
+
+// InputEstimate is Reserved without the output allowance: the caps'
+// estimate of the call's input tokens.
+func (c Call) InputEstimate() int64 { return c.Reserved - int64(c.MaxTokens) }
 
 // Report is what a run did and how it scored.
 type Report struct {
@@ -159,9 +168,13 @@ type recorder struct {
 
 func (r *recorder) Complete(ctx context.Context, req llm.Request) (json.RawMessage, llm.Usage, error) {
 	out, u, err := r.next.Complete(ctx, req)
+	maxTokens := req.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = llm.DefaultMaxTokens
+	}
 	r.mu.Lock()
 	r.calls = append(r.calls, Call{Stage: r.stage, Kind: req.JobKind, Input: slices.Clone(req.Input),
-		Sent: !errors.Is(err, llm.ErrCapReached), Err: err})
+		Sent: !errors.Is(err, llm.ErrCapReached), Err: err, Reserved: llm.Reservation(req), MaxTokens: maxTokens})
 	r.mu.Unlock()
 	return out, u, err
 }
