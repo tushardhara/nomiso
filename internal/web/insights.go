@@ -91,27 +91,33 @@ func (h *Handler) insights(w http.ResponseWriter, r request) {
 		}
 	}
 	for _, in := range list {
-		row := insightRow{ID: in.ID, Label: insightLabels[in.Kind], When: h.when(in.Created),
-			Feedback: strings.ReplaceAll(in.Feedback, "_", " "), Segments: segments(in.Body, heads)}
-		if row.Label == "" {
-			row.Label = in.Kind
-		}
-		people := map[string]bool{}
-		for _, id := range in.EntryIDs {
-			e := heads[id]
-			people[e.Author] = true
-			row.Cited = append(row.Cited, citedRow{ID: e.ID, Title: e.Title, Author: e.Author, Kind: e.Kind, Evidence: e.Evidence,
-				ThreadTitle: e.ThreadTitle, ThreadID: e.ThreadID, Proposed: e.Kind == "decision" && !e.Confirmed})
-		}
-		var names []string
-		for n := range people {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		row.People = strings.Join(names, ", ")
-		p.Insights = append(p.Insights, row)
+		p.Insights = append(p.Insights, h.insightRow(in, heads))
 	}
 	render(w, http.StatusOK, "insights", p)
+}
+
+// insightRow is one insight as the insights and team pages show it, with
+// heads holding the shared entries it cites.
+func (h *Handler) insightRow(in store.Insight, heads map[int64]store.EntryHead) insightRow {
+	row := insightRow{ID: in.ID, Label: insightLabels[in.Kind], When: h.when(in.Created),
+		Feedback: strings.ReplaceAll(in.Feedback, "_", " "), Segments: segments(in.Body, heads)}
+	if row.Label == "" {
+		row.Label = in.Kind
+	}
+	people := map[string]bool{}
+	for _, id := range in.EntryIDs {
+		e := heads[id]
+		people[e.Author] = true
+		row.Cited = append(row.Cited, citedRow{ID: e.ID, Title: e.Title, Author: e.Author, Kind: e.Kind, Evidence: e.Evidence,
+			ThreadTitle: e.ThreadTitle, ThreadID: e.ThreadID, Proposed: e.Kind == "decision" && !e.Confirmed})
+	}
+	var names []string
+	for n := range people {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	row.People = strings.Join(names, ", ")
+	return row
 }
 
 // segments splits a body at its citations, each cited entry linked to its
@@ -132,7 +138,7 @@ func segments(body string, heads map[int64]store.EntryHead) []insightSegment {
 }
 
 // insightAction records Useful or Not useful, or dismisses, from the
-// insights page. Any team member may, for an insight the page can show: one
+// insights page or the team page (the form's back field). Any team member may, for an insight the page can show: one
 // citing an entry no longer shared answers like one that does not exist.
 // Feedback is one value per insight, the latest wins (PRD 6); each change is
 // audited with via = 'web'.
@@ -169,7 +175,7 @@ func (h *Handler) insightAction(action string) handlerFunc {
 			h.fail(w, "change the insight", err)
 			return
 		}
-		http.Redirect(w, r.Request, fmt.Sprintf("/insights?done=%s&n=%d", action, id), http.StatusSeeOther)
+		http.Redirect(w, r.Request, fmt.Sprintf("%s?done=%s&n=%d", backTo(r, "/insights"), action, id), http.StatusSeeOther)
 	}
 }
 

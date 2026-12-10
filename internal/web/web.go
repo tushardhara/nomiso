@@ -1,7 +1,8 @@
 // Package web serves the signed-in web pages (PRD section 13): My page at /,
-// the paste box (route B, PRD section 5), the research threads at /threads
-// with Confirm and Dismiss for proposed links, the public About page, and
-// sign-out. The team page comes with M3.
+// the team page at /team with Confirm for proposed decisions, the paste box
+// (route B, PRD section 5), the research threads at /threads with Confirm
+// and Dismiss for proposed links, the open insights at /insights, the
+// public About page, and sign-out.
 //
 // Pages are rendered on the server with html/template and run no script.
 // Every POST passes three checks before it does anything: a browser's Origin,
@@ -28,7 +29,7 @@ import (
 
 // Paths are the patterns the root router mounts this handler at.
 var Paths = []string{"/{$}", "/about", "/paste", "/paste/", "/entries/", "/threads", "/threads/", "/links/", "/signout",
-	"/insights", "/insights/"}
+	"/insights", "/insights/", "/team"}
 
 // DefaultExtractTimeout bounds one extraction, which runs while the person
 // waits for the preview. Cloudflare, in front of the server, answers 524 when
@@ -66,9 +67,10 @@ type Config struct {
 	// llm.Capped: the paste box says extraction is not available, and
 	// nothing is stored.
 	LLM            llm.LLM
-	ExtractTimeout time.Duration  // default DefaultExtractTimeout
-	CaptureMode    string         // the MCP capture mode's name, shown on About; "" is "ask"
-	Zone           *time.Location // times are shown in it; default UTC
+	ExtractTimeout time.Duration    // default DefaultExtractTimeout
+	CaptureMode    string           // the MCP capture mode's name, shown on About; "" is "ask"
+	Zone           *time.Location   // times are shown in it; default UTC
+	Now            func() time.Time // the team page's window ends now; default time.Now
 	Logf           func(format string, args ...any)
 }
 
@@ -85,6 +87,9 @@ func New(cfg Config) *Handler {
 	}
 	if cfg.Zone == nil {
 		cfg.Zone = time.UTC
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
@@ -105,6 +110,8 @@ func New(cfg Config) *Handler {
 	h.mux.Handle("POST /links/{id}/dismiss", h.post(smallBodyLimit, h.setLink(store.LinkDismissed)))
 	h.mux.Handle("POST /signout", h.post(smallBodyLimit, h.signOut))
 	h.mux.Handle("GET /insights", h.page(h.insights))
+	h.mux.Handle("GET /team", h.page(h.team))
+	h.mux.Handle("POST /entries/{id}/confirm", h.post(smallBodyLimit, h.confirmDecision))
 	for _, action := range []string{"useful", "not-useful", "dismiss"} {
 		h.mux.Handle("POST /insights/{id}/"+action, h.post(smallBodyLimit, h.insightAction(action)))
 	}
@@ -221,6 +228,16 @@ func detached(r *http.Request) (context.Context, context.CancelFunc) {
 func (h *Handler) fail(w http.ResponseWriter, what string, err error) {
 	h.cfg.Logf("web: %s: %v", what, err)
 	h.message(w, http.StatusInternalServerError, "Something went wrong", "Nōmiso could not "+what+" just now. Try again in a minute.")
+}
+
+// backTo is where a form returns after its POST: the team page when the
+// form says back=team, otherwise def. Nothing else from the form becomes a
+// URL.
+func backTo(r request, def string) string {
+	if r.PostForm.Get("back") == "team" {
+		return "/team"
+	}
+	return def
 }
 
 // when shows a stored time in the team's zone.

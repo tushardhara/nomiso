@@ -80,7 +80,7 @@ func newEnv(t *testing.T, configure ...func(*Config)) *env {
 	e := &env{t: t, st: st}
 	e.llm = &countingLLM{next: &llm.Fake{Dir: "testdata/recordings", Usage: st}}
 	e.sessions = &signin.Handler{Store: st, PublicURL: publicURL}
-	cfg := Config{Store: st, Sessions: e.sessions, PublicURL: publicURL, LLM: e.llm, CaptureMode: "ask",
+	cfg := Config{Store: st, Sessions: e.sessions, PublicURL: publicURL, LLM: e.llm, CaptureMode: "ask", Now: func() time.Time { return now },
 		Logf: func(f string, a ...any) { e.mu.Lock(); fmt.Fprintf(&e.logs, f+"\n", a...); e.mu.Unlock() }}
 	for _, c := range configure {
 		c(&cfg)
