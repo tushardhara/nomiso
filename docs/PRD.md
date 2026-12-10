@@ -382,6 +382,23 @@ Returns shared entries, plus the caller's own drafts marked as such. Each result
 
 Input: `days` (default 3). Returns per person: active threads, recent entry titles, and **last capture time per source**. If a person has no captures in the period it says "no captures received since <date>", never "no activity". Also returns open insights and unconfirmed decisions.
 
+Built in M3 (PR 22; choices this section left open):
+
+- Arguments: `person` (a teammate's name; `author` is read as the same filter, as in `search_brain`), `days` and `topic` (words, matched as `search_brain` matches them). An unknown person is a tool error naming the team; a disabled one is "no longer on the team".
+- `days` defaults to 14, not 3 (the PR 22 brief: three people share in bursts, and 3 days shows Monday's work as idle by Friday). 0 or less is 14; more than 60 is 60, and the note says so.
+- A topic with no word of two or more letters or digits is a tool error. A topic is never logged or audited.
+- Read scope; `readOnlyHint` true, `destructiveHint` false, `idempotentHint` true, `openWorldHint` false; `securitySchemes` like the other read tools. It writes nothing, not even the audit row `search_brain` writes.
+- Per enabled person, by name: `capture_status` worded as the digest words it (section 14: consent `none` not counted, "no captures received since <date>" or "no captures received yet", never "no activity"); `last_capture` and the last capture per source; how many entries they shared in the window, the newest 8 by title with id, date, kind, evidence, thread and `superseded_by`; and the threads they touched (6).
+- Threads: the active and blocked ones with an entry shared in the window, plus every blocked one, most recently active first (8). Each carries its understanding cleaned as job `review` cleans it (a sentence citing anything but a shared entry of that thread goes whole), cut to 600 characters in whole lines.
+- Open insights: not dismissed, not marked not useful, citing shared entries only (`InsightQuery.OnlyShared`), newest first (5).
+- `possible_conflicts`: proposed `contradicts` and `duplicates` links between two shared entries, newest first (5).
+- Decisions carry `status` `"proposed"` or `"confirmed"` (with who confirmed). Every proposed one is listed however old, then those shared or confirmed (by the `decision.confirm` audit row) in the window; a superseded decision is not (10). Open questions: not resolved, not superseded (10).
+- `person` and `topic` narrow every part: the entries, the threads holding them (a blocked one at any time), the insights and links citing them, the decisions and questions.
+- Shared entries only, the same answer for every caller. The caller's own drafts are left out too (decided in PR 22): the result is the team's picture, an assistant may repeat it anywhere, `prepare_meeting` and the digest do the same, and one answer for all three readers is what a test can hold. A person's drafts are on My page and in `search_brain`.
+- Never a withdrawn entry, and nothing from audit rows (searches) or `people.last_seen` (which moves at sign-ins and connector token refreshes).
+- Size: every list has an `omitted_*` count. Past 20,000 bytes of JSON (the SDK sends it twice, as structured content and as text), items are dropped from the end of the longest list, newest kept, and the note says how to find the rest.
+- Instructions: both capture modes now send "what is the team working on?" and "what is a teammate doing?" here (Appendix A), and `search_brain`'s description points here for the overall picture.
+
 ### `get_thread`
 
 Input: thread id or title. Returns objective, state, contributors, current understanding with citations, entries in time order, links, open questions and the last 3 revisions' dates.
@@ -687,7 +704,19 @@ Built in M2 (PR 16; choices this section left open):
 - Each proposal has Confirm and Dismiss, POSTs to `/links/{id}/confirm` and `/links/{id}/dismiss` with the usual Origin, session and CSRF checks; any team member may, but only for a link whose two ends they can see, and any other answers exactly like a link that does not exist; only a proposal moves (`store.DecideProposal`): a confirmed link, such as an author's `supersedes` link, is not dismissed from here (withdrawal, PR 23, may), and dismissed is final; each change is audited with `via = 'web'`, and the page comes back with a note.
 - Correcting entries on the web (Edit, 10.2) is not built; `correct_entry` is the way.
 
-Built in M3 (PR 19): until the team page (PR 22) shows them, open insights are `/insights`, linked from every page's header: every insight not dismissed whose cited entries are all still shared, newest first, the same for every reader, each labelled "AI proposal, not confirmed" and worded as inference ("May overlap", "May conflict", "Possible gap", "To discuss"), with each citation linked to the entry on its thread page, the people involved and the cited entries (a proposed decision marked as one); Useful, Not useful and Dismiss are POSTs with the usual Origin, session and CSRF checks; any team member may, the latest feedback wins (one value per insight, section 6), Dismiss hides it for everyone, each change is audited with `via = 'web'`, and an insight citing an entry no longer shared answers like one that does not exist; the digest (PR 21) and the MCP tools (`get_team_context`, PR 22) do not show insights yet.
+Built in M3 (PR 19): until the team page (PR 22) shows them, open insights are `/insights`, linked from every page's header: every insight not dismissed whose cited entries are all still shared, newest first, the same for every reader, each labelled "AI proposal, not confirmed" and worded as inference ("May overlap", "May conflict", "Possible gap", "To discuss"), with each citation linked to the entry on its thread page, the people involved and the cited entries (a proposed decision marked as one); Useful, Not useful and Dismiss are POSTs with the usual Origin, session and CSRF checks; any team member may, the latest feedback wins (one value per insight, section 6), Dismiss hides it for everyone, each change is audited with `via = 'web'`, and an insight citing an entry no longer shared answers like one that does not exist; the digest (PR 21), `get_team_context` and the team page (PR 22) show them too.
+
+Built in M3 (PR 22; choices this section left open):
+
+- The team page is `/team`, signed in (no session: to `/signin`), linked from every page's header. It answers the five questions in order from the same `jobs.TeamContext` as `get_team_context` (section 8), so it holds shared work only and is the same page for every reader.
+- Its caps are larger than the tool's: 15 entries and 10 threads a person, 20 threads with 1,500 characters of understanding, 20 insights, 20 links, 30 decisions, 30 questions, each with a count of the rest.
+- `?days=` (default 14, at most 60), `?person=` and `?topic=` narrow it as in section 8. An unknown name, or a topic with no word, is said on the page, and everything is shown instead. All text is escaped.
+- Question 2 is answered for the period, not since `people.last_seen`. That column moves whenever a credential is issued, connector token refreshes included, so it does not say when a person last looked. A "since you last looked" needs a column of its own and is not built.
+- Question 3 shows the understanding of each thread listed, cleaned and cut as in section 8, each citation linked to its entry. When an understanding was rewritten is not stored (the first refresh saves no revision), so "updated in the period" is read as "has entries shared in the period".
+- Question 4: blocked threads; open insights with Useful, Not useful and Dismiss; proposed contradictions and duplicates with Confirm and Dismiss. These post to the `/insights` and `/links` routes with `back=team`, so they come back here.
+- Question 5: proposed decisions with Confirm, decisions confirmed in the period marked "confirmed by", and open questions.
+- Confirm is POST `/entries/{id}/confirm`, with the usual Origin, session and CSRF checks, through `store.ConfirmDecision`, audited with `via = 'web'`. Any team member may; anything but a shared decision answers like an unknown id.
+- "Record decisions", the short form for decisions taken in a meeting, is not built.
 
 ## 14. Digest and meeting brief
 
