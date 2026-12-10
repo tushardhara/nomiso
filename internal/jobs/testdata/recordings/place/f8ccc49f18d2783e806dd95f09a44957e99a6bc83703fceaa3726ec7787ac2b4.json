@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "f8ccc49f18d2783e806dd95f09a44957e99a6bc83703fceaa3726ec7787ac2b4",
+  "model": "test-model-small",
+  "in_tokens": 1608,
+  "out_tokens": 22,
+  "output": {
+    "placement": "existing",
+    "thread_id": 7,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": []
+  }
+}

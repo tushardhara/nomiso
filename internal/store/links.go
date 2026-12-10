@@ -66,60 +66,11 @@ type Link struct {
 // (ErrNotShared): drafts never reach a model (PRD 10.4). A link that exists
 // already, in any state, is ErrExists.
 func (s *Store) CreateLink(ctx context.Context, by Actor, nl NewLink) (Link, error) {
-	l := Link{From: nl.From, To: nl.To, Relation: nl.Relation, Origin: nl.Origin, State: nl.State,
-		Note: strings.Join(strings.Fields(nl.Note), " "), Created: s.Now()}
-	if l.State == "" {
-		l.State = LinkProposed
+	l, err := newLink(nl, s.Now())
+	if err != nil {
+		return Link{}, fmt.Errorf("store: create link: %w", err)
 	}
-	switch {
-	case l.From == l.To:
-		return Link{}, errors.New("store: create link: an entry cannot link to itself")
-	case l.Origin == OriginAI && l.State != LinkProposed:
-		return Link{}, errors.New("store: create link: an AI link starts as a proposal")
-	case l.State == LinkDismissed:
-		return Link{}, errors.New("store: create link: a new link cannot be dismissed")
-	case utf8.RuneCountInString(l.Note) > 300:
-		return Link{}, errors.New("store: create link: note is longer than 300 characters")
-	}
-	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		for _, id := range []int64{l.From, l.To} {
-			var status string
-			var author int64
-			err := tx.QueryRowContext(ctx, `SELECT status, author_id FROM entries WHERE id = ?`, id).Scan(&status, &author)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-				return fmt.Errorf("entry %d: %w", id, ErrNotFound)
-			case err != nil:
-				return err
-			case status == StatusWithdrawn:
-				return fmt.Errorf("entry %d: %w", id, ErrWithdrawn)
-			case status == StatusDraft && (l.Origin == OriginAI || author != by.PersonID):
-				if l.Origin == OriginAI {
-					return fmt.Errorf("entry %d: %w", id, ErrNotShared)
-				}
-				// Another person's draft answers like an id that does not exist.
-				return fmt.Errorf("entry %d: %w", id, ErrNotFound)
-			}
-		}
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM links WHERE from_entry = ? AND to_entry = ? AND relation = ?`,
-			l.From, l.To, l.Relation).Scan(&n); err != nil {
-			return err
-		}
-		if n > 0 {
-			return fmt.Errorf("link %d %s %d: %w", l.From, l.Relation, l.To, ErrExists)
-		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO links (from_entry, to_entry, relation, origin, state, note, created)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, l.From, l.To, l.Relation, l.Origin, l.State, nullIfEmpty(l.Note), l.Created)
-		if err != nil {
-			return err
-		}
-		if l.ID, err = r.LastInsertId(); err != nil {
-			return err
-		}
-		return audit(ctx, tx, l.Created, by.person(), by.Via, "link.create",
-			fmt.Sprintf("link %d: entry %d %s entry %d (%s, %s)", l.ID, l.From, l.Relation, l.To, l.Origin, l.State))
-	})
+	err = s.inTx(ctx, func(tx *sql.Tx) error { return createLink(ctx, tx, by, &l) })
 	for _, sentinel := range []error{ErrNotFound, ErrWithdrawn, ErrNotShared, ErrExists} {
 		if errors.Is(err, sentinel) {
 			return Link{}, err
@@ -129,6 +80,70 @@ func (s *Store) CreateLink(ctx context.Context, by Actor, nl NewLink) (Link, err
 		return Link{}, fmt.Errorf("store: create link: %w", err)
 	}
 	return l, nil
+}
+
+// newLink checks a link's own values (CreateLink) and returns it ready to
+// store at now.
+func newLink(nl NewLink, now string) (Link, error) {
+	l := Link{From: nl.From, To: nl.To, Relation: nl.Relation, Origin: nl.Origin, State: nl.State,
+		Note: strings.Join(strings.Fields(nl.Note), " "), Created: now}
+	if l.State == "" {
+		l.State = LinkProposed
+	}
+	switch {
+	case l.From == l.To:
+		return Link{}, errors.New("an entry cannot link to itself")
+	case l.Origin == OriginAI && l.State != LinkProposed:
+		return Link{}, errors.New("an AI link starts as a proposal")
+	case l.State == LinkDismissed:
+		return Link{}, errors.New("a new link cannot be dismissed")
+	case utf8.RuneCountInString(l.Note) > 300:
+		return Link{}, errors.New("note is longer than 300 characters")
+	}
+	return l, nil
+}
+
+// createLink is CreateLink inside a transaction, for a link from newLink. It
+// writes nothing before every check has passed, so a caller may go on with
+// the transaction after a refusal.
+func createLink(ctx context.Context, tx *sql.Tx, by Actor, l *Link) error {
+	for _, id := range []int64{l.From, l.To} {
+		var status string
+		var author int64
+		err := tx.QueryRowContext(ctx, `SELECT status, author_id FROM entries WHERE id = ?`, id).Scan(&status, &author)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("entry %d: %w", id, ErrNotFound)
+		case err != nil:
+			return err
+		case status == StatusWithdrawn:
+			return fmt.Errorf("entry %d: %w", id, ErrWithdrawn)
+		case status == StatusDraft && (l.Origin == OriginAI || author != by.PersonID):
+			if l.Origin == OriginAI {
+				return fmt.Errorf("entry %d: %w", id, ErrNotShared)
+			}
+			// Another person's draft answers like an id that does not exist.
+			return fmt.Errorf("entry %d: %w", id, ErrNotFound)
+		}
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM links WHERE from_entry = ? AND to_entry = ? AND relation = ?`,
+		l.From, l.To, l.Relation).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("link %d %s %d: %w", l.From, l.Relation, l.To, ErrExists)
+	}
+	r, err := tx.ExecContext(ctx, `INSERT INTO links (from_entry, to_entry, relation, origin, state, note, created)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, l.From, l.To, l.Relation, l.Origin, l.State, nullIfEmpty(l.Note), l.Created)
+	if err != nil {
+		return err
+	}
+	if l.ID, err = r.LastInsertId(); err != nil {
+		return err
+	}
+	return audit(ctx, tx, l.Created, by.person(), by.Via, "link.create",
+		fmt.Sprintf("link %d: entry %d %s entry %d (%s, %s)", l.ID, l.From, l.Relation, l.To, l.Origin, l.State))
 }
 
 // SetLinkState moves a link along its lifecycle (linkTransitions); any other

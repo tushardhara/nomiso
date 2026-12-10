@@ -69,9 +69,9 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// LLM jobs (PRD 7.2). Paste extraction (job kind extract) is the first
-	// to use it; start-up says whether it is configured and what its caps
-	// are. Every job reaches the model through the caps.
+	// LLM jobs (PRD 7.2): paste extraction (job kind extract) and job place
+	// use it. Start-up says whether it is configured and what its caps are.
+	// Every job reaches the model through the caps.
 	brain, err := capLLM(os.Getenv, chooseLLM(os.Getenv, st, log.Printf), st, team, log.Printf)
 	if err != nil {
 		st.Close()
@@ -98,10 +98,22 @@ func main() {
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
 	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}
 	queue.Handle(jobs.KindDigest, digester.Handle)
+	// Job place (PRD 7.2), on the capped LLM: a token cap postpones a
+	// placement to the cap's reset.
+	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
+	queue.Handle(jobs.KindPlace, placer.Handle)
 	// Jobs a stopped server left running go back in the queue (PRD 11.3)
 	// before any worker starts.
 	if err := queue.Recover(context.Background()); err != nil {
 		log.Fatal(err)
+	}
+	// Shared entries still waiting for job place (shared before it existed
+	// or while no model was configured, or whose job was lost to a stop)
+	// are queued again.
+	if n, err := jobs.EnqueueUnplaced(context.Background(), st, time.Now()); err != nil {
+		log.Fatal(err)
+	} else if n > 0 {
+		log.Printf("place: %d shared entries waiting to be placed were queued", n)
 	}
 	// Retention every hour; the digest daily at 20:00 India time (PRD 14).
 	// A period missed while the server was down is caught up on start.

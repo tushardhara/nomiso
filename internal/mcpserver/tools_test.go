@@ -40,8 +40,8 @@ func TestEntryLimits(t *testing.T) {
 	if n := e.count(`SELECT COUNT(*) FROM entries`); n != 0 {
 		t.Fatalf("entries stored: %d", n)
 	}
-	// Ten is fine; thread_hint and relates_to are accepted, unchecked and
-	// unused until threads and links exist.
+	// Ten is fine; thread_hint (a hint for job place) and relates_to
+	// (unused) are accepted and unchecked but for secrets.
 	ten := syncArgs(eleven[:10]...)
 	ten["entries"].([]any)[0] = with(eleven[0], "thread_hint", "pricing", "relates_to", []any{map[string]any{"entry_id": 1, "relation": "hates"}})
 	if out := ok[SyncOutput](t, cs, "sync_research", ten); len(out.Entries) != 10 {

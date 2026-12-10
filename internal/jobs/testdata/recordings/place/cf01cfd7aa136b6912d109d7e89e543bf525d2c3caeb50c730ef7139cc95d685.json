@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "cf01cfd7aa136b6912d109d7e89e543bf525d2c3caeb50c730ef7139cc95d685",
+  "model": "test-model-small",
+  "in_tokens": 1640,
+  "out_tokens": 40,
+  "output": {
+    "placement": "existing",
+    "thread_id": 6,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 33,
+        "relation": "supports",
+        "note": "Lazy loading reached 2.1 s"
+      }
+    ]
+  }
+}

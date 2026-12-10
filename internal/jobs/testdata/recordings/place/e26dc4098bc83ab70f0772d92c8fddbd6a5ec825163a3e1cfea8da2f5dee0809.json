@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "e26dc4098bc83ab70f0772d92c8fddbd6a5ec825163a3e1cfea8da2f5dee0809",
+  "model": "test-model-small",
+  "in_tokens": 1630,
+  "out_tokens": 45,
+  "output": {
+    "placement": "existing",
+    "thread_id": 1,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 32,
+        "relation": "contradicts",
+        "note": "May conflict with Competitor B's team price"
+      }
+    ]
+  }
+}

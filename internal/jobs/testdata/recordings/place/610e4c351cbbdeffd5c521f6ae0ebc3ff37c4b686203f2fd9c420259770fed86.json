@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "610e4c351cbbdeffd5c521f6ae0ebc3ff37c4b686203f2fd9c420259770fed86",
+  "model": "test-model-small",
+  "in_tokens": 1375,
+  "out_tokens": 67,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Is SQLite enough for the hosted backend",
+      "objective": "Decide whether one SQLite file per region can carry the hosted product through its first 1,000 teams, or whether we need Postgres before launch."
+    },
+    "links": []
+  }
+}

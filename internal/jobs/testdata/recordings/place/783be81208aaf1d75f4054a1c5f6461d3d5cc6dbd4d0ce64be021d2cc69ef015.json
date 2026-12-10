@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "783be81208aaf1d75f4054a1c5f6461d3d5cc6dbd4d0ce64be021d2cc69ef015",
+  "model": "test-model-small",
+  "in_tokens": 1313,
+  "out_tokens": 53,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Pricing page clarity",
+      "objective": "Find out why trial users stall on the pricing page and which layout makes the plans clear enough to pick one."
+    },
+    "links": []
+  }
+}

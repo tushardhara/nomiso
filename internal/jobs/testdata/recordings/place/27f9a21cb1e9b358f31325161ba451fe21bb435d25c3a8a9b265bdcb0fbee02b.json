@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "27f9a21cb1e9b358f31325161ba451fe21bb435d25c3a8a9b265bdcb0fbee02b",
+  "model": "test-model-small",
+  "in_tokens": 1640,
+  "out_tokens": 49,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Backup and restore time",
+      "objective": "Find out how long restoring the database from backup takes and whether that is acceptable."
+    },
+    "links": []
+  }
+}

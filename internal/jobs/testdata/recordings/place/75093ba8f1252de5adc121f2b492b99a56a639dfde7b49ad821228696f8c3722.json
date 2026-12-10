@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "75093ba8f1252de5adc121f2b492b99a56a639dfde7b49ad821228696f8c3722",
+  "model": "test-model-small",
+  "in_tokens": 1403,
+  "out_tokens": 53,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Onboarding drop-off",
+      "objective": "Find out why new sign-ups leave before writing their first note, and test changes that get more of them to it."
+    },
+    "links": []
+  }
+}

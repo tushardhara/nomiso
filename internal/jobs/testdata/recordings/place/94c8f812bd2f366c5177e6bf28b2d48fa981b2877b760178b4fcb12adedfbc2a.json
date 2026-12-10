@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "94c8f812bd2f366c5177e6bf28b2d48fa981b2877b760178b4fcb12adedfbc2a",
+  "model": "test-model-small",
+  "in_tokens": 1503,
+  "out_tokens": 40,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Android cold start",
+      "objective": "Get cold start on low-end Android phones under 2 seconds."
+    },
+    "links": []
+  }
+}

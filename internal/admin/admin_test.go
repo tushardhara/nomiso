@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tushardhara/nomiso/internal/store"
 )
 
 func run(t *testing.T, db string, args ...string) (int, string, string) {
@@ -53,6 +55,9 @@ func TestUsageErrors(t *testing.T) {
 		{"person", "list", "extra"},
 		{"seed", "extra"},
 		{"seed", "-bogus"},
+		{"place"},
+		{"place", "--all", "extra"},
+		{"place", "-bogus"},
 	} {
 		if code, _, errOut := run(t, db, args...); code != 2 || !strings.Contains(errOut, "usage:") {
 			t.Errorf("%v: code=%d err=%q", args, code, errOut)
@@ -94,5 +99,34 @@ func TestSeed(t *testing.T) {
 	// Seeding again says which way it was loaded.
 	if code, out, _ := run(t, db, "seed", "-force"); code != 0 || !strings.Contains(out, "already loaded") || !strings.Contains(out, "unplaced") {
 		t.Fatalf("seed after an unplaced seed: code=%d out=%q", code, out)
+	}
+}
+
+// place --all queues every shared entry still waiting that has no place
+// job queued or running: loading the dataset queued one per shared entry
+// (the store does on sharing), so it queues none until those have failed,
+// say for want of a model, and then all 58 (the draft and the withdrawn
+// entry never).
+func TestPlaceAll(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "scratch.db")
+	if code, _, errOut := run(t, db, "seed", "-unplaced"); code != 0 {
+		t.Fatalf("seed: %s", errOut)
+	}
+	if code, out, errOut := run(t, db, "place", "--all"); code != 0 || !strings.Contains(out, "queued 0 shared entries") {
+		t.Fatalf("place --all after loading: code=%d out=%q err=%q", code, out, errOut)
+	}
+	s, err := store.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE jobs SET state = 'failed' WHERE kind = 'place'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if code, out, errOut := run(t, db, "place", "--all"); code != 0 || !strings.Contains(out, "queued 58 shared entries") {
+		t.Fatalf("place --all after failures: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, out, _ := run(t, db, "place", "-all"); code != 0 || !strings.Contains(out, "queued 0 ") {
+		t.Fatalf("second place --all: code=%d out=%q", code, out)
 	}
 }

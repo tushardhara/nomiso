@@ -68,34 +68,44 @@ func scanThread(sc interface{ Scan(...any) error }, t *Thread, extra ...any) err
 // already in use, in any case, is ErrExists: get_thread finds a thread by its
 // title (PRD section 8).
 func (s *Store) CreateThread(ctx context.Context, by Actor, nt NewThread) (Thread, error) {
-	t := Thread{Title: strings.Join(strings.Fields(nt.Title), " "), Objective: strings.TrimSpace(nt.Objective),
-		State: ThreadActive, Created: s.Now()}
-	t.LastActivity = t.Created
-	if t.Title == "" || t.Objective == "" {
-		return Thread{}, errors.New("store: create thread: title and objective are required")
-	}
+	var t Thread
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM threads WHERE title = ? COLLATE NOCASE`, t.Title).Scan(&n); err != nil {
-			return err
-		}
-		if n > 0 {
-			return fmt.Errorf("thread %q: %w", t.Title, ErrExists)
-		}
-		r, err := tx.ExecContext(ctx, `INSERT INTO threads (title, objective, last_activity, created) VALUES (?, ?, ?, ?)`,
-			t.Title, t.Objective, t.LastActivity, t.Created)
-		if err != nil {
-			return err
-		}
-		if t.ID, err = r.LastInsertId(); err != nil {
-			return err
-		}
-		return audit(ctx, tx, t.Created, by.person(), by.Via, "thread.create", fmt.Sprintf("thread %d", t.ID))
+		var err error
+		t, err = createThread(ctx, tx, s.Now(), by, nt)
+		return err
 	})
 	if err != nil {
 		return Thread{}, fmt.Errorf("store: create thread: %w", err)
 	}
 	return t, nil
+}
+
+// threadTitle is how a title is stored: one line, runs of space folded.
+func threadTitle(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// createThread is CreateThread inside a transaction.
+func createThread(ctx context.Context, tx *sql.Tx, now string, by Actor, nt NewThread) (Thread, error) {
+	t := Thread{Title: threadTitle(nt.Title), Objective: strings.TrimSpace(nt.Objective),
+		State: ThreadActive, Created: now, LastActivity: now}
+	if t.Title == "" || t.Objective == "" {
+		return Thread{}, errors.New("title and objective are required")
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM threads WHERE title = ? COLLATE NOCASE`, t.Title).Scan(&n); err != nil {
+		return Thread{}, err
+	}
+	if n > 0 {
+		return Thread{}, fmt.Errorf("thread %q: %w", t.Title, ErrExists)
+	}
+	r, err := tx.ExecContext(ctx, `INSERT INTO threads (title, objective, last_activity, created) VALUES (?, ?, ?, ?)`,
+		t.Title, t.Objective, t.LastActivity, t.Created)
+	if err != nil {
+		return Thread{}, err
+	}
+	if t.ID, err = r.LastInsertId(); err != nil {
+		return Thread{}, err
+	}
+	return t, audit(ctx, tx, t.Created, by.person(), by.Via, "thread.create", fmt.Sprintf("thread %d", t.ID))
 }
 
 // Thread returns one thread, or ErrNotFound.
@@ -222,45 +232,8 @@ func (s *Store) ThreadEntries(ctx context.Context, readerID, threadID int64) ([]
 // drafts never reach synthesis and must not show through a thread's
 // activity (PRD 7.1). Placing an entry where it already is changes nothing.
 func (s *Store) SetEntryThread(ctx context.Context, by Actor, entryID, threadID int64) error {
-	now := s.Now()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		var status string
-		var old sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT status, thread_id FROM entries WHERE id = ?`, entryID).Scan(&status, &old)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("entry %d: %w", entryID, ErrNotFound)
-		case err != nil:
-			return err
-		case status == StatusWithdrawn:
-			return fmt.Errorf("entry %d: %w", entryID, ErrWithdrawn)
-		}
-		var one int
-		err = tx.QueryRowContext(ctx, `SELECT 1 FROM threads WHERE id = ?`, threadID).Scan(&one)
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("thread %d: %w", threadID, ErrNotFound)
-		}
-		if err != nil {
-			return err
-		}
-		if old.Valid && old.Int64 == threadID {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE entries SET thread_id = ? WHERE id = ?`, threadID, entryID); err != nil {
-			return err
-		}
-		if status == StatusShared {
-			if _, err := tx.ExecContext(ctx, `UPDATE threads SET stale = 1, last_activity = MAX(last_activity, ?) WHERE id = ?`,
-				now, threadID); err != nil {
-				return err
-			}
-			if old.Valid {
-				if _, err := tx.ExecContext(ctx, `UPDATE threads SET stale = 1 WHERE id = ?`, old.Int64); err != nil {
-					return err
-				}
-			}
-		}
-		return audit(ctx, tx, now, by.person(), by.Via, "entry.place", fmt.Sprintf("entry %d: thread %d", entryID, threadID))
+		return setEntryThread(ctx, tx, s.Now(), by, entryID, threadID)
 	})
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrWithdrawn) {
 		return err
@@ -269,6 +242,47 @@ func (s *Store) SetEntryThread(ctx context.Context, by Actor, entryID, threadID 
 		return fmt.Errorf("store: set entry thread: %w", err)
 	}
 	return nil
+}
+
+// setEntryThread is SetEntryThread inside a transaction.
+func setEntryThread(ctx context.Context, tx *sql.Tx, now string, by Actor, entryID, threadID int64) error {
+	var status string
+	var old sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT status, thread_id FROM entries WHERE id = ?`, entryID).Scan(&status, &old)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("entry %d: %w", entryID, ErrNotFound)
+	case err != nil:
+		return err
+	case status == StatusWithdrawn:
+		return fmt.Errorf("entry %d: %w", entryID, ErrWithdrawn)
+	}
+	var one int
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM threads WHERE id = ?`, threadID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("thread %d: %w", threadID, ErrNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	if old.Valid && old.Int64 == threadID {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE entries SET thread_id = ? WHERE id = ?`, threadID, entryID); err != nil {
+		return err
+	}
+	if status == StatusShared {
+		if _, err := tx.ExecContext(ctx, `UPDATE threads SET stale = 1, last_activity = MAX(last_activity, ?) WHERE id = ?`,
+			now, threadID); err != nil {
+			return err
+		}
+		if old.Valid {
+			if _, err := tx.ExecContext(ctx, `UPDATE threads SET stale = 1 WHERE id = ?`, old.Int64); err != nil {
+				return err
+			}
+		}
+	}
+	return audit(ctx, tx, now, by.person(), by.Via, "entry.place", fmt.Sprintf("entry %d: thread %d", entryID, threadID))
 }
 
 // MarkThreadStale flags a thread for the next refresh (PRD 7.2): an entry in

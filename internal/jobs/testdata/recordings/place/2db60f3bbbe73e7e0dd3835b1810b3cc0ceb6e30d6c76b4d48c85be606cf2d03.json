@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "2db60f3bbbe73e7e0dd3835b1810b3cc0ceb6e30d6c76b4d48c85be606cf2d03",
+  "model": "test-model-small",
+  "in_tokens": 1677,
+  "out_tokens": 43,
+  "output": {
+    "placement": "existing",
+    "thread_id": 4,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 8,
+        "relation": "supports",
+        "note": "A starter note gave people a first step"
+      }
+    ]
+  }
+}

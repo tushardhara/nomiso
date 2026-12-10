@@ -1,0 +1,16 @@
+{
+  "job_kind": "place",
+  "input_sha256": "2a0585c59bc0c65ca7fc3a4f95aac557bd00af1f6f8f17479ea1c36adb794ea6",
+  "model": "test-model-small",
+  "in_tokens": 1594,
+  "out_tokens": 59,
+  "output": {
+    "placement": "new",
+    "thread_id": 0,
+    "new_thread": {
+      "title": "Competitor pricing and onboarding scan",
+      "objective": "Record what two comparable note apps charge and how they onboard new teams, as input for our pricing and onboarding."
+    },
+    "links": []
+  }
+}

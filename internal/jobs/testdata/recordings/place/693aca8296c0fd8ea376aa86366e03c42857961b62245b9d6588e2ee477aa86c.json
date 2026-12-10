@@ -1,0 +1,22 @@
+{
+  "job_kind": "place",
+  "input_sha256": "693aca8296c0fd8ea376aa86366e03c42857961b62245b9d6588e2ee477aa86c",
+  "model": "test-model-small",
+  "in_tokens": 1671,
+  "out_tokens": 42,
+  "output": {
+    "placement": "existing",
+    "thread_id": 3,
+    "new_thread": {
+      "title": "",
+      "objective": ""
+    },
+    "links": [
+      {
+        "entry_id": 55,
+        "relation": "supports",
+        "note": "Recent notes are most of the opens"
+      }
+    ]
+  }
+}
