@@ -73,15 +73,23 @@ func TestMigrationM2OnM1Database(t *testing.T) {
 	m1Share(saveOne(t, m1, ps[0], "m1", false, finding("SQLite enough for three users", "Write rate is tiny.")))
 	saveOne(t, m1, ps[1], "m2", false, finding("Offline mode draft", "Only bo sees this."))
 	// Saved under a conversation key, so withdrawal leaves a tombstone
-	// (migration 0006) that 0007 must keep.
-	c := capture(ps[1], "m3", false, finding("Withdrawn note", "Gone soon."))
-	c.ConversationKey = "chat-m1"
-	r, err := m1.SaveCapture(ctx, c)
+	// (migration 0006) that 0007 must keep. Today's SaveCapture reads the
+	// column 0009 adds for such a save, so the tombstone is written the way
+	// an M1 binary wrote it.
+	gone := saveOne(t, m1, ps[1], "m3", false, finding("Withdrawn note", "Gone soon."))
+	salt, hash, err := newTombstone(lowerTitle("finding", "Withdrawn note"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m1Share(r.Entries[0].ID)
-	if _, err := m1.WithdrawEntry(ctx, ps[1].ID, r.Entries[0].ID, "mcp"); err != nil {
+	if _, err := m1.DB.ExecContext(ctx, `UPDATE entries SET dedupe_salt = ?, dedupe_hash = ? WHERE id = ?`, salt, hash, gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m1.DB.ExecContext(ctx, `UPDATE captures SET conversation_key = 'chat-m1'
+		WHERE id = (SELECT capture_id FROM entries WHERE id = ?)`, gone); err != nil {
+		t.Fatal(err)
+	}
+	m1Share(gone)
+	if _, err := m1.WithdrawEntry(ctx, ps[1].ID, gone, "mcp"); err != nil {
 		t.Fatal(err)
 	}
 	dump := func(s *Store) []string {
@@ -135,6 +143,16 @@ func TestMigrationM2OnM1Database(t *testing.T) {
 	integrityOK(t, s)
 	if got := ftsMatch(t, s, "sqlite"); len(got) != 1 {
 		t.Fatalf("after placing: %v", got)
+	}
+	// The M1 tombstone still answers a resend from its chat.
+	c := capture(ps[1], "m4", true, finding("Withdrawn note", "Sent again."))
+	c.ConversationKey = "chat-m1"
+	r, err := s.SaveCapture(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := r.Entries[0]; e.ID != gone || !e.Duplicate || e.Status != StatusWithdrawn {
+		t.Fatalf("resend after migration = %+v", e)
 	}
 }
 
@@ -401,6 +419,72 @@ func TestSetUnderstandingKeepsHistory(t *testing.T) {
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action = 'thread.understanding'`); n != 4 {
 		t.Fatalf("audit rows = %d, want 4", n)
+	}
+	// get_thread's view carries the dates of the last 3, newest first, and
+	// no revision text.
+	for i := range 3 {
+		clock = clock.Add(time.Hour)
+		if _, err := s.SetUnderstanding(ctx, job, th.ID, fmt.Sprintf("v%d [#3]", i+4)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := s.ViewThread(ctx, 0, th.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Revisions) != RevisionsShown || v.Revisions[0] != s.Now() || v.Revisions[0] <= v.Revisions[2] {
+		t.Fatalf("revision dates = %v", v.Revisions)
+	}
+	if v.Understanding != "v6 [#3]" {
+		t.Fatalf("understanding = %q", v.Understanding)
+	}
+}
+
+// ThreadByTitle finds a title in any case with runs of space ignored, and
+// ViewThread knows no thread it was not given.
+func TestThreadByTitle(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	th := mustThread(t, s, "Offline  mode")
+	for _, q := range []string{"Offline mode", "OFFLINE MODE", "  offline \n mode "} {
+		if got, err := s.ThreadByTitle(ctx, q); err != nil || got.ID != th.ID {
+			t.Errorf("ThreadByTitle(%q) = %+v, %v", q, got, err)
+		}
+	}
+	for _, q := range []string{"", "Offline", fmt.Sprint(th.ID)} {
+		if _, err := s.ThreadByTitle(ctx, q); !errors.Is(err, ErrNotFound) {
+			t.Errorf("ThreadByTitle(%q): err = %v", q, err)
+		}
+	}
+	if _, err := s.ViewThread(ctx, 0, 999); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ViewThread(999): err = %v", err)
+	}
+}
+
+// DecideProposal moves only a proposal; SetLinkState may still dismiss a
+// confirmed link (withdrawal).
+func TestDecideProposal(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	ps := addPeople(t, s, "ada", "bo")
+	a := saveOne(t, s, ps[0], "k1", true, finding("One", "b"))
+	b := saveOne(t, s, ps[1], "k2", true, finding("Two", "b"))
+	l, err := s.CreateLink(ctx, job, NewLink{From: a, To: b, Relation: RelSupports, Origin: OriginAI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bo := Actor{PersonID: ps[1].ID, Via: "web"}
+	if changed, err := s.DecideProposal(ctx, bo, l.ID, LinkConfirmed); err != nil || !changed {
+		t.Fatalf("confirm: %v %v", changed, err)
+	}
+	if changed, err := s.DecideProposal(ctx, bo, l.ID, LinkConfirmed); err != nil || changed {
+		t.Fatalf("confirm again: %v %v", changed, err)
+	}
+	if _, err := s.DecideProposal(ctx, bo, l.ID, LinkDismissed); !errors.Is(err, ErrTransition) {
+		t.Fatalf("dismiss a confirmed link as a proposal: err = %v", err)
+	}
+	if changed, err := s.SetLinkState(ctx, job, l.ID, LinkDismissed); err != nil || !changed {
+		t.Fatalf("server dismisses a confirmed link: %v %v", changed, err)
 	}
 }
 

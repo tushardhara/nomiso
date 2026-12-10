@@ -118,7 +118,9 @@ type SearchInput struct {
 	Since  string `json:"since,omitempty" jsonschema:"optional: a date (YYYY-MM-DD), for entries from that day on"`
 	Kind   string `json:"kind,omitempty" jsonschema:"optional: finding, hypothesis, experiment, decision or question"`
 	Only   string `json:"only,omitempty" jsonschema:"optional: open_questions, decisions or unconfirmed_decisions"`
-	Limit  int    `json:"limit,omitempty" jsonschema:"optional: how many results, default 10, at most 25"`
+	// ThreadID filters by research thread (PRD sections 8 and 12).
+	ThreadID int64 `json:"thread_id,omitempty" jsonschema:"optional: a research thread's id, for its entries only"`
+	Limit    int   `json:"limit,omitempty" jsonschema:"optional: how many results, default 10, at most 25"`
 }
 
 // SearchOutput is the search_brain result.
@@ -142,6 +144,12 @@ type SearchResult struct {
 	Match            string `json:"match,omitempty"`
 	ProposedDecision bool   `json:"proposed_decision,omitempty"`
 	Resolved         bool   `json:"resolved,omitempty"`
+	// Thread is the research thread the entry is in, for get_thread (PRD
+	// section 12: "Results include thread membership").
+	Thread *ThreadRef `json:"thread,omitempty"`
+	// SupersededBy is the newer entry that replaced this one; this one is
+	// kept as history.
+	SupersededBy int64 `json:"superseded_by,omitempty"`
 }
 
 // DeleteInput is the delete_entry argument object.
@@ -238,7 +246,8 @@ type tools struct {
 	resourceMetadataURL string
 }
 
-// register adds the three M1 tools. Every tool sets a title and all four
+// register adds the tools: the three of M1, then get_thread and
+// correct_entry (PR 16). Every tool sets a title and all four
 // annotations: Claude's directory requires a title and the applicable hints
 // (claude.com/docs/connectors/building/review-criteria, checked 10 Dec
 // 2026), and the SDK reads an unset destructiveHint or openWorldHint as
@@ -253,6 +262,14 @@ func (t *tools) register(s *mcp.Server) error {
 		return err
 	}
 	del, err := deleteSchema()
+	if err != nil {
+		return err
+	}
+	thread, err := threadSchema()
+	if err != nil {
+		return err
+	}
+	correct, err := correctSchema()
 	if err != nil {
 		return err
 	}
@@ -276,6 +293,25 @@ func (t *tools) register(s *mcp.Server) error {
 		Annotations: &mcp.ToolAnnotations{Title: "Withdraw a Nōmiso entry", ReadOnlyHint: false,
 			DestructiveHint: boolPtr(true), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
 	}, t.delete)
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read"), Name: "get_thread", Title: "Read a Nōmiso thread",
+		Description: t.mode.Thread, InputSchema: thread,
+		Annotations: &mcp.ToolAnnotations{Title: "Read a Nōmiso thread", ReadOnlyHint: true,
+			DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.thread)
+	// Correcting overwrites the author's own text, so it is destructive: PRD
+	// 8 sets destructiveHint true for correct_entry and delete_entry, and the
+	// MCP schema defines false as "the tool performs only additive updates"
+	// (modelcontextprotocol.io/specification/2026-07-28/schema,
+	// ToolAnnotations, checked 10 Dec 2026). The same correction twice
+	// changes nothing more ("no additional effect on its environment"), so
+	// it is idempotent.
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read", "write"), Name: "correct_entry", Title: "Correct a Nōmiso entry",
+		Description: t.mode.Correct, InputSchema: correct,
+		Annotations: &mcp.ToolAnnotations{Title: "Correct a Nōmiso entry", ReadOnlyHint: false,
+			DestructiveHint: boolPtr(true), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.correct)
 	return nil
 }
 
@@ -509,7 +545,7 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchI
 		return t.scopeError("read"), SearchOutput{}, nil
 	}
 	q := store.SearchQuery{ReaderID: g.Person.ID, Text: in.Query, Kind: strings.TrimSpace(in.Kind),
-		Only: strings.TrimSpace(in.Only), Limit: in.Limit, RecentFrom: t.now().Add(-7 * 24 * time.Hour)}
+		Only: strings.TrimSpace(in.Only), ThreadID: in.ThreadID, Limit: in.Limit, RecentFrom: t.now().Add(-7 * 24 * time.Hour)}
 	switch {
 	case q.Limit <= 0:
 		q.Limit = defaultLimit
@@ -555,9 +591,12 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchI
 	for _, h := range hits {
 		r := SearchResult{ID: h.ID, Author: h.Author, Date: h.Date, Kind: h.Kind, Evidence: h.Evidence, Status: h.Status,
 			Title: h.Title, Body: h.Body, Match: h.Snippet, Resolved: h.Resolved,
-			ProposedDecision: h.Kind == "decision" && !h.Confirmed}
+			ProposedDecision: h.Kind == "decision" && !h.Confirmed, SupersededBy: h.SupersededBy}
 		r.Detail = cut(h.Detail, searchDetail)
 		r.DetailTruncated = r.Detail != h.Detail
+		if h.ThreadID != 0 {
+			r.Thread = &ThreadRef{ID: h.ThreadID, Title: h.ThreadTitle}
+		}
 		out.Results = append(out.Results, r)
 	}
 	switch {

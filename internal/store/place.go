@@ -294,15 +294,7 @@ func (s *Store) ThreadByHint(ctx context.Context, hint string) (Thread, error) {
 			return t, err
 		}
 	}
-	var t Thread
-	err := scanThread(s.DB.QueryRowContext(ctx, `SELECT `+threadCols+` FROM threads t WHERE t.title = ? COLLATE NOCASE`, hint), &t)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Thread{}, ErrNotFound
-	}
-	if err != nil {
-		return Thread{}, fmt.Errorf("store: thread by hint: %w", err)
-	}
-	return t, nil
+	return s.ThreadByTitle(ctx, hint)
 }
 
 // Suggestion is what sync_research reports about an entry it saved (PRD 8:

@@ -174,7 +174,7 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 				key = nc.DedupeKey(e.Kind, e.Title)
 				id, ok := seen[key]
 				if !ok {
-					if id, ok = withdrawnMatch(tombs, key); ok {
+					if id, ok = tombstoneMatch(tombs, key); ok {
 						seen[key] = id
 					}
 				}
@@ -279,11 +279,15 @@ func repeatedResult(ctx context.Context, tx *sql.Tx, captureID, personID int64, 
 	return describe(ctx, tx, personID, outs)
 }
 
-// tombstone is what is left to match a withdrawn entry by: no text, only
-// SHA-256 of a per-row salt and the entry's dedupe key (migration 0006).
+// tombstone is what matches an entry by the wording it was saved with, even
+// once withdrawal has blanked its title: no text, only SHA-256 of a per-row
+// salt and a dedupe key (migration 0006). hashes holds the first wording's
+// hash and, after a correction changed the kind or title, the latest
+// wording's (migration 0009).
 type tombstone struct {
-	id         int64
-	salt, hash []byte
+	id     int64
+	salt   []byte
+	hashes [][]byte
 }
 
 func newTombstone(key string) (salt, hash []byte, err error) {
@@ -301,11 +305,15 @@ func tombstoneHash(salt []byte, key string) []byte {
 	return h.Sum(nil)
 }
 
-// withdrawnMatch returns the withdrawn entry whose tombstone matches key.
-func withdrawnMatch(tombs []tombstone, key string) (int64, bool) {
+// tombstoneMatch returns the first entry with a tombstone hash that matches
+// key.
+func tombstoneMatch(tombs []tombstone, key string) (int64, bool) {
 	for _, t := range tombs {
-		if bytes.Equal(tombstoneHash(t.salt, key), t.hash) {
-			return t.id, true
+		h := tombstoneHash(t.salt, key)
+		for _, th := range t.hashes {
+			if bytes.Equal(h, th) {
+				return t.id, true
+			}
 		}
 	}
 	return 0, false
@@ -313,10 +321,12 @@ func withdrawnMatch(tombs []tombstone, key string) (int64, bool) {
 
 // conversationEntries fills seen with the dedupe key of every live entry the
 // person already saved under nc.ConversationKey and drafts with the ids of
-// those that are drafts, and returns the tombstones of the entries they
-// withdrew from it.
+// those that are drafts, and returns the tombstones of every entry saved
+// under it, live or withdrawn: a withdrawn entry is matched only by its
+// tombstone, and a corrected one by its tombstone too, under the wording the
+// chat first sent (migration 0009).
 func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen map[string]int64, drafts map[int64]bool) ([]tombstone, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title, e.status, e.dedupe_salt, e.dedupe_hash
+	rows, err := tx.QueryContext(ctx, `SELECT e.id, e.kind, e.title, e.status, e.dedupe_salt, e.dedupe_hash, e.dedupe_hash_corrected
 		FROM entries e JOIN captures c ON c.id = e.capture_id
 		WHERE c.person_id = ? AND c.conversation_key = ? AND e.author_id = ?
 		ORDER BY e.id`, nc.PersonID, nc.ConversationKey, nc.PersonID)
@@ -328,18 +338,24 @@ func conversationEntries(ctx context.Context, tx *sql.Tx, nc NewCapture, seen ma
 	for rows.Next() {
 		var t tombstone
 		var kind, title, status string
-		if err := rows.Scan(&t.id, &kind, &title, &status, &t.salt, &t.hash); err != nil {
+		var first, corrected []byte
+		if err := rows.Scan(&t.id, &kind, &title, &status, &t.salt, &first, &corrected); err != nil {
 			return nil, fmt.Errorf("conversation entries: %w", err)
 		}
-		if status == StatusWithdrawn {
-			if len(t.salt) > 0 && len(t.hash) > 0 {
-				tombs = append(tombs, t)
+		for _, h := range [][]byte{first, corrected} {
+			if len(h) > 0 {
+				t.hashes = append(t.hashes, h)
 			}
+		}
+		if len(t.salt) > 0 && len(t.hashes) > 0 {
+			tombs = append(tombs, t)
+		}
+		if status == StatusWithdrawn {
 			continue
 		}
+		drafts[t.id] = status == StatusDraft
 		if k := nc.DedupeKey(kind, title); seen[k] == 0 {
 			seen[k] = t.id
-			drafts[t.id] = status == StatusDraft
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -367,8 +383,10 @@ func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) (
 // WithdrawEntry withdraws one of the person's own entries (PRD 10.5 step 1):
 // status withdrawn; title, body and detail blanked, which also takes it out
 // of the search index; the id stays so citations resolve to "[withdrawn]".
-// Its tombstone (dedupe_salt, dedupe_hash) stays too, so the same entry sent
-// again from the same conversation is reported as withdrawn, not saved.
+// Its tombstone (dedupe_salt, dedupe_hash and, after a correction,
+// dedupe_hash_corrected) stays too, so the same entry sent again from the
+// same conversation, in its first or its corrected wording, is reported as
+// withdrawn, not saved.
 // Links, threads and digests (steps 2 to 5) come in PR 23.
 //
 // It reports whether anything changed: withdrawing an entry that is already
@@ -460,6 +478,7 @@ type SearchQuery struct {
 	Text     string // words to look for; "" lists the most recent entries
 	Kind     string // "" for any
 	AuthorID int64  // 0 for anyone
+	ThreadID int64  // 0 for any thread or none
 	Since    time.Time
 	Only     string // "" or one of OnlyFilters
 	Limit    int
@@ -481,6 +500,14 @@ type Hit struct {
 	Date      string // shared_at, or created for a draft
 	Confirmed bool   // a decision confirmed by a person
 	Resolved  bool   // a question marked resolved
+	// ThreadID and ThreadTitle are the entry's thread, so the assistant can
+	// pull the whole thread with get_thread (PRD section 12); 0 and "" for
+	// none.
+	ThreadID    int64
+	ThreadTitle string
+	// SupersededBy is the entry that replaced this one (correct_entry's
+	// supersede), 0 for none.
+	SupersededBy int64
 }
 
 // Search returns the entries the reader may see (visibleTo) that match q.
@@ -499,6 +526,9 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 	if q.AuthorID != 0 {
 		where, args = append(where, `e.author_id = ?`), append(args, q.AuthorID)
 	}
+	if q.ThreadID != 0 {
+		where, args = append(where, `e.thread_id = ?`), append(args, q.ThreadID)
+	}
 	if !q.Since.IsZero() {
 		where, args = append(where, `COALESCE(e.shared_at, e.created) >= ?`), append(args, fmtTime(q.Since))
 	}
@@ -510,7 +540,8 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		where = append(where, f)
 	}
 	cols := `e.id, p.name, e.kind, e.evidence, e.status, e.title, e.body, COALESCE(e.detail, ''),
-		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved`
+		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved, COALESCE(e.thread_id, 0), COALESCE(t.title, ''),
+		COALESCE(e.superseded_by, 0)`
 	var query string
 	if match := FTSQuery(q.Text); match != "" {
 		// bm25 uses FTS5's index statistics (how many entries hold a word,
@@ -521,6 +552,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		// drafts.
 		query = `SELECT ` + cols + `, snippet(entries_fts, -1, '[', ']', '…', 12)
 			FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid JOIN people p ON p.id = e.author_id
+				LEFT JOIN threads t ON t.id = e.thread_id
 			WHERE entries_fts MATCH ? AND ` + strings.Join(where, " AND ") + `
 			ORDER BY bm25(entries_fts, 4.0, 1.0, 0.5) * (1.0 + 0.3 * (e.evidence = 'tested')
 				+ 0.3 * (e.confirmed_by IS NOT NULL) + 0.2 * (COALESCE(e.shared_at, e.created) >= ?)), e.id DESC
@@ -529,7 +561,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 		args = append(args, fmtTime(q.RecentFrom), q.Limit)
 	} else {
 		query = `SELECT ` + cols + `, ''
-			FROM entries e JOIN people p ON p.id = e.author_id
+			FROM entries e JOIN people p ON p.id = e.author_id LEFT JOIN threads t ON t.id = e.thread_id
 			WHERE ` + strings.Join(where, " AND ") + `
 			ORDER BY COALESCE(e.shared_at, e.created) DESC, e.id DESC
 			LIMIT ?`
@@ -544,7 +576,7 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 	for rows.Next() {
 		var h Hit
 		if err := rows.Scan(&h.ID, &h.Author, &h.Kind, &h.Evidence, &h.Status, &h.Title, &h.Body, &h.Detail,
-			&h.Date, &h.Confirmed, &h.Resolved, &h.Snippet); err != nil {
+			&h.Date, &h.Confirmed, &h.Resolved, &h.ThreadID, &h.ThreadTitle, &h.SupersededBy, &h.Snippet); err != nil {
 			return nil, fmt.Errorf("store: search: %w", err)
 		}
 		hits = append(hits, h)

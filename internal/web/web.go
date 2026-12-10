@@ -1,6 +1,7 @@
 // Package web serves the signed-in web pages (PRD section 13): My page at /,
-// the paste box (route B, PRD section 5), the public About page, and sign-out.
-// The team and thread pages come with M2 and M3.
+// the paste box (route B, PRD section 5), the research threads at /threads
+// with Confirm and Dismiss for proposed links, the public About page, and
+// sign-out. The team page comes with M3.
 //
 // Pages are rendered on the server with html/template and run no script.
 // Every POST passes three checks before it does anything: a browser's Origin,
@@ -26,7 +27,7 @@ import (
 )
 
 // Paths are the patterns the root router mounts this handler at.
-var Paths = []string{"/{$}", "/about", "/paste", "/paste/", "/entries/", "/signout"}
+var Paths = []string{"/{$}", "/about", "/paste", "/paste/", "/entries/", "/threads", "/threads/", "/links/", "/signout"}
 
 // DefaultExtractTimeout bounds one extraction, which runs while the person
 // waits for the preview. Cloudflare, in front of the server, answers 524 when
@@ -96,6 +97,10 @@ func New(cfg Config) *Handler {
 	h.mux.Handle("POST /entries/{id}/withdraw", h.post(smallBodyLimit, h.withdraw))
 	h.mux.Handle("POST /entries/{id}/share", h.post(smallBodyLimit, h.shareDraft))
 	h.mux.Handle("POST /entries/share-all", h.post(smallBodyLimit, h.shareAll))
+	h.mux.Handle("GET /threads", h.page(h.threads))
+	h.mux.Handle("GET /threads/{id}", h.page(h.thread))
+	h.mux.Handle("POST /links/{id}/confirm", h.post(smallBodyLimit, h.setLink(store.LinkConfirmed)))
+	h.mux.Handle("POST /links/{id}/dismiss", h.post(smallBodyLimit, h.setLink(store.LinkDismissed)))
 	h.mux.Handle("POST /signout", h.post(smallBodyLimit, h.signOut))
 	return h
 }
