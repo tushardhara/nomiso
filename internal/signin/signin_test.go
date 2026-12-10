@@ -567,3 +567,60 @@ func TestSignOutRevokesTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSameOriginRule(t *testing.T) {
+	for name, tc := range map[string]struct {
+		site, origin string
+		want         bool
+	}{
+		// Chromium with Referrer-Policy: no-referrer, as the pages send it.
+		"same-origin page, Origin null": {"same-origin", "null", true},
+		"same-origin page":              {"same-origin", publicURL, true},
+		"other site":                    {"cross-site", "https://evil.example.net", false},
+		"other site, Origin forged":     {"cross-site", publicURL, false},
+		"sibling subdomain":             {"same-site", "https://other.example.com", false},
+		"typed or bookmarked":           {"none", "", false},
+		"old browser, our Origin":       {"", publicURL, true},
+		"old browser, Origin null":      {"", "null", false},
+		"old browser, other Origin":     {"", "https://evil.example.net", false},
+		"not a browser":                 {"", "", true},
+	} {
+		r := httptest.NewRequest("POST", publicURL+"/signin", nil)
+		if tc.site != "" {
+			r.Header.Set("Sec-Fetch-Site", tc.site)
+		}
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+		}
+		if got := SameOrigin(r, publicURL); got != tc.want {
+			t.Errorf("%s: SameOrigin = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// The first deploy's bug: a real browser posted the email form with
+// "Origin: null" (the page's no-referrer policy) and was refused.
+func TestBrowserPostWithNullOriginSignsIn(t *testing.T) {
+	e := newEnv(t)
+	post := func(site string) int {
+		r := httptest.NewRequest("POST", publicURL+"/signin", strings.NewReader("email=ada%40example.com"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", "null")
+		if site != "" {
+			r.Header.Set("Sec-Fetch-Site", site)
+		}
+		w := httptest.NewRecorder()
+		e.h.ServeHTTP(w, r)
+		e.h.Wait()
+		return w.Code
+	}
+	if code := post(""); code != http.StatusForbidden {
+		t.Fatalf("Origin null without Sec-Fetch-Site: %d, want 403", code)
+	}
+	if code := post("same-origin"); code != http.StatusOK {
+		t.Fatalf("same-origin browser post: %d, want 200", code)
+	}
+	if n := len(e.mailer.Sent()); n != 1 {
+		t.Fatalf("mails sent = %d, want 1", n)
+	}
+}

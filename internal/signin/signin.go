@@ -141,15 +141,34 @@ func methodNotAllowed(w http.ResponseWriter, allow string) {
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }
 
-// sameOrigin refuses form posts from other sites. Browsers send Origin on
-// POST; a missing Origin (non-browser client) is allowed, and SameSite=Lax
-// keeps cookies off cross-site posts anyway.
+// sameOrigin refuses form posts from other sites (SameOrigin).
 func (h *Handler) sameOrigin(r *http.Request) bool {
+	return SameOrigin(r, h.PublicURL)
+}
+
+// SameOrigin reports whether a POST may proceed: it came from a page on
+// publicURL, or from a client that is not a browser.
+//
+// The pages send Referrer-Policy: no-referrer, and with that policy browsers
+// send "Origin: null" on a form POST, even to the same origin (Fetch,
+// "serializing a request origin"; found on the first deploy, 10 Dec 2026).
+// So the browser's own Sec-Fetch-Site header decides first: a page cannot
+// set it. Only without it does Origin decide, and a missing Origin (a client
+// that is not a browser) is allowed; SameSite=Lax cookies and the CSRF token
+// still guard those.
+func SameOrigin(r *http.Request, publicURL string) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin":
+		return true
+	case "same-site", "cross-site", "none":
+		return false
+	}
 	o := r.Header.Get("Origin")
 	if o == "" {
 		return true
 	}
-	return o == h.origin()
+	u, err := url.Parse(publicURL)
+	return err == nil && o == u.Scheme+"://"+u.Host
 }
 
 func (h *Handler) origin() string {
