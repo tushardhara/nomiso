@@ -41,9 +41,17 @@ func main() {
 	flag.Parse()
 	*publicURL = strings.TrimRight(*publicURL, "/")
 
+	// The digest and the token caps run on Asia/Kolkata time; fail now, not
+	// at 20:00.
+	team, err := time.LoadLocation(jobs.TeamZone)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// Opening applies pending migrations, so a bad schema stops the server
-	// before it listens.
-	st, err := store.Open(context.Background(), *dbPath)
+	// before it listens. A withdrawal renders a stored digest or brief that
+	// listed the entry again, as the template (PRD 10.5 step 4).
+	st, err := store.Open(context.Background(), *dbPath, store.WithDigestRender(jobs.CorrectedDigestRender(team)))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -60,14 +68,6 @@ func main() {
 	}
 	signins.Describe = auth.Describe
 	signins.Complete = auth.Complete
-
-	// The digest and the token caps run on Asia/Kolkata time; fail now, not
-	// at 20:00.
-	team, err := time.LoadLocation(jobs.TeamZone)
-	if err != nil {
-		st.Close()
-		log.Fatal(err)
-	}
 
 	// LLM jobs (PRD 7.2): paste extraction (job kind extract), job place,
 	// job refresh, and the digest and meeting brief use it. Start-up says whether it is configured and
@@ -112,6 +112,9 @@ func main() {
 		Write: (&jobs.DigestWriter{LLM: brain, Zone: team}).Write}
 	queue.Handle(jobs.KindDigest, digester.Handle)
 	queue.Handle(jobs.KindMeetingBrief, digester.HandleBrief)
+	// The one-line correction notice an author asks for after withdrawing
+	// an entry that was in an emailed digest (PRD 10.5 step 5).
+	queue.Handle(jobs.KindCorrection, (&jobs.Corrector{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}).Handle)
 	// Job place (PRD 7.2), on the capped LLM: a token cap postpones a
 	// placement to the cap's reset.
 	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}

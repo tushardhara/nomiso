@@ -473,7 +473,7 @@ func TestWithdrawEntry(t *testing.T) {
 	if changed, err := s.WithdrawEntry(ctx, ada.ID, id, "mcp"); err != nil || changed {
 		t.Fatalf("second withdrawal = %v, %v", changed, err)
 	}
-	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action = 'entry.withdraw' AND target = ?`, "entry "+strconv.FormatInt(id, 10)); n != 1 {
+	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action = 'entry.withdraw' AND target LIKE ?`, "entry "+strconv.FormatInt(id, 10)+": %"); n != 1 {
 		t.Fatalf("withdraw audit rows = %d, want 1", n)
 	}
 }

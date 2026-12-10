@@ -96,6 +96,7 @@ func New(cfg Config) *Handler {
 	h.mux.Handle("POST /paste", h.post(pasteBodyLimit, h.paste))
 	h.mux.Handle("POST /paste/share", h.post(shareBodyLimit, h.share))
 	h.mux.Handle("POST /entries/{id}/withdraw", h.post(smallBodyLimit, h.withdraw))
+	h.mux.Handle("POST /entries/{id}/correction", h.post(smallBodyLimit, h.correction))
 	h.mux.Handle("POST /entries/{id}/share", h.post(smallBodyLimit, h.shareDraft))
 	h.mux.Handle("POST /entries/share-all", h.post(smallBodyLimit, h.shareAll))
 	h.mux.Handle("GET /threads", h.page(h.threads))

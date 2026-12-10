@@ -405,8 +405,11 @@ func TestLoadMatchesAnswerKey(t *testing.T) {
 		}
 	}
 
-	// Seeded links in their states; planted ones absent.
+	// Seeded links in their states after loading; planted ones absent. A
+	// link to or from an entry the dataset withdraws was made while it was
+	// shared, and the withdrawal dismissed it (PRD 10.5 step 2).
 	for _, l := range ds.Links {
+		l.State = ds.LinkState(l)
 		var state, origin string
 		err := s.DB.QueryRow(`SELECT state, origin FROM links WHERE from_entry = ? AND to_entry = ? AND relation = ?`,
 			res.Entries[l.From], res.Entries[l.To], l.Relation).Scan(&state, &origin)

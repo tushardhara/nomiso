@@ -248,7 +248,7 @@ func TestWithdrawal(t *testing.T) {
 	if !strings.Contains(again.Note, "already withdrawn") {
 		t.Fatalf("second delete = %+v", again)
 	}
-	if n := e.count(`SELECT COUNT(*) FROM audit WHERE action = 'entry.withdraw' AND via = 'mcp' AND target = ?`, "entry "+strconv.FormatInt(id, 10)); n != 1 {
+	if n := e.count(`SELECT COUNT(*) FROM audit WHERE action = 'entry.withdraw' AND via = 'mcp' AND target LIKE ?`, "entry "+strconv.FormatInt(id, 10)+": %"); n != 1 {
 		t.Fatalf("withdraw audit rows = %d", n)
 	}
 }

@@ -32,6 +32,9 @@ type Store struct {
 	// upTo stops migration at that version (0: apply all), so tests can
 	// build a database as an older binary left it.
 	upTo int
+	// digestRender renders the template digest again when a withdrawal
+	// corrects a written digest (WithDigestRender).
+	digestRender func(DigestInput) string
 }
 
 // Option changes how Open sets up a Store.
@@ -40,6 +43,15 @@ type Option func(*Store)
 // WithClock replaces time.Now, for tests.
 func WithClock(now func() time.Time) Option {
 	return func(s *Store) { s.now = now }
+}
+
+// WithDigestRender sets how a written (LLM) digest is rendered again, as
+// the template, when an entry it listed is withdrawn (PRD 10.5 step 4). The
+// template lives in internal/jobs, which imports the store; nomisod passes
+// it here. Without it such a digest's stored copy becomes a fixed line
+// saying it was corrected.
+func WithDigestRender(render func(DigestInput) string) Option {
+	return func(s *Store) { s.digestRender = render }
 }
 
 // Open opens (creating if needed) the SQLite file at path, applies any
@@ -52,6 +64,14 @@ func WithClock(now func() time.Time) Option {
 // every new connection (go doc modernc.org/sqlite.Driver.Open, v1.64.0).
 // _txlock=immediate makes write transactions take the write lock at BEGIN,
 // so two writers wait on busy_timeout instead of failing to upgrade a lock.
+//
+// secure_delete(1) makes SQLite overwrite deleted content with zeros rather
+// than leave it in the file (PRD 10.5: a withdrawn entry's text must not
+// stay behind; "fast" would leave forensic traces on freelist pages:
+// https://sqlite.org/pragma.html#pragma_secure_delete, checked 10 Dec 2026).
+// The WAL keeps old page images until they are overwritten, and Litestream's
+// replica keeps them for its retention (PRD 10.6, backups 30 days): that
+// copy is out of this process's reach.
 func Open(ctx context.Context, dbPath string, opts ...Option) (*Store, error) {
 	if dbPath == "" || strings.ContainsAny(dbPath, "?#") || strings.HasPrefix(dbPath, "file:") {
 		return nil, fmt.Errorf("store: database path %q must be a plain file name", dbPath)
@@ -61,6 +81,7 @@ func Open(ctx context.Context, dbPath string, opts ...Option) (*Store, error) {
 		"_pragma=busy_timeout(5000)",
 		"_pragma=foreign_keys(1)",
 		"_pragma=synchronous(NORMAL)",
+		"_pragma=secure_delete(1)",
 		"_txlock=immediate",
 	}, "&")
 	db, err := sql.Open("sqlite", dsn)
@@ -127,6 +148,14 @@ func loadMigrations() ([]migration, error) {
 	return out, nil
 }
 
+// migrationHooks run Go code after a migration's SQL, in its transaction,
+// for what SQL alone cannot do.
+var migrationHooks = map[int]func(*Store, context.Context, *sql.Tx) error{
+	// 0011: entries withdrawn before PR 23 leave nothing behind either
+	// (PRD 10.5).
+	11: (*Store).backfillWithdrawals,
+}
+
 // migrate applies every migration newer than the database's version, each in
 // its own transaction, and records it in schema_migrations.
 func (s *Store) migrate(ctx context.Context) error {
@@ -161,6 +190,11 @@ func (s *Store) migrate(ctx context.Context) error {
 			}
 			if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 				return fmt.Errorf("apply: %w", err)
+			}
+			if hook := migrationHooks[m.version]; hook != nil {
+				if err := hook(s, ctx, tx); err != nil {
+					return fmt.Errorf("apply: %w", err)
+				}
 			}
 			_, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied) VALUES (?, ?, ?)`,
 				m.version, m.name, s.Now())

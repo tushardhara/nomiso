@@ -187,7 +187,9 @@ func TestInsightFeedbackAndDismiss(t *testing.T) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
-	if fb, dismissed := e.insight(f.hidden); fb != "" || dismissed {
+	// The withdrawal dismissed it (PRD 10.5 step 2); the POST changed
+	// nothing more.
+	if fb, dismissed := e.insight(f.hidden); fb != "" || !dismissed {
 		t.Fatalf("hidden insight changed: %q %v", fb, dismissed)
 	}
 	if w := ada.post("/insights/abc/useful", nil); w.Code != http.StatusNotFound {

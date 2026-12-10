@@ -60,8 +60,10 @@ const (
 		`Around a meeting it returns the brief emailed before it; otherwise a plain list built now, which you should summarise for the user, keeping the [#n] ids. ` +
 		`search_brain and get_thread show any entry in full. The brief holds shared entries only.`
 	deleteDescription = `Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. ` +
-		`Its title and text are removed and it no longer appears in search; the id stays, so earlier references show it as withdrawn. ` +
-		`Entries by other people cannot be withdrawn.`
+		`Its title and text are removed, it no longer appears in search, and the team's thread summaries, links, insights and stored digests drop it; ` +
+		`the id stays, so earlier references show it as withdrawn. Entries by other people cannot be withdrawn. ` +
+		`If the entry was in a digest already emailed, the result says so: emails cannot be recalled, and you should ask the user whether to send the team a one-line correction notice; ` +
+		`only if they say yes, call delete_entry again with send_correction_notice true.`
 	// syncResult tells the assistant what the result holds (PRD 8).
 	syncResult = ` The result gives each saved entry's id and status, the research thread it was matched to (a first guess, marked provisional, until Nōmiso files it a minute later), ` +
 		`and up to 3 related entries by teammates, which you may mention to the user.`

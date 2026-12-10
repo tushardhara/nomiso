@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -156,6 +157,10 @@ type SearchResult struct {
 // DeleteInput is the delete_entry argument object.
 type DeleteInput struct {
 	EntryID int64 `json:"entry_id" jsonschema:"id of the entry to withdraw"`
+	// SendCorrectionNotice asks for the one-line correction notice (PRD
+	// 10.5 step 5) when the entry was in a digest already emailed. Only
+	// when the user says yes to it.
+	SendCorrectionNotice bool `json:"send_correction_notice,omitempty" jsonschema:"true only if the user asked to email the team a one-line correction notice, offered when the entry was in a digest already emailed"`
 }
 
 // DeleteOutput is the delete_entry result.
@@ -163,6 +168,15 @@ type DeleteOutput struct {
 	ID     int64  `json:"id"`
 	Status string `json:"status"`
 	Note   string `json:"note"`
+	// EmailedIn names the digests and meeting briefs already emailed that
+	// listed the entry: those emails cannot be recalled (PRD 10.5).
+	EmailedIn []string `json:"emailed_in,omitempty"`
+	// CorrectionNotice is "offered" (not asked for yet), "queued" or
+	// "already queued", when EmailedIn is set.
+	CorrectionNotice string `json:"correction_notice,omitempty"`
+	// NoLongerSuperseded are the user's entries this one had superseded:
+	// they are no longer marked replaced, and read as current again.
+	NoLongerSuperseded []int64 `json:"no_longer_superseded,omitempty"`
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -655,16 +669,53 @@ func (t *tools) delete(ctx context.Context, req *mcp.CallToolRequest, in DeleteI
 	if !g.CanWrite() {
 		return t.scopeError("write"), DeleteOutput{}, nil
 	}
-	changed, err := t.store.WithdrawEntry(ctx, g.Person.ID, in.EntryID, "mcp")
+	w, err := t.store.Withdraw(ctx, g.Person.ID, in.EntryID, "mcp")
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, DeleteOutput{}, fmt.Errorf("entry %d is not one of %s's entries; only your own entries can be withdrawn", in.EntryID, g.Person.Name)
 	}
 	if err != nil {
 		return nil, DeleteOutput{}, t.failed("withdraw the entry", err)
 	}
-	out := DeleteOutput{ID: in.EntryID, Status: store.StatusWithdrawn, Note: fmt.Sprintf("Entry %d is withdrawn: its text is gone and it no longer appears in search.", in.EntryID)}
-	if !changed {
+	out := DeleteOutput{ID: in.EntryID, Status: store.StatusWithdrawn, NoLongerSuperseded: w.Unsuperseded,
+		Note: fmt.Sprintf("Entry %d is withdrawn: its text is gone, it no longer appears in search, and the team's summaries, "+
+			"links, insights and stored digests no longer show it.", in.EntryID)}
+	if !w.Changed {
 		out.Note = fmt.Sprintf("Entry %d was already withdrawn.", in.EntryID)
 	}
+	if len(w.Unsuperseded) > 0 {
+		out.Note += fmt.Sprintf(" It had replaced entry %s, which is no longer marked as replaced and reads as current again; "+
+			"withdraw that one too if the user wants it gone.", joinIDs(w.Unsuperseded))
+	}
+	if len(w.EmailedDigests) == 0 {
+		return nil, out, nil
+	}
+	for _, d := range w.EmailedDigests {
+		out.EmailedIn = append(out.EmailedIn, jobs.DigestName(d, t.zone))
+	}
+	out.Note += " It was in " + strings.Join(out.EmailedIn, ", ") + ", already emailed to the team; emails cannot be recalled."
+	if !in.SendCorrectionNotice {
+		out.CorrectionNotice = "offered"
+		out.Note += " Ask the user whether to email the team a one-line correction notice (the entry's id and the digest's date, nothing of its text); " +
+			"if they say yes, call delete_entry again with send_correction_notice true."
+		return nil, out, nil
+	}
+	cn, err := t.store.RequestCorrectionNotice(ctx, g.Person.ID, in.EntryID, "mcp")
+	if err != nil {
+		return nil, DeleteOutput{}, t.failed("queue the correction notice", err)
+	}
+	out.CorrectionNotice = "already queued"
+	if cn.Queued {
+		out.CorrectionNotice = "queued"
+	}
+	out.Note += " A one-line correction notice goes to the team within a minute."
 	return nil, out, nil
+}
+
+// joinIDs writes ids as "#3" or "#3, #7".
+func joinIDs(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = "#" + strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ", ")
 }

@@ -249,7 +249,6 @@ func (d *Digester) run(ctx context.Context, spec digestSpec, end time.Time) (Dig
 	if err != nil {
 		return res, fmt.Errorf("digest: %w", err)
 	}
-	subject := DigestSubject(dg, d.Zone)
 	var errs []error
 	recipients := 0
 	for _, p := range people {
@@ -257,11 +256,18 @@ func (d *Digester) run(ctx context.Context, spec digestSpec, end time.Time) (Dig
 			continue
 		}
 		recipients++
+		// The stored copy is read again before each message: a withdrawal
+		// may have corrected it since (PRD 10.5 step 4), and from then on
+		// the corrected copy is the one that goes out, under its own key.
+		if dg, err = d.Store.DigestByID(ctx, dg.ID); err != nil {
+			return res, fmt.Errorf("digest: %w", err)
+		}
+		res.Digest = dg
 		err := d.Mailer.Send(ctx, mail.Message{
 			To:             p.Email,
-			Subject:        subject,
+			Subject:        DigestSubject(dg, d.Zone),
 			Text:           dg.BodyMD,
-			IdempotencyKey: DigestKey(dg.Kind, dg.PeriodEnd, p.Email),
+			IdempotencyKey: DigestCopyKey(dg, p.Email),
 		})
 		if err != nil {
 			// The name, not the address: this error goes to jobs.last_error.
@@ -415,6 +421,23 @@ func DigestKey(kind, periodEnd, email string) string {
 	return "nomiso-digest/" + kind + "/" + periodEnd + "/" + hex.EncodeToString(h[:8])
 }
 
+// DigestCopyKey is the Idempotency-Key for one recipient's copy of the
+// stored digest dg: DigestKey, and for a copy a withdrawal corrected (PRD
+// 10.5 step 4) a hash of the corrected text as well. Resend refuses a known
+// key with a different payload (409 invalid_idempotent_request, see
+// Digester), so a corrected copy needs a key of its own to go out at all;
+// someone who already had the first copy within Resend's 24 hours then gets
+// the corrected one too, which is the correction. The hash names no one
+// and no text.
+func DigestCopyKey(dg store.Digest, email string) string {
+	k := DigestKey(dg.Kind, dg.PeriodEnd, email)
+	if dg.Corrected {
+		h := sha256.Sum256([]byte(dg.BodyMD))
+		k += "/corrected-" + hex.EncodeToString(h[:8])
+	}
+	return k
+}
+
 // DigestSubject is the subject line. It depends only on the stored digest,
 // so a retry sends exactly the same message.
 func DigestSubject(dg store.Digest, loc *time.Location) string {
@@ -485,18 +508,29 @@ var evidenceLabel = map[string]string{
 // It shows an entry's title and the start of its body, never its detail,
 // and nothing from a capture but its source and time.
 func RenderDigest(in store.DigestInput, loc *time.Location) string {
-	return renderTemplate(in, loc, "")
+	return renderTemplate(in, loc, "", "")
 }
 
 // RenderFallbackDigest is the template sent in place of the LLM digest or
 // brief, with a line that says so and why (PRD 14: "labelled as such").
 func RenderFallbackDigest(in store.DigestInput, loc *time.Location, reason string) string {
-	return renderTemplate(in, loc, reason)
+	return renderTemplate(in, loc, reason, "")
 }
 
-func renderTemplate(in store.DigestInput, loc *time.Location, fallback string) string {
+// CorrectedNote labels a digest or brief whose stored copy was made again
+// after an entry it listed or cited was withdrawn (PRD 10.5 step 4).
+const CorrectedNote = "Corrected: this copy was made again, as the template, after an entry it listed or cited was withdrawn by its author."
+
+// CorrectedDigestRender is how the store renders a stored digest or brief
+// again when an entry in it is withdrawn (store.WithDigestRender): the
+// template for its period, from what is shared now, labelled CorrectedNote.
+func CorrectedDigestRender(loc *time.Location) func(store.DigestInput) string {
+	return func(in store.DigestInput) string { return renderTemplate(in, loc, "", CorrectedNote) }
+}
+
+func renderTemplate(in store.DigestInput, loc *time.Location, fallback, note string) string {
 	if in.Kind == store.DigestMeeting {
-		return renderBrief(in, loc, briefHeading(in.End, loc), fallback, "")
+		return renderBrief(in, loc, briefHeading(in.End, loc), fallback, note)
 	}
 	var b strings.Builder
 	end := in.End.In(loc)
@@ -505,6 +539,9 @@ func renderTemplate(in store.DigestInput, loc *time.Location, fallback string) s
 	b.WriteString("This is the template digest: a plain list of what was shared, with no summary.\n")
 	if fallback != "" {
 		fmt.Fprintf(&b, "It replaces today's written digest, which was not made: %s.\n", fallback)
+	}
+	if note != "" {
+		b.WriteString(note + "\n")
 	}
 	b.WriteString("\n")
 	writeByAuthor(&b, in.Entries, "## ")

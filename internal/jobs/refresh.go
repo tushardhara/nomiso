@@ -472,16 +472,15 @@ func (r *Refresher) input(sub store.RefreshSubject, current map[int64]string) (r
 //	- Two tested load tests disagree on concurrent writers. [#30, #39]
 //
 // so the server can read the citations back (parseUnderstanding) to check
-// them and to drop sentences that cite an entry no longer shared.
-var (
-	sentenceLine = regexp.MustCompile(`^- (.+) \[(#\d+(?:, #\d+)*)\]$`)
-	// citeLike is a citation inside a sentence's text, which would bypass
-	// the citation check.
-	citeLike = regexp.MustCompile(`#\s*\d`)
-)
+// them and to drop sentences that cite an entry no longer shared. The parser
+// is store.ParseSentence, which withdrawal uses too.
+//
+// citeLike is a citation inside a sentence's text, which would bypass the
+// citation check.
+var citeLike = regexp.MustCompile(`#\s*\d`)
 
 // OpenQuestionsHeading is the heading of the open questions section.
-const OpenQuestionsHeading = "Open questions"
+const OpenQuestionsHeading = store.OpenQuestionsHeading
 
 type citedSentence struct {
 	text  string
@@ -510,51 +509,18 @@ func parseUnderstanding(md string) []citedSentence {
 }
 
 func parseSentence(line string) (citedSentence, bool) {
-	m := sentenceLine.FindStringSubmatch(line)
-	if m == nil {
-		return citedSentence{}, false
-	}
-	s := citedSentence{text: m[1]}
-	for _, c := range strings.Split(m[2], ", ") {
-		id, err := strconv.ParseInt(strings.TrimPrefix(c, "#"), 10, 64)
-		if err != nil {
-			return citedSentence{}, false
-		}
-		s.cites = append(s.cites, id)
-	}
-	return s, true
+	text, cites, ok := store.ParseSentence(line)
+	return citedSentence{text: text, cites: cites}, ok
 }
 
 // scrubUnderstanding keeps the sentences of md whose citations are all in
-// keep, and the headings with a sentence left under them. A sentence citing
-// a withdrawn entry, a draft, an entry that left the thread or one that does
-// not exist goes whole, since its words may come from that entry; so does
-// any line that is not a heading or a cited sentence.
+// keep, and the headings with a sentence left under them
+// (store.ScrubUnderstanding). A sentence citing a withdrawn entry, a draft,
+// an entry that left the thread or one that does not exist goes whole,
+// since its words may come from that entry; so does any line that is not a
+// heading or a cited sentence.
 func scrubUnderstanding(md string, keep map[int64]bool) string {
-	var out []string
-	heading := ""
-	for _, line := range strings.Split(md, "\n") {
-		if strings.HasPrefix(line, "## ") {
-			heading = line
-			continue
-		}
-		s, ok := parseSentence(line)
-		if !ok || slices.ContainsFunc(s.cites, func(id int64) bool { return !keep[id] }) {
-			continue
-		}
-		if heading != "" {
-			if len(out) > 0 {
-				out = append(out, "")
-			}
-			out = append(out, heading)
-			heading = ""
-		}
-		out = append(out, line)
-	}
-	if len(out) == 0 {
-		return ""
-	}
-	return strings.Join(out, "\n") + "\n"
+	return store.ScrubUnderstanding(md, func(id int64) bool { return keep[id] })
 }
 
 // refreshOutput is the model's answer, as refreshSchema describes it.

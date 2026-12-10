@@ -62,6 +62,17 @@ commands:
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
 
+// openStore opens the database as nomisod does, so a withdrawal (the
+// seeder's) or migration 0011's catch-up renders a stored digest again with
+// the same template (PRD 10.5 step 4).
+func openStore(ctx context.Context, path string) (*store.Store, error) {
+	team, err := time.LoadLocation(jobs.TeamZone)
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(ctx, path, store.WithDigestRender(jobs.CorrectedDigestRender(team)))
+}
+
 // DefaultDB is the database path when neither -db nor $NOMISO_DB is set.
 func DefaultDB() string {
 	if p := os.Getenv("NOMISO_DB"); p != "" {
@@ -117,7 +128,7 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 		return 2
 	}
 
-	s, err := store.Open(ctx, *dbPath)
+	s, err := openStore(ctx, *dbPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -197,7 +208,7 @@ func runSeed(ctx context.Context, dbPath string, args []string, stdout, stderr i
 		fmt.Fprintln(stderr, "error:", err)
 		return 2
 	}
-	s, err := store.Open(ctx, dbPath)
+	s, err := openStore(ctx, dbPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -243,7 +254,7 @@ func runPlace(ctx context.Context, dbPath string, args []string, stdout, stderr 
 		fs.Usage()
 		return 2
 	}
-	s, err := store.Open(ctx, dbPath)
+	s, err := openStore(ctx, dbPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -274,7 +285,7 @@ func runRefresh(ctx context.Context, dbPath string, args []string, stdout, stder
 		fs.Usage()
 		return 2
 	}
-	s, err := store.Open(ctx, dbPath)
+	s, err := openStore(ctx, dbPath)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

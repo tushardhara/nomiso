@@ -101,7 +101,7 @@ func TestConnectionSettings(t *testing.T) {
 	s.DB.SetMaxIdleConns(0)
 	for range 3 {
 		var mode string
-		var fk, timeout int
+		var fk, timeout, secure int
 		if err := s.DB.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode); err != nil {
 			t.Fatal(err)
 		}
@@ -111,8 +111,11 @@ func TestConnectionSettings(t *testing.T) {
 		if err := s.DB.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout); err != nil {
 			t.Fatal(err)
 		}
-		if mode != "wal" || fk != 1 || timeout != 5000 {
-			t.Fatalf("journal_mode=%s foreign_keys=%d busy_timeout=%d", mode, fk, timeout)
+		if err := s.DB.QueryRowContext(ctx, `PRAGMA secure_delete`).Scan(&secure); err != nil {
+			t.Fatal(err)
+		}
+		if mode != "wal" || fk != 1 || timeout != 5000 || secure != 1 {
+			t.Fatalf("journal_mode=%s foreign_keys=%d busy_timeout=%d secure_delete=%d", mode, fk, timeout, secure)
 		}
 	}
 }

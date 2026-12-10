@@ -50,6 +50,9 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 {{define "me"}}{{template "head" .}}
 <h1>My page</h1>
 {{if .Msg}}<p class="ok">{{.Msg}}</p>{{end}}
+{{if .Older}}<p class="note">It had replaced entry #{{.Older}}, which is no longer marked as replaced and reads as current again. Withdraw that one too if it should go.</p>{{end}}
+{{if .Offer}}<p class="note">Entry #{{.Offer}} was in a digest already emailed to the team. Emails cannot be recalled. You can send everyone a one-line notice that it was withdrawn: its number and the digest's date, nothing of its text.</p>
+<form method="post" action="/entries/{{.Offer}}/correction"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Email the correction notice</button></form>{{end}}
 <p>Everything you share is visible to all three founders. <a href="/paste">Paste a chat</a> to share items from it. See what the team knows, topic by topic, in the <a href="/threads">research threads</a>.</p>
 
 <h2>Capture status</h2>
@@ -71,7 +74,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 {{if .Shared}}{{range .Shared}}<div class="item"><h3>{{.Title}}</h3>
 <div class="meta">{{template "kindtags" .}} #{{.ID}} · shared {{.When}} from {{.Source}}</div>
 <pre>{{.Body}}</pre>{{if .Detail}}<details><summary>Detail</summary><pre>{{.Detail}}</pre></details>{{end}}
-<details><summary>Withdraw…</summary><p class="note">Withdrawing removes the title and text for good and takes the entry out of search. Digests already emailed cannot be recalled.</p>
+<details><summary>Withdraw…</summary><p class="note">Withdrawing removes the title and text for good, takes the entry out of search, and drops it from the team's summaries, links, insights and stored digests. Digests already emailed cannot be recalled; you can send a one-line correction notice.</p>
 <form method="post" action="/entries/{{.ID}}/withdraw"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Withdraw #{{.ID}}</button></form></details>
 </div>{{end}}{{else}}<p>You have not shared anything yet.</p>{{end}}
 {{template "foot"}}{{end}}
@@ -180,7 +183,8 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 <p>Entries: until withdrawn. Pasted chat text: deleted as soon as extraction is done, and never kept more than 24 hours. Drafts: 14 days. Audit and language-model usage records: 180 days. Backups: 30 days.</p>
 
 <h2>Withdrawing</h2>
-<p>You can withdraw any of your own entries from My page, or ask the assistant to delete it. Withdrawing removes its title and text and takes it out of search; its number stays, so older references show it as withdrawn. Nobody can withdraw or change someone else's entries. Digest emails already sent cannot be recalled.</p>
+<p>You can withdraw any of your own entries from My page, or ask the assistant to delete it. Withdrawing removes its title and text and takes it out of search; its number stays, so older references show it as withdrawn. At the same time it is dropped from everything made from it: the research threads' summaries and their earlier versions, links, the nightly review's observations, and the stored copies of digests and meeting briefs. Nobody can withdraw or change someone else's entries.</p>
+<p>Digest and brief emails already sent cannot be recalled. If a withdrawn entry was in one, you can send the team a one-line correction notice, which names the entry's number and the digest's date and nothing of its text. Copies of the database in backups are kept for 30 days, and text already sent to the language model provider for a summary is not recalled either.</p>
 {{template "foot"}}{{end}}
 `))
 

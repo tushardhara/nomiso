@@ -47,10 +47,16 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// open opens the database file and a fresh Queue on it, as a server start does.
+// open opens the database file and a fresh Queue on it, as a server start
+// does, with the template a withdrawal renders a stored digest again with.
 func (e *env) open() {
 	e.t.Helper()
-	st, err := store.Open(context.Background(), e.path, store.WithClock(e.clock.Now))
+	zone, err := time.LoadLocation(TeamZone)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	st, err := store.Open(context.Background(), e.path, store.WithClock(e.clock.Now),
+		store.WithDigestRender(CorrectedDigestRender(zone)))
 	if err != nil {
 		e.t.Fatal(err)
 	}
