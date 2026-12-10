@@ -1,0 +1,272 @@
+{
+  "job_kind": "digest",
+  "input_sha256": "5fbd9658b64f4e66123bef5539fbeaa67ad7e013017eac1cc67d363f0af69e39",
+  "model": "test-model-digest",
+  "in_tokens": 5719,
+  "out_tokens": 1526,
+  "output": {
+    "sections": [
+      {
+        "heading": "Progress by person",
+        "points": [
+          {
+            "citations": [
+              45,
+              48,
+              50,
+              51,
+              58
+            ],
+            "text": "fictional-ada shared 5 entries: Default the pricing page to monthly prices; Both competitors keep offline access for their top plan; Workspaces that invite a teammate on day one keep twice as many users; 11% of October sign-ups asked for the confirmation email again; Plan cards held at 3.0% conversion after the full rollout"
+          },
+          {
+            "citations": [
+              46,
+              55,
+              56,
+              57,
+              59,
+              60
+            ],
+            "text": "fictional-bo shared 6 entries: Stay on SQLite until 500 paying teams; Keep the last 30 days of notes offline by default; After publishing DMARC, Outlook.com delivered 3 of 3 to the inbox; Is cold start measured to first draw or to first input?; Restoring a 2 GB database from backup took 4 minutes; Ship the starter note to every new workspace"
+          },
+          {
+            "citations": [
+              42,
+              43,
+              44,
+              47,
+              49,
+              52,
+              53,
+              54
+            ],
+            "text": "fictional-cy shared 8 entries: Safari on a current iPhone stored 1 GB offline without a prompt; Sign-up mail to Hotmail and Outlook addresses lands in spam; A missing DMARC policy is the likely cause of the spam folder; Paragraph merging resolved 46 of 50 simulated offline conflicts; Lazy index loading cut Android cold start to 2.1 s; Could embeddings run on the phone for offline search?"
+          }
+        ]
+      },
+      {
+        "heading": "Important findings",
+        "points": [
+          {
+            "citations": [
+              50
+            ],
+            "text": "fictional-ada reported an observation: Workspaces that invite a teammate on day one keep twice as many users"
+          },
+          {
+            "citations": [
+              51
+            ],
+            "text": "fictional-ada reported an observation: 11% of October sign-ups asked for the confirmation email again"
+          },
+          {
+            "citations": [
+              58
+            ],
+            "text": "fictional-ada reported a tested result: Plan cards held at 3.0% conversion after the full rollout"
+          },
+          {
+            "citations": [
+              56
+            ],
+            "text": "fictional-bo reported a tested result: After publishing DMARC, Outlook.com delivered 3 of 3 to the inbox"
+          },
+          {
+            "citations": [
+              59
+            ],
+            "text": "fictional-bo reported a tested result: Restoring a 2 GB database from backup took 4 minutes"
+          },
+          {
+            "citations": [
+              42
+            ],
+            "text": "fictional-cy reported a tested result: Safari on a current iPhone stored 1 GB offline without a prompt"
+          },
+          {
+            "citations": [
+              43
+            ],
+            "text": "fictional-cy reported a tested result: Sign-up mail to Hotmail and Outlook addresses lands in spam"
+          },
+          {
+            "citations": [
+              44,
+              47,
+              49
+            ],
+            "text": "More entries in the same vein"
+          }
+        ]
+      },
+      {
+        "heading": "Assumptions that changed",
+        "points": [
+          {
+            "citations": [
+              42,
+              4
+            ],
+            "text": "Safari on a current iPhone stored 1 GB offline without a prompt may replace iOS Safari caps offline storage at 50 MB per site, a proposal nobody has confirmed"
+          }
+        ]
+      },
+      {
+        "heading": "Contradictions and duplicate work",
+        "points": [
+          {
+            "citations": [
+              39,
+              30
+            ],
+            "text": "SQLite returned lock errors at 50 concurrent writers may contradict 200 concurrent writers ran with zero lock errors, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              43,
+              12
+            ],
+            "text": "Sign-up mail to Hotmail and Outlook addresses lands in spam may duplicate Confirmation emails go to the junk folder at Outlook.com, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              44,
+              13
+            ],
+            "text": "A missing DMARC policy is the likely cause of the spam folder may duplicate Our sending domain publishes no DMARC record, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              54,
+              32
+            ],
+            "text": "A price for the whole team may reduce sticker shock may contradict Competitor B shows a price for the whole team above the seat price, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              30,
+              39
+            ],
+            "text": "The nightly review noted a possible conflict between 200 concurrent writers ran with zero lock errors and SQLite returned lock errors at 50 concurrent writers"
+          },
+          {
+            "citations": [
+              12,
+              13,
+              43,
+              44
+            ],
+            "text": "The nightly review noted a possible overlap between Confirmation emails go to the junk folder at Outlook.com and Our sending domain publishes no DMARC record and Sign-up mail to Hotmail and Outlook addresses lands in spam and A missing DMARC policy is the likely cause of the spam folder"
+          }
+        ]
+      },
+      {
+        "heading": "Decisions needed",
+        "points": [
+          {
+            "citations": [
+              46
+            ],
+            "text": "Needs a decision, a proposed decision: Stay on SQLite until 500 paying teams"
+          },
+          {
+            "citations": [
+              55
+            ],
+            "text": "Needs a decision, a proposed decision: Keep the last 30 days of notes offline by default"
+          },
+          {
+            "citations": [
+              57
+            ],
+            "text": "Unanswered, asked by fictional-bo: Is cold start measured to first draw or to first input?"
+          },
+          {
+            "citations": [
+              60
+            ],
+            "text": "Needs a decision, a proposed decision: Ship the starter note to every new workspace"
+          },
+          {
+            "citations": [
+              52
+            ],
+            "text": "Unanswered, asked by fictional-cy: Could embeddings run on the phone for offline search?"
+          },
+          {
+            "citations": [
+              53
+            ],
+            "text": "Unanswered, asked by fictional-cy: Should we build importers before launch?"
+          }
+        ]
+      },
+      {
+        "heading": "Proposed agenda",
+        "points": [
+          {
+            "citations": [
+              39,
+              30
+            ],
+            "text": "Discuss: SQLite returned lock errors at 50 concurrent writers may contradict 200 concurrent writers ran with zero lock errors, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              43,
+              12
+            ],
+            "text": "Discuss: Sign-up mail to Hotmail and Outlook addresses lands in spam may duplicate Confirmation emails go to the junk folder at Outlook.com, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              44,
+              13
+            ],
+            "text": "Discuss: A missing DMARC policy is the likely cause of the spam folder may duplicate Our sending domain publishes no DMARC record, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              54,
+              32
+            ],
+            "text": "Discuss: A price for the whole team may reduce sticker shock may contradict Competitor B shows a price for the whole team above the seat price, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              30,
+              39
+            ],
+            "text": "Discuss: The nightly review noted a possible conflict between 200 concurrent writers ran with zero lock errors and SQLite returned lock errors at 50 concurrent writers"
+          },
+          {
+            "citations": [
+              12,
+              13,
+              43,
+              44
+            ],
+            "text": "Discuss: The nightly review noted a possible overlap between Confirmation emails go to the junk folder at Outlook.com and Our sending domain publishes no DMARC record and Sign-up mail to Hotmail and Outlook addresses lands in spam and A missing DMARC policy is the likely cause of the spam folder"
+          },
+          {
+            "citations": [
+              46
+            ],
+            "text": "Discuss: Needs a decision, a proposed decision: Stay on SQLite until 500 paying teams"
+          },
+          {
+            "citations": [
+              55,
+              57,
+              60,
+              52,
+              53
+            ],
+            "text": "More entries in the same vein"
+          }
+        ]
+      }
+    ]
+  }
+}

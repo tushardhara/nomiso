@@ -1,0 +1,118 @@
+{
+  "job_kind": "digest",
+  "input_sha256": "a403cc44fce05ab44d2f862a43903808aac8c5599c2ce059c9fd0ae4c5e654b0",
+  "model": "test-model-digest",
+  "in_tokens": 2936,
+  "out_tokens": 584,
+  "output": {
+    "sections": [
+      {
+        "heading": "Pricing page clarity",
+        "points": [
+          {
+            "citations": [
+              58
+            ],
+            "text": "fictional-ada shared a tested result: Plan cards held at 3.0% conversion after the full rollout"
+          }
+        ]
+      },
+      {
+        "heading": "Onboarding drop-off",
+        "points": [
+          {
+            "citations": [
+              60
+            ],
+            "text": "fictional-bo shared a proposed decision: Ship the starter note to every new workspace"
+          }
+        ]
+      },
+      {
+        "heading": "Backup and restore time",
+        "points": [
+          {
+            "citations": [
+              59
+            ],
+            "text": "fictional-bo shared a tested result: Restoring a 2 GB database from backup took 4 minutes"
+          }
+        ]
+      },
+      {
+        "heading": "Who contributed",
+        "points": [
+          {
+            "citations": [
+              58
+            ],
+            "text": "fictional-ada shared 1 entry: Plan cards held at 3.0% conversion after the full rollout"
+          },
+          {
+            "citations": [
+              59,
+              60
+            ],
+            "text": "fictional-bo shared 2 entries: Restoring a 2 GB database from backup took 4 minutes; Ship the starter note to every new workspace"
+          }
+        ]
+      },
+      {
+        "heading": "Overlaps and conflicts",
+        "points": [
+          {
+            "citations": [
+              39,
+              30
+            ],
+            "text": "SQLite returned lock errors at 50 concurrent writers may contradict 200 concurrent writers ran with zero lock errors, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              42,
+              4
+            ],
+            "text": "Safari on a current iPhone stored 1 GB offline without a prompt may replace iOS Safari caps offline storage at 50 MB per site, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              43,
+              12
+            ],
+            "text": "Sign-up mail to Hotmail and Outlook addresses lands in spam may duplicate Confirmation emails go to the junk folder at Outlook.com, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              44,
+              13
+            ],
+            "text": "A missing DMARC policy is the likely cause of the spam folder may duplicate Our sending domain publishes no DMARC record, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              54,
+              32
+            ],
+            "text": "A price for the whole team may reduce sticker shock may contradict Competitor B shows a price for the whole team above the seat price, a proposal nobody has confirmed"
+          },
+          {
+            "citations": [
+              30,
+              39
+            ],
+            "text": "The nightly review noted a possible conflict between 200 concurrent writers ran with zero lock errors and SQLite returned lock errors at 50 concurrent writers"
+          },
+          {
+            "citations": [
+              12,
+              13,
+              43,
+              44
+            ],
+            "text": "The nightly review noted a possible overlap between Confirmation emails go to the junk folder at Outlook.com and Our sending domain publishes no DMARC record and Sign-up mail to Hotmail and Outlook addresses lands in spam and A missing DMARC policy is the likely cause of the spam folder"
+          }
+        ]
+      }
+    ]
+  }
+}

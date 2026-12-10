@@ -1,0 +1,65 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "77d464a501a8d3333024bfe96608f48a1239b679fbd08e50ac99c78389a0e303",
+  "model": "test-model-strong",
+  "in_tokens": 1342,
+  "out_tokens": 184,
+  "output": {
+    "links": [],
+    "open_questions": [
+      {
+        "citations": [
+          36
+        ],
+        "text": "Should sign-up ask for the team size?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              5
+            ],
+            "text": "Tested: 61% of October sign-ups never wrote a first note."
+          },
+          {
+            "citations": [
+              24
+            ],
+            "text": "Tested: A starter note raised the first-note rate from 39% to 52%."
+          },
+          {
+            "citations": [
+              50
+            ],
+            "text": "observation: Workspaces that invite a teammate on day one keep twice as many users."
+          }
+        ]
+      },
+      {
+        "heading": "Decisions",
+        "sentences": [
+          {
+            "citations": [
+              60
+            ],
+            "text": "Proposed, not yet confirmed: Ship the starter note to every new workspace."
+          }
+        ]
+      },
+      {
+        "heading": "Ideas not yet tested",
+        "sentences": [
+          {
+            "citations": [
+              8
+            ],
+            "text": "Untested: The empty workspace gives new users no obvious first step."
+          }
+        ]
+      }
+    ]
+  }
+}

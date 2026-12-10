@@ -1,0 +1,24 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "4f210fc172719346c41ed9167c8f4f466ea7679ff186066364fcc8250ea13d34",
+  "model": "test-model-strong",
+  "in_tokens": 864,
+  "out_tokens": 45,
+  "output": {
+    "links": [],
+    "open_questions": [],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              59
+            ],
+            "text": "Tested: Restoring a 2 GB database from backup took 4 minutes."
+          }
+        ]
+      }
+    ]
+  }
+}

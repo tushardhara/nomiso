@@ -1,6 +1,6 @@
 // Package admin implements `nomisod admin`, the only way to manage people
-// and to read LLM usage and cost (and to load and benchmark the seeded
-// dataset in a scratch database). It runs on the server shell against the
+// and to read LLM usage and cost (and to load, benchmark and evaluate the
+// seeded dataset in a scratch database). It runs on the server shell against the
 // database file; there is no admin API over the network (PRD section 9).
 package admin
 
@@ -58,6 +58,14 @@ commands:
   review                  queue job review now, besides its nightly run at 02:00 India time,
                           unless one is already queued or running. A running nomisod runs it
                           within a minute, through the LLM's token caps.
+  eval                    the M2 and M3 exit checks, live (docs/M3-eval.md), on a fresh scratch
+                          database loaded with seed -unplaced and nothing else: runs job place,
+                          refresh, review, the digest and the brief in this process on the
+                          dataset's calendar with the configured models and caps, withdraws an
+                          entry, and prints the scorecard. Needs ANTHROPIC_API_KEY and a model
+                          for place, refresh, review and digest; prints the budget and spends
+                          nothing without -yes; refuses when the caps could stop it part way.
+                          Exit 0 only if every check passed. Never point a nomisod at that file.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -115,6 +123,9 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	}
 	if len(rest) >= 1 && rest[0] == "review" {
 		return runReview(ctx, *dbPath, rest[1:], stdout, stderr, now)
+	}
+	if len(rest) >= 1 && rest[0] == "eval" {
+		return runEval(ctx, *dbPath, rest[1:], stdout, stderr, getenv)
 	}
 	if len(rest) < 2 || rest[0] != "person" {
 		fs.Usage()

@@ -18,6 +18,7 @@ Nōmiso (脳みそ, "brains") is the shared research memory of the three Playabl
 | [docs/BACKUP.md](docs/BACKUP.md) | Backup with Litestream to Cloudflare R2: setup, health checks and the timed restore drill |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Deploying `nomisod` on the shared host behind Cloudflare and its Caddy: the runbook, networking and the client-IP choice (prepared, not run) |
 | [docs/M2-benchmark.md](docs/M2-benchmark.md) | The M2 retrieval benchmark and placement check on the seeded dataset: results, and the decision on embeddings (awaiting the user) |
+| [docs/M3-eval.md](docs/M3-eval.md) | The M2 and M3 exit checks on the seeded dataset, end to end: what the offline eval shows, the steps for the live run (`nomisod admin eval`, prepared, not run), the pass criteria, and what code alone cannot close |
 | [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
 | [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan for M1 to M3, with its status table |
 | [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |

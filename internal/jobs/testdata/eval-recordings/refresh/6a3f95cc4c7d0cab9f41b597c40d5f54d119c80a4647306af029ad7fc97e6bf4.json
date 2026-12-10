@@ -1,0 +1,66 @@
+{
+  "job_kind": "refresh",
+  "input_sha256": "6a3f95cc4c7d0cab9f41b597c40d5f54d119c80a4647306af029ad7fc97e6bf4",
+  "model": "test-model-strong",
+  "in_tokens": 1642,
+  "out_tokens": 212,
+  "output": {
+    "links": [],
+    "open_questions": [
+      {
+        "citations": [
+          16
+        ],
+        "text": "What is our real peak of simultaneous note saves?"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "What the team found",
+        "sentences": [
+          {
+            "citations": [
+              3
+            ],
+            "text": "Tested: WAL mode served 1,200 note reads a second on the 2-vCPU staging box."
+          },
+          {
+            "citations": [
+              6
+            ],
+            "text": "external claim: SQLite lets one writer at a time hold the lock."
+          },
+          {
+            "citations": [
+              22
+            ],
+            "text": "observation: The busiest second last month had 14 note saves across all teams."
+          }
+        ]
+      },
+      {
+        "heading": "What changed or conflicts",
+        "sentences": [
+          {
+            "citations": [
+              39,
+              30
+            ],
+            "text": "Two tested results disagree and neither is settled: 200 concurrent writers ran with zero lock errors, but SQLite returned lock errors at 50 concurrent writers."
+          }
+        ]
+      },
+      {
+        "heading": "Decisions",
+        "sentences": [
+          {
+            "citations": [
+              46
+            ],
+            "text": "Proposed, not yet confirmed: Stay on SQLite until 500 paying teams."
+          }
+        ]
+      }
+    ]
+  }
+}
