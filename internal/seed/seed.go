@@ -93,8 +93,12 @@ type LinkLabel struct {
 	// Seed is "human" (a person's link, created by By, confirmed), "ai" (a
 	// proposal from job place, which By then confirmed or dismissed if State
 	// says so) or "" (not written: the system has to find it).
-	Seed    string
-	State   string // seeded links: their state after loading
+	Seed string
+	// State is a seeded link's state as the team left it. A link to or
+	// from an entry the dataset withdraws is dismissed by that withdrawal
+	// (PRD 10.5 step 2) when it is loaded: LinkState is the state after
+	// loading.
+	State   string
 	By      string
 	Planted string // the Planted case this link belongs to, if any
 }
@@ -171,6 +175,20 @@ func (ds Dataset) Outcome(key string) string {
 		}
 	}
 	return OutcomeShared
+}
+
+// LinkState is a seeded link's state after loading: its State, or
+// dismissed if the dataset withdraws either end, since withdrawal dismisses
+// every link of the entry (PRD 10.5 step 2). "" for a link that is not
+// seeded.
+func (ds Dataset) LinkState(l LinkLabel) string {
+	if l.Seed == "" {
+		return ""
+	}
+	if ds.Outcome(l.From) == OutcomeWithdrawn || ds.Outcome(l.To) == OutcomeWithdrawn {
+		return store.LinkDismissed
+	}
+	return l.State
 }
 
 // placed reports whether loading puts the entry in its thread: shared
@@ -640,7 +658,8 @@ func (ds Dataset) AnswerKey() Key {
 	}
 	k.Counts.Threads = len(ds.Threads)
 	for _, l := range ds.Links {
-		k.Links = append(k.Links, KeyLink{From: l.From, To: l.To, Relation: l.Relation, Seeded: l.Seed, State: l.State, Planted: l.Planted})
+		k.Links = append(k.Links, KeyLink{From: l.From, To: l.To, Relation: l.Relation, Seeded: l.Seed, State: ds.LinkState(l),
+			Planted: l.Planted})
 		if l.Seed != "" {
 			k.Counts.Seeded++
 		} else {
