@@ -257,6 +257,14 @@ func TestTeamDecisionsAndQuestions(t *testing.T) {
 	if err != nil || len(ds) != 1 || total != 3 {
 		t.Fatalf("limit 1: %v %d %v", entryIDs(ds), total, err)
 	}
+	// A decision whose successor was withdrawn is current again.
+	if _, err := s.DB.Exec(`UPDATE entries SET superseded_by = ? WHERE id = ?`, f.boGone, f.replaced); err != nil {
+		t.Fatal(err)
+	}
+	ds, total, err = s.TeamDecisions(ctx, TeamFilter{}, f.since, 10)
+	if err != nil || total != 4 || !slices.Contains(entryIDs(ds), f.replaced) {
+		t.Fatalf("successor withdrawn: %v %d %v", entryIDs(ds), total, err)
+	}
 	ds, _, err = s.TeamDecisions(ctx, TeamFilter{AuthorID: f.cy.ID}, f.since, 10)
 	if err != nil || len(ds) != 0 {
 		t.Fatalf("cy's decisions (only a draft) = %v %v", entryIDs(ds), err)

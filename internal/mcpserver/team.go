@@ -16,7 +16,8 @@ import (
 
 // teamLimits caps each list of one get_team_context result; maxTeamBytes
 // caps the whole. The SDK sends the result twice, as structured content and
-// as its JSON text, so 20,000 bytes is about 40,000 on the wire: roughly
+// as its JSON text (go-sdk v1.9.1 mcp/server.go: a typed tool's output is
+// set as StructuredContent and, as the spec suggests, as a TextContent), so 20,000 bytes is about 40,000 on the wire: roughly
 // 10,000 tokens, less than one get_thread of a long thread. The team page
 // shows more.
 var teamLimits = jobs.TeamLimits{EntriesPerPerson: 8, ThreadsPerPerson: 6, Threads: 8, Understanding: 600,
@@ -289,7 +290,11 @@ func (t *tools) teamOutput(tm jobs.Team) TeamOutput {
 		notes = append(notes, fmt.Sprintf("days is at most %d, so this covers %d days.", jobs.TeamMaxDays, jobs.TeamMaxDays))
 	}
 	if shared == 0 {
-		notes = append(notes, fmt.Sprintf("Nobody here shared an entry in the last %d days.", tm.Days))
+		if tm.Topic != "" {
+			notes = append(notes, fmt.Sprintf("Nobody here shared an entry matching the topic in the last %d days.", tm.Days))
+		} else {
+			notes = append(notes, fmt.Sprintf("Nobody here shared an entry in the last %d days.", tm.Days))
+		}
 	}
 	out.Note = strings.Join(notes, " ")
 	fitTeam(&out, maxTeamBytes-teamNoteReserve)

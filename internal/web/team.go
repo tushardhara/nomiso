@@ -256,11 +256,11 @@ var _ = template.Must(pages.New("team").Parse(`{{define "segments"}}{{range .}}{
 {{if .Shared}}<p>Shared {{.Shared}} {{if eq .Shared 1}}entry{{else}}entries{{end}} in these {{$.Days}} days{{if .Threads}}, in {{range $i, $t := .Threads}}{{if $i}}, {{end}}<a href="/threads/{{$t.ID}}">{{$t.Title}}</a> ({{$t.Entries}}){{end}}{{if .MoreThreads}} and {{.MoreThreads}} more threads{{end}}{{end}}:</p>
 <ul>{{range .Entries}}<li>{{template "teamentry" .}} <span class="meta">{{template "kindtags" .}}{{.When}}{{if .SupersededBy}} · superseded by #{{.SupersededBy}}{{end}}</span></li>{{end}}</ul>
 {{if .More}}<p class="note">And {{.More}} more; <a href="/threads">the threads</a> list everything.</p>{{end}}
-{{else}}<p>Nothing shared in these {{$.Days}} days.</p>{{end}}
+{{else}}<p>Nothing shared in these {{$.Days}} days{{if $.Topic}} that matches the topic{{end}}.</p>{{end}}
 </div>{{end}}
 
 <h2>2. What changed in these {{.Days}} days?</h2>
-<p class="note">Threads with entries shared in the period, most recently active first.</p>
+<p class="note">Open threads (active or blocked) with entries shared in the period, most recently active first.</p>
 {{if .Changed}}<table><tr><th>Thread</th><th>State</th><th>New entries</th><th>Last activity</th></tr>
 {{range .Changed}}<tr><td><a href="/threads/{{.ID}}">{{.Title}}</a></td><td>{{.State}}{{if .Stale}} <span class="tag">needs refresh</span>{{end}}</td><td>{{.New}}</td><td>{{.When}}</td></tr>
 {{end}}</table>{{if .MoreThreads}}<p class="note">And {{.MoreThreads}} more threads: see <a href="/threads">all threads</a>.</p>{{end}}

@@ -178,14 +178,14 @@ func TestTeamPageFilters(t *testing.T) {
 	if body := get("days=999"); !strings.Contains(body, "The last 60 days") || !strings.Contains(body, "(at most 60)") {
 		t.Fatal("days not capped at 60")
 	}
-	// Only bo's two entries mention refunds: ada now shared nothing that
-	// matches, like cy. (Her finding still shows as the other end of bo's
+	// Only bo's two entries mention refunds: ada, like cy, shared nothing
+	// that matches (and the page says that, not that she shared nothing). (Her finding still shows as the other end of bo's
 	// possible contradiction.)
 	if n := strings.Count(get(""), "Nothing shared in these 14 days."); n != 1 {
 		t.Fatalf("without a topic %d people shared nothing", n)
 	}
 	body = html.UnescapeString(get("topic=refunds"))
-	if n := strings.Count(body, "Nothing shared in these 14 days."); n != 2 || !strings.Contains(body, "Shared 2 entries") ||
+	if n := strings.Count(body, "Nothing shared in these 14 days that matches the topic."); n != 2 || !strings.Contains(body, "Shared 2 entries") ||
 		!strings.Contains(body, `matching “refunds”`) {
 		t.Fatalf("topic=refunds: %d people shared nothing", n)
 	}

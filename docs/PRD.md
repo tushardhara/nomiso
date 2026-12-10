@@ -392,11 +392,11 @@ Built in M3 (PR 22; choices this section left open):
 - Threads: the active and blocked ones with an entry shared in the window, plus every blocked one, most recently active first (8). Each carries its understanding cleaned as job `review` cleans it (a sentence citing anything but a shared entry of that thread goes whole), cut to 600 characters in whole lines.
 - Open insights: not dismissed, not marked not useful, citing shared entries only (`InsightQuery.OnlyShared`), newest first (5).
 - `possible_conflicts`: proposed `contradicts` and `duplicates` links between two shared entries, newest first (5).
-- Decisions carry `status` `"proposed"` or `"confirmed"` (with who confirmed). Every proposed one is listed however old, then those shared or confirmed (by the `decision.confirm` audit row) in the window; a superseded decision is not (10). Open questions: not resolved, not superseded (10).
+- Decisions carry `status` `"proposed"` or `"confirmed"` (with who confirmed). Every proposed one is listed however old, then those shared or confirmed (by the `decision.confirm` audit row) in the window; one superseded by a shared entry is not (10), while one whose successor was withdrawn counts again. Open questions: not resolved, not superseded by a shared entry (10).
 - `person` and `topic` narrow every part: the entries, the threads holding them (a blocked one at any time), the insights and links citing them, the decisions and questions.
 - Shared entries only, the same answer for every caller. The caller's own drafts are left out too (decided in PR 22): the result is the team's picture, an assistant may repeat it anywhere, `prepare_meeting` and the digest do the same, and one answer for all three readers is what a test can hold. A person's drafts are on My page and in `search_brain`.
 - Never a withdrawn entry, and nothing from audit rows (searches) or `people.last_seen` (which moves at sign-ins and connector token refreshes).
-- Size: every list has an `omitted_*` count. Past 20,000 bytes of JSON (the SDK sends it twice, as structured content and as text), items are dropped from the end of the longest list, newest kept, and the note says how to find the rest.
+- Size: every list has an `omitted_*` count. Past 20,000 bytes of JSON (a chosen bound, not a client's limit; the SDK sends it twice, as structured content and as text: go-sdk v1.9.1 `mcp/server.go`, read 10 Dec 2026), items are dropped from the end of the longest list, newest kept, and the note says how to find the rest.
 - Instructions: both capture modes now send "what is the team working on?" and "what is a teammate doing?" here (Appendix A), and `search_brain`'s description points here for the overall picture.
 
 ### `get_thread`

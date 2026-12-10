@@ -61,6 +61,11 @@ type TeamEntry struct {
 const teamEntryCols = `e.id, p.name, e.kind, e.evidence, e.title, e.shared_at, e.confirmed_by IS NOT NULL,
 	COALESCE(c.name, ''), e.resolved, COALESCE(e.superseded_by, 0), COALESCE(e.thread_id, 0), COALESCE(t.title, '')`
 
+// teamCurrent holds for an entry that has not been replaced: no successor,
+// or one that is no longer shared (withdrawn since), so the replaced entry
+// counts again.
+const teamCurrent = `(e.superseded_by IS NULL OR NOT EXISTS (SELECT 1 FROM entries s WHERE s.id = e.superseded_by AND s.status = 'shared'))`
+
 const teamEntryFrom = `entries e JOIN people p ON p.id = e.author_id LEFT JOIN people c ON c.id = e.confirmed_by
 	LEFT JOIN threads t ON t.id = e.thread_id`
 
@@ -200,25 +205,25 @@ func (s *Store) TeamThreads(ctx context.Context, f TeamFilter, since, until time
 }
 
 // TeamDecisions lists the shared decisions matching f that are current (not
-// superseded) and either still proposed, however old, or shared or
+// superseded by a shared entry: teamCurrent) and either still proposed, however old, or shared or
 // confirmed at or after since: proposed ones first, then confirmed, each
 // newest first, at most limit, with the number there are in all. When a
 // decision was confirmed is its decision.confirm audit row.
 func (s *Store) TeamDecisions(ctx context.Context, f TeamFilter, since time.Time, limit int) ([]TeamEntry, int, error) {
 	cond, args := f.cond("e")
 	from := fmtTime(since)
-	return s.teamEntries(ctx, "decisions", `WHERE `+cond+` AND e.kind = 'decision' AND e.superseded_by IS NULL
+	return s.teamEntries(ctx, "decisions", `WHERE `+cond+` AND e.kind = 'decision' AND `+teamCurrent+`
 			AND (e.confirmed_by IS NULL OR e.shared_at >= ? OR EXISTS (SELECT 1 FROM audit a
 				WHERE a.action = 'decision.confirm' AND a.target = 'entry ' || e.id AND a.created >= ?))
 		ORDER BY e.confirmed_by IS NOT NULL, e.shared_at DESC, e.id DESC`, limit, append(args, from, from)...)
 }
 
 // TeamQuestions lists the shared questions matching f that are open (not
-// resolved, not superseded), however old, newest first, at most limit, with
+// resolved, not superseded by a shared entry), however old, newest first, at most limit, with
 // the number there are in all.
 func (s *Store) TeamQuestions(ctx context.Context, f TeamFilter, limit int) ([]TeamEntry, int, error) {
 	cond, args := f.cond("e")
-	return s.teamEntries(ctx, "questions", `WHERE `+cond+` AND e.kind = 'question' AND e.resolved = 0 AND e.superseded_by IS NULL
+	return s.teamEntries(ctx, "questions", `WHERE `+cond+` AND e.kind = 'question' AND e.resolved = 0 AND `+teamCurrent+`
 		ORDER BY e.shared_at DESC, e.id DESC`, limit, args...)
 }
 
