@@ -76,7 +76,7 @@ var (
 	// Literal names passed to the env readers used in this repo.
 	envCall = regexp.MustCompile(`\b(?:Getenv|LookupEnv|getenv|envOr)\(\s*"([A-Z][A-Z0-9_]*)"`)
 	// Constants that name a variable, such as llm.EnvAPIKey.
-	envConst = regexp.MustCompile(`(?m)^\s*Env[A-Za-z0-9]*\s*=\s*"([A-Z][A-Z0-9_]*)"`)
+	envConst = regexp.MustCompile(`(?m)^\s*(?:const\s+)?Env[A-Za-z0-9]*\s*=\s*"([A-Z][A-Z0-9_]*)"`)
 	// A name built at run time from a prefix, such as "NOMISO_LLM_MODEL_" + kind.
 	envPrefix = regexp.MustCompile(`"([A-Z][A-Z0-9_]*_)"\s*\+`)
 	// ${VAR} in litestream.yml.

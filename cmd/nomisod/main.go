@@ -20,6 +20,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
+	"github.com/tushardhara/nomiso/internal/mcpserver"
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/server"
 	"github.com/tushardhara/nomiso/internal/signin"
@@ -76,6 +77,15 @@ func main() {
 		log.Fatal(err)
 	}
 	_ = brain
+
+	// The MCP endpoint (PRD sections 5 and 8). The capture mode decides what
+	// assistants are told about saving: "ask" (the default) or "asked".
+	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: *publicURL,
+		Mode: os.Getenv(mcpserver.EnvCaptureMode), Zone: team})
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
 	queue := &jobs.Queue{Store: st}
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
 	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}
@@ -93,7 +103,7 @@ func main() {
 		Addr: *listen,
 		// The CLI's API takes the same tokens as /mcp (PRD 9: nomiso login
 		// gets ordinary OAuth tokens for <public-url>/mcp).
-		Handler:           server.New(server.Config{Signin: signins, OAuth: auth, API: auth.RequireBearer(api.New())}),
+		Handler:           server.New(server.Config{Signin: signins, OAuth: auth, API: auth.RequireBearer(api.New()), MCP: mcpHandler}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

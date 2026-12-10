@@ -77,3 +77,15 @@ func TestOAuthMounted(t *testing.T) {
 		t.Fatalf("other well-known path: %d", rec.Code)
 	}
 }
+
+func TestMCPMounted(t *testing.T) {
+	var hit []string
+	h := New(Config{MCP: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = append(hit, r.Method+" "+r.URL.Path) })})
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/mcp", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/mcp", nil))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp/other", nil))
+	if len(hit) != 2 || rec.Code != http.StatusNotFound {
+		t.Fatalf("MCP handler saw %v; /mcp/other: %d", hit, rec.Code)
+	}
+}
