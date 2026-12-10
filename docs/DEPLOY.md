@@ -146,7 +146,7 @@ These need nobody on the server. Each needs the user's go-ahead.
 | TXT | `resend._domainkey.mail` | the DKIM key from Resend | DNS only |
 | TXT | `_dmarc.mail` (recommended, not required) | `v=DMARC1; p=none;` | DNS only |
 
-Use what the Records tab shows: some domains get CNAMEs instead, and the Return-Path "cannot be changed afterwards". MX and TXT records can't be proxied. Leave the parent domain's own SPF and DMARC records alone. Wait until Resend shows the domain as verified, then create a **sending-access** API key for step 5. Put the sender, for example `Nomiso <signin@mail.example.com>`, in `site.env` as `NOMISOD_MAIL_FROM`.
+Use what the Records tab shows: some domains get CNAMEs instead, and the Return-Path "cannot be changed afterwards". MX and TXT records can't be proxied. Leave the parent domain's own SPF and DMARC records alone. Wait until Resend shows the domain as verified, then create a **sending-access** API key for step 5. Put the sender in `site.env` as `NOMISOD_MAIL_FROM`, in double quotes because the file is sourced by `sh`: `NOMISOD_MAIL_FROM="Nomiso <signin@mail.example.com>"`.
 
 **C. The Claude API key: not yet.** It waits for approval of live calls that spend money (PR 6). Until then `ANTHROPIC_API_KEY` stays empty and nothing is sent to a model. See [Turn on LLM jobs](#later-turn-on-llm-jobs).
 

@@ -364,3 +364,53 @@ func read(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+// The image's build context (Dockerfile.dockerignore) leaves out test files
+// and every testdata directory, so a file the server binary embeds must live
+// elsewhere, or the image build fails (found on the first deploy, 10 Dec 2026:
+// the benchmark's queries were embedded from testdata).
+func TestEmbedsAreInTheBuildContext(t *testing.T) {
+	ignore := read(t, "Dockerfile.dockerignore")
+	for _, rule := range []string{"**/*_test.go", "**/testdata/"} {
+		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(rule) + `$`).MatchString(ignore) {
+			t.Fatalf("Dockerfile.dockerignore no longer has %q: update this test", rule)
+		}
+	}
+	directive := regexp.MustCompile(`(?m)^//go:embed (.+)$`)
+	found := 0
+	for _, dir := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			for _, m := range directive.FindAllStringSubmatch(read(t, path), -1) {
+				for _, pattern := range strings.Fields(m[1]) {
+					found++
+					if pattern == "testdata" || strings.HasPrefix(pattern, "testdata/") || strings.Contains(pattern, "/testdata/") {
+						t.Errorf("%s embeds %s, which the image build context leaves out", path, pattern)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found == 0 {
+		t.Fatal("found no //go:embed directive; the scan is broken")
+	}
+}
+
+// remote.sh, check.sh and ipcheck.sh source the private site.env with sh, so
+// the example must source cleanly and keep its values whole (the sender has
+// spaces, < and >, which broke sourcing until it was quoted).
+func TestSiteEnvExampleSources(t *testing.T) {
+	out, err := exec.Command("sh", "-ec", `. ./site.env.example; printf '%s|%s' "$NOMISOD_MAIL_FROM" "$NOMISOD_HOST"`).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sourcing site.env.example failed: %v: %s", err, out)
+	}
+	if got, want := string(out), "Nomiso <signin@mail.example.com>|nomisod.example.com"; got != want {
+		t.Errorf("site.env.example sourced to %q, want %q", got, want)
+	}
+}
