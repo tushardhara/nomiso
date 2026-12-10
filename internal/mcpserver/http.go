@@ -8,8 +8,8 @@
 // state between requests or on a proxy carrying SSE.
 //
 // Tools: sync_research, search_brain, delete_entry, get_thread,
-// correct_entry and prepare_meeting. The person is always the bearer token's; no argument can
-// name another author.
+// correct_entry, prepare_meeting and get_team_context. The person is always
+// the bearer token's; no argument can name another author.
 package mcpserver
 
 import (
