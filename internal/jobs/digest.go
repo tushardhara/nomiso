@@ -24,6 +24,11 @@ import (
 // 'daily' (store.DigestDaily).
 const KindDigest = "digest"
 
+// KindMeetingBrief is the meeting brief job (PRD 14), due MeetingBriefLead
+// before each meeting in NOMISO_MEETINGS (Meetings.Schedule). The rows it
+// writes have digests.kind 'meeting' (store.DigestMeeting).
+const KindMeetingBrief = "meeting_brief"
+
 // The daily digest is due at 20:00 in TeamZone: PRD section 14, "Daily
 // digest (20:00 Asia/Kolkata)".
 const (
@@ -35,8 +40,23 @@ const (
 // later one starts where the previous one ended.
 const DigestFirstPeriod = 24 * time.Hour
 
+// Meeting brief timing (PRD 14: "30 minutes before each configured meeting";
+// "Covers the period since the previous meeting"). A brief's period ends when
+// it is due, MeetingBriefLead before its meeting, and starts where the
+// previous brief's ended; the first reaches back MeetingFirstPeriod.
+const (
+	MeetingBriefLead   = 30 * time.Minute
+	MeetingFirstPeriod = 7 * 24 * time.Hour
+)
+
+// DigestWriteTimeout bounds how long Digester.Write may take before the
+// template is sent instead. The job's own timeout is DefaultTimeout (10
+// minutes); 3 minutes leaves the rest for storing and sending, and fits one
+// Claude API attempt and a retry after a short wait.
+const DigestWriteTimeout = 3 * time.Minute
+
 // digests.synthesis values (PRD 6): the template digest, and the one the LLM
-// writes (PRD 14; the writer comes in PR 21 as Digester.Write).
+// writes (PRD 14; DigestWriter, through Digester.Write).
 const (
 	DigestSynthesis    = "template"
 	DigestSynthesisLLM = "llm"
@@ -50,8 +70,24 @@ func DigestSchedule(loc *time.Location) Schedule {
 	return Daily(KindDigest, DigestHour, DigestMinute, loc)
 }
 
-// Digester builds the daily template digest and emails it to every enabled
-// person (PRD 14).
+// digestSpec is what differs between the daily digest and the meeting brief.
+type digestSpec struct {
+	kind        string // store.DigestDaily or store.DigestMeeting
+	firstPeriod time.Duration
+	// late, if set: a period with nothing stored yet whose job runs this
+	// long after the period's end or later is skipped, not made. A meeting
+	// brief is no use once its meeting has started; a daily digest is still
+	// sent late (PRD 14: a missed 20:00 "is caught up on start").
+	late time.Duration
+}
+
+var (
+	dailySpec   = digestSpec{kind: store.DigestDaily, firstPeriod: DigestFirstPeriod}
+	meetingSpec = digestSpec{kind: store.DigestMeeting, firstPeriod: MeetingFirstPeriod, late: MeetingBriefLead}
+)
+
+// Digester builds the daily digest and the meeting brief and emails them to
+// every enabled person (PRD 14).
 //
 // Exactly once: the digests row is created first (UNIQUE (kind, period_end)),
 // then the stored body is sent to each enabled person, then delivered_at is
@@ -78,11 +114,13 @@ func DigestSchedule(loc *time.Location) Schedule {
 // digest is first written by it from the period's input, read outside the
 // write transaction (store.PeekDigest), because a model call takes minutes
 // and records its own llm_usage row. If Write fails for any reason (the
-// token cap, no LLM configured, a rejected output, an API error) or the
-// period's entries changed while it ran, the template is stored instead,
-// with a line that says why, and the job goes on to send it: the fallback is
-// not a job failure. The choice is stored with the body (digests.synthesis),
-// so a retry resends what was stored and never calls Write again.
+// token cap, no LLM configured, a rejected output, an API error), takes
+// longer than WriteTimeout, or the period's input changed while it ran, the
+// template is stored instead, with a line that says why, and the job goes on
+// to send it: the fallback is not a job failure. The choice is stored with
+// the body (digests.synthesis), so a retry resends what was stored and never
+// calls Write again. A period with no entries shared gets the plain template
+// and no call: there is nothing to write about.
 type Digester struct {
 	Store  *store.Store
 	Mailer mail.Mailer
@@ -90,10 +128,15 @@ type Digester struct {
 	Now    func() time.Time // default time.Now
 	Logf   func(format string, args ...any)
 
-	// Write writes the LLM digest from the period's input. Nil: the
-	// template digest only (M1). Its error goes to the log, so like every
-	// llm error it must not quote the input or the output.
+	// Write writes the LLM digest or brief from the period's input
+	// (DigestWriter.Write). Nil: the template only (M1). Its error goes to
+	// the log, so like every llm error it must not quote the input or the
+	// output.
 	Write func(ctx context.Context, in store.DigestInput) (string, error)
+	// WriteTimeout bounds one Write; DigestWriteTimeout if 0. When it
+	// passes, the template is stored and sent, and a Write that is still
+	// running is left to finish on its own, its result unused.
+	WriteTimeout time.Duration
 }
 
 func (d *Digester) now() time.Time {
@@ -114,22 +157,44 @@ type DigestResult struct {
 	Digest  store.Digest
 	Created bool // the digests row was made by this run
 	Covered bool // a later digest already covered the period: nothing to do
-	Sent    int  // messages handed to the mailer by this run
+	// Late: a meeting brief whose meeting had started before anything was
+	// stored for it; nothing made or sent.
+	Late bool
+	Sent int // messages handed to the mailer by this run
 }
 
 // Handle is the job handler for KindDigest. The period ends at the time the
 // job was due (the scheduler's Due payload), not when it runs.
 func (d *Digester) Handle(ctx context.Context, j Job) error {
-	var p Due
-	if err := json.Unmarshal(j.Payload, &p); err != nil {
-		return Permanent(fmt.Errorf("digest: payload: %w", err))
-	}
-	end, err := time.Parse(store.TimeLayout, p.Due)
+	end, err := dueOf(j, "digest")
 	if err != nil {
-		return Permanent(fmt.Errorf("digest: payload due %q: %w", p.Due, err))
+		return err
 	}
 	_, err = d.Run(ctx, end)
 	return err
+}
+
+// HandleBrief is the job handler for KindMeetingBrief. The brief's period
+// ends at the time the job was due, MeetingBriefLead before the meeting.
+func (d *Digester) HandleBrief(ctx context.Context, j Job) error {
+	end, err := dueOf(j, "meeting brief")
+	if err != nil {
+		return err
+	}
+	_, err = d.RunBrief(ctx, end)
+	return err
+}
+
+func dueOf(j Job, what string) (time.Time, error) {
+	var p Due
+	if err := json.Unmarshal(j.Payload, &p); err != nil {
+		return time.Time{}, Permanent(fmt.Errorf("%s: payload: %w", what, err))
+	}
+	end, err := time.Parse(store.TimeLayout, p.Due)
+	if err != nil {
+		return time.Time{}, Permanent(fmt.Errorf("%s: payload due %q: %w", what, p.Due, err))
+	}
+	return end, nil
 }
 
 // Run makes the daily digest for the period ending at end, if it does not
@@ -138,10 +203,37 @@ func (d *Digester) Handle(ctx context.Context, j Job) error {
 // A digest with nothing new is still sent, with the capture status: a quiet
 // day then looks different from a digest that failed.
 func (d *Digester) Run(ctx context.Context, end time.Time) (DigestResult, error) {
+	return d.run(ctx, dailySpec, end)
+}
+
+// RunBrief makes the meeting brief for the period ending at end (the brief's
+// due time, MeetingBriefLead before the meeting), if it does not exist yet,
+// and delivers it unless it was delivered already. A brief not stored yet
+// whose meeting has already started is skipped (DigestResult.Late): the
+// next brief covers its period. A brief stored before the meeting started is
+// still delivered on a retry, so everyone gets the same text.
+func (d *Digester) RunBrief(ctx context.Context, end time.Time) (DigestResult, error) {
+	return d.run(ctx, meetingSpec, end)
+}
+
+func (d *Digester) run(ctx context.Context, spec digestSpec, end time.Time) (DigestResult, error) {
 	var res DigestResult
-	dg, created, err := d.create(ctx, end)
+	what := spec.kind + " digest"
+	if spec.late > 0 && !d.now().Before(end.Add(spec.late)) {
+		_, err := d.Store.DigestByEnd(ctx, spec.kind, end)
+		if errors.Is(err, store.ErrNotFound) {
+			d.logf("digest: %s for the period ending %s skipped: its meeting started at %s, before it was made",
+				what, end.UTC().Format(store.TimeLayout), end.Add(spec.late).UTC().Format(store.TimeLayout))
+			res.Late = true
+			return res, nil
+		}
+		if err != nil {
+			return res, fmt.Errorf("digest: %w", err)
+		}
+	}
+	dg, created, err := d.create(ctx, spec, end)
 	if errors.Is(err, store.ErrDigestCovered) {
-		d.logf("digest: period ending %s skipped: a later digest covers it", end.UTC().Format(store.TimeLayout))
+		d.logf("digest: %s for the period ending %s skipped: a later one covers it", what, end.UTC().Format(store.TimeLayout))
 		res.Covered = true
 		return res, nil
 	}
@@ -191,18 +283,21 @@ func (d *Digester) Run(ctx context.Context, end time.Time) (DigestResult, error)
 	return res, nil
 }
 
-// errDigestInputChanged is a Render's refusal when the period's entries or
-// capture status changed between PeekDigest and CreateDigest, for example an
-// entry withdrawn while the LLM wrote about it.
+// errDigestInputChanged is a Render's refusal when the period's input
+// changed between PeekDigest and CreateDigest, for example an entry
+// withdrawn while the LLM wrote about it.
 var errDigestInputChanged = errors.New("digest: the period's entries changed while the digest was written")
 
-// create returns the stored digest for the period ending at end, making it
-// if needed. It is the step before any mail goes out.
-func (d *Digester) create(ctx context.Context, end time.Time) (store.Digest, bool, error) {
+// errDigestSlow is returned for a Write that took longer than WriteTimeout.
+var errDigestSlow = errors.New("digest: the LLM took too long")
+
+// create returns the stored digest of spec's kind for the period ending at
+// end, making it if needed. It is the step before any mail goes out.
+func (d *Digester) create(ctx context.Context, spec digestSpec, end time.Time) (store.Digest, bool, error) {
 	nd := store.NewDigest{
-		Kind:        store.DigestDaily,
+		Kind:        spec.kind,
 		End:         end,
-		FirstPeriod: DigestFirstPeriod,
+		FirstPeriod: spec.firstPeriod,
 		Synthesis:   DigestSynthesis,
 		Render:      func(in store.DigestInput) (string, error) { return RenderDigest(in, d.Zone), nil },
 	}
@@ -223,7 +318,12 @@ func (d *Digester) create(ctx context.Context, end time.Time) (store.Digest, boo
 	if err != nil {
 		return store.Digest{}, false, err
 	}
-	body, werr := d.Write(ctx, in)
+	if len(in.Entries) == 0 {
+		// Nothing was shared: the plain template, with no call and no
+		// fallback line, since nothing failed.
+		return d.Store.CreateDigest(ctx, nd)
+	}
+	body, werr := d.write(ctx, in)
 	if ctx.Err() != nil {
 		// Shutdown or the job's timeout: store nothing, and let the queue
 		// release or retry the job.
@@ -249,10 +349,43 @@ func (d *Digester) create(ctx context.Context, end time.Time) (store.Digest, boo
 	}
 
 	reason := fallbackReason(werr)
-	d.logf("digest: period ending %s: sending the template, labelled, instead of the LLM digest: %v",
-		end.UTC().Format(store.TimeLayout), werr)
+	d.logf("digest: %s for the period ending %s: sending the template, labelled, instead of the LLM digest: %v",
+		spec.kind, end.UTC().Format(store.TimeLayout), werr)
 	nd.Render = func(in store.DigestInput) (string, error) { return RenderFallbackDigest(in, d.Zone, reason), nil }
 	return d.Store.CreateDigest(ctx, nd)
+}
+
+// write calls Write with at most WriteTimeout to finish. A Write that does
+// not return by then (one that ignores its context) is left running; its
+// result is dropped. The channel has room for it, so it does not block.
+func (d *Digester) write(ctx context.Context, in store.DigestInput) (string, error) {
+	limit := d.WriteTimeout
+	if limit <= 0 {
+		limit = DigestWriteTimeout
+	}
+	wctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	type result struct {
+		body string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		body, err := d.Write(wctx, in)
+		done <- result{body, err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil && wctx.Err() != nil && ctx.Err() == nil {
+			return "", fmt.Errorf("%w (%s): %w", errDigestSlow, limit, r.err)
+		}
+		return r.body, r.err
+	case <-wctx.Done():
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", fmt.Errorf("%w (%s)", errDigestSlow, limit)
+	}
 }
 
 // fallbackReason says, in the digest itself, why the template was sent. It is
@@ -266,6 +399,10 @@ func fallbackReason(err error) string {
 		return "no LLM is configured for it"
 	case errors.Is(err, errDigestInputChanged):
 		return "entries changed while it was being written"
+	case errors.Is(err, errDigestSlow):
+		return "the LLM took too long"
+	case errors.Is(err, errDigestCitations):
+		return "its citations did not pass the server's check"
 	}
 	return "the LLM call failed"
 }
@@ -282,6 +419,9 @@ func DigestKey(kind, periodEnd, email string) string {
 // so a retry sends exactly the same message.
 func DigestSubject(dg store.Digest, loc *time.Location) string {
 	s := "Nōmiso digest, " + digestDate(dg.PeriodEnd, loc)
+	if dg.Kind == store.DigestMeeting {
+		s = "Nōmiso meeting brief, " + meetingDate(dg.PeriodEnd, loc)
+	}
 	if len(dg.EntryIDs) == 0 {
 		s += ": nothing new"
 	}
@@ -294,6 +434,15 @@ func digestDate(ts string, loc *time.Location) string {
 		return ts
 	}
 	return t.In(loc).Format("Mon 2 Jan 2006")
+}
+
+// meetingDate is the start of the meeting a brief ending at ts was made for.
+func meetingDate(ts string, loc *time.Location) string {
+	t, err := time.Parse(store.TimeLayout, ts)
+	if err != nil {
+		return ts
+	}
+	return t.Add(MeetingBriefLead).In(loc).Format("Mon 2 Jan 2006, 15:04")
 }
 
 // kindRank orders entries within a person's section: decisions first.
@@ -329,73 +478,92 @@ var evidenceLabel = map[string]string{
 	"tested":         "tested",
 }
 
-// RenderDigest writes the template digest as plain text that is also valid
-// Markdown: the entries shared in the period, grouped by author with each
-// line citing its entry id, then each enabled person's capture status. It
-// shows an entry's title and the start of its body, never its detail, and
-// nothing from a capture but its source and time.
+// RenderDigest writes the template digest or brief, by in.Kind, as plain
+// text that is also valid Markdown. The daily digest is the entries shared
+// in the period, grouped by author with each line citing its entry id, then
+// each enabled person's capture status; the meeting brief is RenderBrief's.
+// It shows an entry's title and the start of its body, never its detail,
+// and nothing from a capture but its source and time.
 func RenderDigest(in store.DigestInput, loc *time.Location) string {
 	return renderTemplate(in, loc, "")
 }
 
-// RenderFallbackDigest is the template digest sent in place of the LLM
-// digest, with a line that says so and why (PRD 14: "labelled as such").
+// RenderFallbackDigest is the template sent in place of the LLM digest or
+// brief, with a line that says so and why (PRD 14: "labelled as such").
 func RenderFallbackDigest(in store.DigestInput, loc *time.Location, reason string) string {
 	return renderTemplate(in, loc, reason)
 }
 
 func renderTemplate(in store.DigestInput, loc *time.Location, fallback string) string {
+	if in.Kind == store.DigestMeeting {
+		return renderBrief(in, loc, briefHeading(in.End, loc), fallback, "")
+	}
 	var b strings.Builder
 	end := in.End.In(loc)
 	fmt.Fprintf(&b, "Nōmiso daily digest for %s\n", end.Format("Mon 2 Jan 2006"))
-	fmt.Fprintf(&b, "Entries shared from %s to %s, India time.\n",
-		in.Start.In(loc).Format("Mon 2 Jan 15:04"), end.Format("Mon 2 Jan 15:04"))
+	writePeriod(&b, in, loc)
 	b.WriteString("This is the template digest: a plain list of what was shared, with no summary.\n")
 	if fallback != "" {
 		fmt.Fprintf(&b, "It replaces today's written digest, which was not made: %s.\n", fallback)
 	}
 	b.WriteString("\n")
+	writeByAuthor(&b, in.Entries, "## ")
+	writeCaptureStatus(&b, in, loc)
+	b.WriteString("\n[#n] is a Nōmiso entry id. Only shared entries are listed; drafts never are.\n")
+	return b.String()
+}
 
-	if len(in.Entries) == 0 {
+func writePeriod(b *strings.Builder, in store.DigestInput, loc *time.Location) {
+	fmt.Fprintf(b, "Entries shared from %s to %s, India time.\n",
+		in.Start.In(loc).Format("Mon 2 Jan 15:04"), in.End.In(loc).Format("Mon 2 Jan 15:04"))
+}
+
+// writeByAuthor lists entries grouped by author, decisions first, each
+// heading starting with level.
+func writeByAuthor(b *strings.Builder, entries []store.DigestEntry, level string) {
+	if len(entries) == 0 {
 		b.WriteString("Nothing new was shared in this period.\n")
-	} else {
-		var authors []string
-		byAuthor := map[string][]store.DigestEntry{}
-		for _, e := range in.Entries {
-			if _, ok := byAuthor[e.Author]; !ok {
-				authors = append(authors, e.Author)
-			}
-			byAuthor[e.Author] = append(byAuthor[e.Author], e)
+		return
+	}
+	var authors []string
+	byAuthor := map[string][]store.DigestEntry{}
+	for _, e := range entries {
+		if _, ok := byAuthor[e.Author]; !ok {
+			authors = append(authors, e.Author)
 		}
-		sort.Strings(authors)
-		fmt.Fprintf(&b, "%s from %s.\n", plural(len(in.Entries), "entry", "entries"),
-			plural(len(authors), "person", "people"))
-		for _, a := range authors {
-			es := byAuthor[a]
-			sort.SliceStable(es, func(i, j int) bool { return kindRank[es[i].Kind] < kindRank[es[j].Kind] })
-			fmt.Fprintf(&b, "\n## %s, %s\n\n", a, plural(len(es), "entry", "entries"))
-			for _, e := range es {
-				ev := evidenceLabel[e.Evidence]
-				if ev == "" {
-					ev = e.Evidence
-				}
-				fmt.Fprintf(&b, "- [#%d] %s (%s): %s\n", e.ID, kindLabel(e), ev, oneLine(e.Title, 0))
-				if body := oneLine(e.Body, digestBodyRunes); body != "" {
-					fmt.Fprintf(&b, "  %s\n", body)
-				}
+		byAuthor[e.Author] = append(byAuthor[e.Author], e)
+	}
+	sort.Strings(authors)
+	fmt.Fprintf(b, "%s from %s.\n", plural(len(entries), "entry", "entries"),
+		plural(len(authors), "person", "people"))
+	for _, a := range authors {
+		es := byAuthor[a]
+		sort.SliceStable(es, func(i, j int) bool { return kindRank[es[i].Kind] < kindRank[es[j].Kind] })
+		fmt.Fprintf(b, "\n%s%s, %s\n\n", level, a, plural(len(es), "entry", "entries"))
+		for _, e := range es {
+			fmt.Fprintf(b, "- [#%d] %s (%s): %s\n", e.ID, kindLabel(e), evidence(e), oneLine(e.Title, 0))
+			if body := oneLine(e.Body, digestBodyRunes); body != "" {
+				fmt.Fprintf(b, "  %s\n", body)
 			}
 		}
 	}
+}
 
+func evidence(e store.DigestEntry) string {
+	if ev := evidenceLabel[e.Evidence]; ev != "" {
+		return ev
+	}
+	return e.Evidence
+}
+
+func writeCaptureStatus(b *strings.Builder, in store.DigestInput, loc *time.Location) {
 	b.WriteString("\n## Capture status\n\n")
 	if len(in.Captures) == 0 {
 		b.WriteString("No one is registered.\n")
 	}
 	for _, cs := range in.Captures {
-		fmt.Fprintf(&b, "- %s: %s\n", cs.Person, captureLine(cs, in.Start, loc))
+		fmt.Fprintf(b, "- %s: %s\n", cs.Person, captureLine(cs, in.Start, loc))
 	}
-	b.WriteString("\n[#n] is a Nōmiso entry id. Only shared entries are listed; drafts never are.\n")
-	return b.String()
 }
 
 // captureLine says when a person's captures last arrived. With none in the

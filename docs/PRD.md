@@ -389,6 +389,8 @@ Input: thread id or title. Returns objective, state, contributors, current under
 
 Returns the brief described in section 14 for the period since the last meeting.
 
+Built in M3 (PR 21): no arguments (any is ignored); read scope; `readOnlyHint` true, `destructiveHint` false, `idempotentHint` true, `openWorldHint` false; it returns the brief emailed for the meeting now on (from 30 minutes before it until 2 hours 30 minutes after it starts), unless that brief lists or cites an entry no longer shared, otherwise the template brief built for the call (since the previous brief's end, or 7 days back, to now; or again for the emailed brief's period without the withdrawn entry), with `source` (`emailed` or `built_now`), `synthesis`, the period, the meeting it is for and the entry ids; shared entries only, never a draft, the caller's own included; it makes no LLM call, because a tool call must answer in seconds, every call would spend from the day's cap, and the calling assistant can summarise the cited list itself (the result says to), and it writes nothing, so the next emailed brief still covers everything since the previous one.
+
 ### `correct_entry` and `delete_entry`
 
 Own entries only, enforced by the server. `correct_entry` either edits in place (typo, clarification) or creates a new entry that supersedes the old one (the finding changed). Both mark the thread stale. Deletion follows section 10.5.
@@ -687,6 +689,16 @@ Fallback hook, built in M3 (PR 20, used by PR 21):
 
 Built in M3 (PR 18): job `refresh` runs nightly at 00:30 Asia/Kolkata, after the caps' day starts at midnight (section 15) and long before the 20:00 digest that reads the understandings; a night missed while the server was down is caught up on start.
 
+Built in M3 (PR 21), the LLM digest (the same writer serves the meeting brief):
+- One call on job kind `digest`, whose model is `NOMISO_LLM_MODEL_DIGEST` (question 8 is left to config), output capped at 8,000 tokens with thinking.
+- Input, all read in the transaction that checks it did not change: the period's shared entries (body cut to 300 characters, no detail); the threads they are in, with each understanding (cut to 3,000 characters) minus sentences that cite an entry no longer shared; contradictions, duplicates and supersessions, proposed or confirmed, with an end in the period or made in it; job review's insights made in the period, not dismissed or marked not useful, that cite shared entries only (`InsightQuery.OnlyShared`'s rule; their entries are citable like the rest); and the titles of the earlier shared entries these cite. Never a draft, a withdrawn entry, detail or anything from a capture.
+- Output: up to 8 sections of up to 8 points, each one sentence and its citations, checked as `refresh` checks its sentences. A point that cites nothing, cites an id the input did not carry, or has a citation in its text rejects the whole answer, and the template goes out labelled ("its citations did not pass the server's check").
+- The server writes the heading, period, capture status and footer.
+- `Write` is cut off after 3 minutes, even if it ignores its context, and the template goes out labelled ("the LLM took too long"), well inside the job's 10 minutes.
+- A period with nothing shared makes no call and sends the plain template.
+- `digests.entry_ids` also lists the earlier entries the body cites, so withdrawal (PR 23) finds every digest that shows one.
+- With no model configured, every digest is the template, labelled "no LLM is configured for it".
+
 ### Meeting brief (30 minutes before each configured meeting, and on demand)
 
 Covers the period since the previous meeting. Contains:
@@ -700,6 +712,15 @@ Covers the period since the previous meeting. Contains:
 7. A proposed agenda ordered by importance.
 
 Each point carries its sources. Meeting times come from config. Google Calendar is deferred.
+
+Built in M3 (PR 21; the days and times are question 4, still open):
+- `NOMISO_MEETINGS` lists weekly meetings in Asia/Kolkata, as `mon 10:00, thu 16:00`. Empty means no brief by email. A value that does not parse stops start-up.
+- Job `meeting_brief` is due 30 minutes before each meeting. Its period ends then and starts at the previous brief's end; the first brief reaches back 7 days.
+- It is written by the digest's writer, with its own instructions naming the seven parts above. It also gets every thread marked blocked.
+- The fallback is the template brief, labelled "It replaces the written brief, which was not made: …". The template covers the parts that need no judgement: a proposed agenda of the parts that have something in them; decisions needed (proposed decisions); contradictions and duplicate work; assumptions that changed (supersessions); blocked threads; open questions; progress by person; the review's insights; capture status.
+- `digests.kind` is `meeting`. One email goes to each enabled person, keyed per recipient as the digest is, so it is sent exactly once and a retry resends the stored text.
+- A brief with nothing stored by the time its meeting starts is skipped, not sent: the server was down, or the variable was just set. The next brief covers its period. A brief stored in time is still delivered on a retry.
+- On demand: `prepare_meeting` (section 8). There is no admin command to email a brief now.
 
 ## 15. Cost model
 
@@ -881,11 +902,11 @@ Built in M3 (PR 18): the refresh check is `TestRefreshSeededDataset` in `interna
 1. Individual Claude plans or a Team plan? Tushar is on Ultra. Akshay's and Akhil's plans are not recorded yet.
 2. Which LLM provider and model for server jobs? **Answered 9 Dec 2026:** the Claude API. A small model for extraction and `place`, a stronger one for `refresh` and `review`. Model names live in config.
 3. Slack or email for delivery? **Answered 9 Dec 2026:** email, through Resend. Resend also sends the sign-in mail, which answers "which email-sending service" raised by the sign-in decision. Slack is dropped.
-4. Meeting days and times.
+4. Meeting days and times. **Still open; config since 10 Dec 2026 (PR 21):** `NOMISO_MEETINGS` (section 14), empty until Tushar gives the days and times.
 5. VPS provider. With it: may a proxy that terminates TLS, and so sees bearer tokens, sit in front of the server? `docs/HOSTING.md` leaves that to be decided before real data. **Decided 10 Dec 2026 (Tushar):** `nomisod` runs on the same shared server as the M0 stub, as its own Compose project behind that server's Caddy, with Cloudflare proxied in front (`docs/DEPLOY.md`). The proxy trade-off for per-IP limits: `X-Forwarded-For` carries Cloudflare's edge address unless Caddy trusts Cloudflare globally (the neighbour's setting), and `CF-Connecting-IP` passed through is spoofable by anyone who reaches the origin directly; `docs/DEPLOY.md` recommends taking `CF-Connecting-IP` only from Cloudflare's ranges, awaiting confirmation. Whether Cloudflare may see bearer tokens once real data arrives is still open.
 6. Who builds, who reviews?
 7. Which ChatGPT plans do Akshay and Akhil have, and can ChatGPT Plus add a custom MCP server? The founder run answers both.
-8. Which model writes the daily digest and the meeting brief: the small one or the stronger one? The 9 Dec decision covers extraction, `place`, `refresh` and `review` only.
+8. Which model writes the daily digest and the meeting brief: the small one or the stronger one? The 9 Dec decision covers extraction, `place`, `refresh` and `review` only. **Still open; config since 10 Dec 2026 (PR 21):** both are job kind `digest`, so `NOMISO_LLM_MODEL_DIGEST` decides; until it is set both go out as the labelled template. Section 15 prices either choice.
 9. When do daily use and the trial (M4) start? The founder run now follows M3. §2.3 started daily use at M1 because thread and synthesis prompts cannot be tuned without real entries. Until the founder run, M2 and M3 prompts are tuned on the seeded dataset only.
 10. Codex hooks at user level. Section 11.1 allows installing Codex hooks at user level, but standing consent (section 10.1) is given per repo. If the hooks are installed at user level, how does capture stay limited to the repos the person chose? PR 9 makes it possible: `nomiso capture` acts only in repos on the person's opt-in list (10.1), wherever the hook is installed. **Narrowed 10 Dec 2026 (PR 10):** `nomiso hook install` installs per repo only, in the main checkout's `.codex/hooks.json` (kept out of git), which also serves the repo's linked worktrees, so no user-level hook is needed for worktrees. Still open: whether to offer user-level hooks as an option (one trust review for all repos, at the cost of a hook that runs, and exits at once, in every repo).
 11. ~~Sign-in risks left by 9.1~~ Decided 9 Dec 2026 (Tushar): the link works only in the browser that asked, and wrong codes are capped at 10 a day per address (9.1).

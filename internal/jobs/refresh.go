@@ -635,35 +635,13 @@ func decideRefresh(raw json.RawMessage, valid map[int64]bool, existing []refresh
 		return reject("does not decode")
 	}
 	cite := func(c refreshCitable) (citedSentence, string) {
-		text := oneLine(c.Text, 0)
-		switch {
-		case text == "":
-			return citedSentence{}, "a sentence is empty"
-		case len(c.Citations) == 0:
-			return citedSentence{}, "a sentence cites no entry"
-		case citeLike.MatchString(text):
-			return citedSentence{}, "a sentence carries a citation in its text"
-		}
-		ids := slices.Clone(c.Citations)
-		slices.Sort(ids)
-		ids = slices.Compact(ids)
-		for _, id := range ids {
-			if !valid[id] {
-				return citedSentence{}, "a sentence cites an entry that was not in the input"
-			}
-		}
-		return citedSentence{text: text, cites: ids}, ""
+		return checkCitable(c, func(id int64) bool { return valid[id] })
 	}
 	var a refreshAnswer
 	for _, sec := range o.Sections {
-		heading := oneLine(sec.Heading, 0)
-		switch {
-		case heading == "":
-			return reject("a section has no heading")
-		case citeLike.MatchString(heading):
-			return reject("a heading carries a citation")
-		case strings.HasPrefix(heading, "#"):
-			return reject("a heading starts with #")
+		heading, why := checkHeading(sec.Heading)
+		if why != "" {
+			return reject(why)
 		}
 		s := refreshSection{heading: heading}
 		for _, c := range sec.Sentences {
@@ -716,6 +694,48 @@ func decideRefresh(raw json.RawMessage, valid map[int64]bool, existing []refresh
 		a.links = append(a.links, store.NewLink{From: from, To: to, Relation: l.Relation, Note: oneLine(l.Note, 0)})
 	}
 	return a, nil
+}
+
+// checkCitable checks one cited sentence of a model's answer (refresh, and
+// the written digest): one line of text with no citation inside it, and at
+// least one citation, every one an id valid accepts. It returns the sentence
+// with its ids sorted and each once, or why it is rejected (fixed text,
+// never the output).
+func checkCitable(c refreshCitable, valid func(int64) bool) (citedSentence, string) {
+	text := oneLine(c.Text, 0)
+	switch {
+	case text == "":
+		return citedSentence{}, "a sentence is empty"
+	case len(c.Citations) == 0:
+		return citedSentence{}, "a sentence cites no entry"
+	case citeLike.MatchString(text):
+		return citedSentence{}, "a sentence carries a citation in its text"
+	}
+	ids := slices.Clone(c.Citations)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	for _, id := range ids {
+		if !valid(id) {
+			return citedSentence{}, "a sentence cites an entry that was not in the input"
+		}
+	}
+	return citedSentence{text: text, cites: ids}, ""
+}
+
+// checkHeading checks a section heading of a model's answer: one line, no
+// citation, not starting with #. It returns the heading or why it is
+// rejected.
+func checkHeading(h string) (string, string) {
+	heading := oneLine(h, 0)
+	switch {
+	case heading == "":
+		return "", "a section has no heading"
+	case citeLike.MatchString(heading):
+		return "", "a heading carries a citation"
+	case strings.HasPrefix(heading, "#"):
+		return "", "a heading starts with #"
+	}
+	return heading, ""
 }
 
 // RefreshSystem is job refresh's instructions. It never changes with the

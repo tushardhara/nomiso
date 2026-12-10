@@ -39,6 +39,46 @@ func TestChooseClientIP(t *testing.T) {
 	}
 }
 
+// NOMISO_MEETINGS: unset is no brief by email (and says so); set adds the
+// brief's schedule; a typo stops start-up.
+func TestChooseMeetings(t *testing.T) {
+	team, err := time.LoadLocation(jobs.TeamZone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := func(ss []jobs.Schedule) []string {
+		var out []string
+		for _, s := range ss {
+			out = append(out, s.Kind)
+		}
+		return out
+	}
+	for value, want := range map[string]struct {
+		kinds []string
+		log   string
+	}{
+		"":                   {[]string{jobs.KindRetention, jobs.KindDigest, jobs.KindRefreshNightly, jobs.KindReview}, "no meeting brief is emailed"},
+		"mon 10:00,thu 4:30": {[]string{jobs.KindRetention, jobs.KindDigest, jobs.KindRefreshNightly, jobs.KindReview, jobs.KindMeetingBrief}, "mon 10:00, thu 04:30 India time"},
+	} {
+		var logs []string
+		ms, err := chooseMeetings(func(k string) string { return map[string]string{jobs.EnvMeetings: value}[k] },
+			func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := kinds(schedules(team, ms)); strings.Join(got, " ") != strings.Join(want.kinds, " ") {
+			t.Errorf("%q: schedules %v, want %v", value, got, want.kinds)
+		}
+		if len(logs) != 1 || !strings.Contains(logs[0], want.log) {
+			t.Errorf("%q: logs %q", value, logs)
+		}
+	}
+	if _, err := chooseMeetings(func(string) string { return "mon 10am" }, func(string, ...any) {}); err == nil ||
+		!strings.Contains(err.Error(), jobs.EnvMeetings) {
+		t.Fatalf("a bad value = %v", err)
+	}
+}
+
 type noUsage struct{}
 
 func (noUsage) RecordLLMUsage(context.Context, string, string, int64, int64) error { return nil }

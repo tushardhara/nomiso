@@ -1,0 +1,68 @@
+Nōmiso meeting brief for the meeting on Thu 10 Dec 2026, 10:00 India time
+Entries shared from Thu 3 Dec 09:30 to Thu 10 Dec 09:30, India time.
+This is the template brief: plain lists of what was shared, with no summary. Links and insights are proposals until someone confirms them.
+
+## Proposed agenda
+
+1. Decisions needed (1)
+2. Contradictions and duplicate work (1)
+3. Assumptions that changed (1)
+4. Blocked threads (1)
+5. Open questions (1)
+6. Progress by person (5 entries)
+
+## Decisions needed
+
+- [#2] Proposed decision by ada (observation): Store everything in one SQLite file
+
+## Contradictions and duplicate work
+
+- [#4] contradicts [#3] (proposed by the AI): Lock errors at 50 writers / WAL serves 1,200 reads a second
+  Reads scale, writes do not.
+
+## Assumptions that changed
+
+- [#6] supersedes [#1] (confirmed): Safari stores 1 GB offline / Safari stores 500 MB offline
+
+## Blocked threads
+
+- Thread 2, Offline mode: new in this period [#6]
+
+## Open questions
+
+- [#5] Question by bo: Do we need Postgres at all?
+
+## Progress by person
+
+5 entries from 3 people.
+
+### ada, 2 entries
+
+- [#2] Proposed decision (observation): Store everything in one SQLite file
+  One file, backed up by Litestream.
+- [#3] Finding (tested): WAL serves 1,200 reads a second
+  Why it matters.
+
+### bo, 2 entries
+
+- [#4] Finding (tested): Lock errors at 50 writers
+  Why it matters.
+- [#5] Question (AI suggestion): Do we need Postgres at all?
+  Why it matters.
+
+### cy, 1 entry
+
+- [#6] Finding (tested): Safari stores 1 GB offline
+  Why it matters.
+
+## Insights from the nightly review (proposals)
+
+- Conflict: Ada and bo measured SQLite under different loads. [#3, #4]
+
+## Capture status
+
+- ada: captures received; last per source: claude-chat 10 Dec 05:30, web-paste 10 Dec 08:30
+- bo: captures received; last per source: claude-chat 9 Dec 23:30
+- cy: captures received; last per source: claude-chat 10 Dec 06:30
+
+[#n] is a Nōmiso entry id. Only shared entries are listed; drafts never are.

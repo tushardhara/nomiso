@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tushardhara/nomiso/internal/entrycheck"
+	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -240,6 +241,7 @@ func securitySchemes(scopes ...string) mcp.Meta {
 type tools struct {
 	store               *store.Store
 	mode                Mode
+	meetings            jobs.Meetings
 	zone                *time.Location
 	now                 func() time.Time
 	logf                func(string, ...any)
@@ -247,7 +249,7 @@ type tools struct {
 }
 
 // register adds the tools: the three of M1, then get_thread and
-// correct_entry (PR 16). Every tool sets a title and all four
+// correct_entry (PR 16), then prepare_meeting (PR 21). Every tool sets a title and all four
 // annotations: Claude's directory requires a title and the applicable hints
 // (claude.com/docs/connectors/building/review-criteria, checked 10 Dec
 // 2026), and the SDK reads an unset destructiveHint or openWorldHint as
@@ -270,6 +272,10 @@ func (t *tools) register(s *mcp.Server) error {
 		return err
 	}
 	correct, err := correctSchema()
+	if err != nil {
+		return err
+	}
+	meeting, err := meetingSchema()
 	if err != nil {
 		return err
 	}
@@ -312,6 +318,14 @@ func (t *tools) register(s *mcp.Server) error {
 		Annotations: &mcp.ToolAnnotations{Title: "Correct a Nōmiso entry", ReadOnlyHint: false,
 			DestructiveHint: boolPtr(true), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
 	}, t.correct)
+	// prepare_meeting reads and writes nothing (PRD 8: a read tool), and
+	// calling it twice gives the same brief while nothing is shared between.
+	mcp.AddTool(s, &mcp.Tool{
+		Meta: securitySchemes("read"), Name: "prepare_meeting", Title: "Prepare the Nōmiso meeting brief",
+		Description: t.mode.Meeting, InputSchema: meeting,
+		Annotations: &mcp.ToolAnnotations{Title: "Prepare the Nōmiso meeting brief", ReadOnlyHint: true,
+			DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)},
+	}, t.meeting)
 	return nil
 }
 

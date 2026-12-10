@@ -1,0 +1,19 @@
+Nōmiso daily digest for Wed 9 Dec 2026
+Entries shared from Tue 8 Dec 20:00 to Wed 9 Dec 20:00, India time.
+Written by an LLM from the entries shared in the period, their threads and the nightly review; each point ends with the entries it rests on. Contradictions, duplicates and insights are proposals until someone confirms them.
+
+## Other entries
+
+- Ada saw the cache hit rate rise. [#1]
+- Bo measured cold starts at 4 seconds. [#2]
+
+## Who contributed
+
+- Ada and bo each shared one finding. [#1, #2]
+
+## Capture status
+
+- ada: captures received; last per source: claude-chat 9 Dec 18:00
+- bo: captures received; last per source: claude-chat 9 Dec 19:00, claude-code 9 Dec 19:00
+
+[#n] is a Nōmiso entry id. Only shared entries are cited; drafts never are.
