@@ -36,7 +36,8 @@ func TestMigrationsApplyToEmptyDatabase(t *testing.T) {
 		t.Fatalf("schema version = %d, want %d", v, want)
 	}
 	for _, table := range []string{"people", "signins", "credentials", "oauth_clients", "oauth_codes",
-		"captures", "entries", "entries_fts", "digests", "jobs", "llm_usage", "audit"} {
+		"captures", "entries", "entries_fts", "digests", "jobs", "llm_usage", "audit",
+		"threads", "thread_revisions", "links", "insights"} {
 		var n int
 		if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name = ?`, table).Scan(&n); err != nil {
 			t.Fatal(err)

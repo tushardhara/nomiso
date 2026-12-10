@@ -51,9 +51,48 @@ func TestUsageErrors(t *testing.T) {
 		{"person", "remove", "ada"},
 		{"people", "list"},
 		{"person", "list", "extra"},
+		{"seed", "extra"},
+		{"seed", "-bogus"},
 	} {
 		if code, _, errOut := run(t, db, args...); code != 2 || !strings.Contains(errOut, "usage:") {
 			t.Errorf("%v: code=%d err=%q", args, code, errOut)
 		}
+	}
+}
+
+func TestSeed(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "scratch.db")
+	code, out, errOut := run(t, db, "seed", "-dataset", "m2")
+	if code != 0 || !strings.Contains(out, "loaded dataset m2") || !strings.Contains(out, "3 people") ||
+		!strings.Contains(out, "8 threads") || !strings.Contains(out, "refused capture c33 (entries e35)") {
+		t.Fatalf("seed: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, _, errOut := run(t, db, "seed", "-dataset", "m9"); code != 2 || !strings.Contains(errOut, `no dataset "m9"`) {
+		t.Fatalf("unknown dataset: code=%d err=%q", code, errOut)
+	}
+	if strings.Contains(out, "Q7tW2xZ9") || strings.Contains(errOut, "Q7tW2xZ9") {
+		t.Fatal("the fake key was printed")
+	}
+	if code, out, _ := run(t, db, "seed"); code != 0 || !strings.Contains(out, "already loaded") {
+		t.Fatalf("second seed: code=%d out=%q", code, out)
+	}
+	if _, out, _ := run(t, db, "person", "list"); !strings.Contains(out, "fictional-ada@example.com") {
+		t.Fatalf("people after seeding: %q", out)
+	}
+
+	// A database with a real person is refused unless forced.
+	db = filepath.Join(t.TempDir(), "team.db")
+	if code, _, _ := run(t, db, "person", "add", "ada", "ada@example.com"); code != 0 {
+		t.Fatal("add person")
+	}
+	if code, _, errOut := run(t, db, "seed"); code != 1 || !strings.Contains(errOut, "scratch database") {
+		t.Fatalf("seed beside a person: code=%d err=%q", code, errOut)
+	}
+	if code, out, errOut := run(t, db, "seed", "-force", "-unplaced"); code != 0 || !strings.Contains(out, "0 threads, 0 links") {
+		t.Fatalf("forced unplaced seed: code=%d out=%q err=%q", code, out, errOut)
+	}
+	// Seeding again says which way it was loaded.
+	if code, out, _ := run(t, db, "seed", "-force"); code != 0 || !strings.Contains(out, "already loaded") || !strings.Contains(out, "unplaced") {
+		t.Fatalf("seed after an unplaced seed: code=%d out=%q", code, out)
 	}
 }

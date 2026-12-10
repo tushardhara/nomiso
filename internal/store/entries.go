@@ -396,6 +396,41 @@ func (s *Store) WithdrawEntry(ctx context.Context, personID, entryID int64, via 
 	return changed, nil
 }
 
+// ConfirmDecision records that a person confirmed a proposed decision (PRD
+// section 6: confirmed_by is set only by a human action). Any team member
+// may confirm a shared decision (everything shared is visible to all, PRD
+// 10.1). It reports false if the decision was already confirmed. An id that
+// is not a shared decision is ErrNotFound.
+func (s *Store) ConfirmDecision(ctx context.Context, by Actor, entryID int64) (bool, error) {
+	if by.PersonID == 0 {
+		return false, errors.New("store: confirm decision: only a person confirms a decision")
+	}
+	changed := false
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var confirmed sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT confirmed_by FROM entries WHERE id = ? AND kind = 'decision' AND status = 'shared'`,
+			entryID).Scan(&confirmed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil || confirmed.Valid {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE entries SET confirmed_by = ? WHERE id = ?`, by.PersonID, entryID); err != nil {
+			return err
+		}
+		changed = true
+		return audit(ctx, tx, s.Now(), by.person(), by.Via, "decision.confirm", fmt.Sprintf("entry %d", entryID))
+	})
+	if errors.Is(err, ErrNotFound) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: confirm decision %d: %w", entryID, err)
+	}
+	return changed, nil
+}
+
 // Search filters (PRD section 8, search_brain "only").
 var onlyFilters = map[string]string{
 	"open_questions":        `e.kind = 'question' AND e.resolved = 0`,
@@ -571,4 +606,20 @@ func (s *Store) Audit(ctx context.Context, personID int64, via, action, target s
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		return audit(ctx, tx, s.Now(), &personID, via, action, target)
 	})
+}
+
+// AuditAction writes one audit row for an actor's action.
+func (s *Store) AuditAction(ctx context.Context, by Actor, action, target string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		return audit(ctx, tx, s.Now(), by.person(), by.Via, action, target)
+	})
+}
+
+// Audited reports whether an audit row with this action and target exists.
+func (s *Store) Audited(ctx context.Context, action, target string) (bool, error) {
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit WHERE action = ? AND target = ?`, action, target).Scan(&n); err != nil {
+		return false, fmt.Errorf("store: audited: %w", err)
+	}
+	return n > 0, nil
 }

@@ -10,14 +10,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
+	"github.com/tushardhara/nomiso/internal/seed"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
 const usage = `usage: nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] usage [-days N]
+       nomisod admin [-db FILE] seed [-dataset m2] [-unplaced] [-force]
 
 commands:
   person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
@@ -27,6 +30,11 @@ commands:
   usage [-days N]         LLM tokens and estimated cost by job kind and model, and per day
                           against the daily cap, for today and the N-1 days before
                           (India time; N from 1 to 180, default 7)
+  seed                    load a made-up dataset (PRD 18) into a scratch database: three
+                          fictional authors, their entries, threads and links. A second run
+                          changes nothing. -unplaced leaves out threads and links (the input
+                          for scoring job place). -force loads beside other people, which a
+                          real team's database must never get.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -58,6 +66,9 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	rest := fs.Args()
 	if len(rest) >= 1 && rest[0] == "usage" {
 		return usageCmd(ctx, *dbPath, rest[1:], stdout, stderr, now, getenv)
+	}
+	if len(rest) >= 1 && rest[0] == "seed" {
+		return runSeed(ctx, *dbPath, rest[1:], stdout, stderr)
 	}
 	if len(rest) < 2 || rest[0] != "person" {
 		fs.Usage()
@@ -128,4 +139,56 @@ func fail(stderr io.Writer, err error) int {
 		fmt.Fprintln(stderr, "error:", err)
 	}
 	return 1
+}
+
+// runSeed is `nomisod admin seed`: load a made-up dataset into a scratch
+// database.
+func runSeed(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("nomisod admin seed", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, usage) }
+	name := fs.String("dataset", "m2", "dataset to load")
+	force := fs.Bool("force", false, "load into a database that has other people")
+	unplaced := fs.Bool("unplaced", false, "store entries only: no threads, no links")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	ds, err := seed.Get(*name)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
+	s, err := store.Open(ctx, dbPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer s.Close()
+	res, err := seed.Load(ctx, s, ds, seed.Options{Force: *force, Unplaced: *unplaced})
+	switch {
+	case errors.Is(err, seed.ErrHasPeople):
+		fmt.Fprintf(stderr, "error: %s already has people who are not in dataset %s. Load it into a scratch database (-db FILE); -force loads it anyway\n", dbPath, ds.Name)
+		return 1
+	case err != nil:
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	case res.AlreadyLoaded:
+		mode := ""
+		if res.Unplaced {
+			mode = " (unplaced: no threads, no links)"
+		}
+		fmt.Fprintf(stdout, "dataset %s is already loaded in %s%s; nothing changed\n", ds.Name, dbPath, mode)
+		return 0
+	}
+	fmt.Fprintf(stdout, "loaded dataset %s into %s: %d people, %d captures, %d entries, %d threads, %d links\n",
+		ds.Name, dbPath, res.People, res.Captures, len(res.Entries), len(res.Threads), res.Links)
+	for _, r := range res.Rejected {
+		fmt.Fprintf(stdout, "refused capture %s (entries %s): it matches the secret patterns (%s), as the server would refuse it\n",
+			r.Capture, strings.Join(r.Entries, ", "), strings.Join(r.Kinds, ", "))
+	}
+	return 0
 }
