@@ -138,12 +138,8 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 			if owner != nc.PersonID || !prior.Valid {
 				return ErrKeyInUse
 			}
-			var outs []outcome
-			if err := json.Unmarshal([]byte(prior.String), &outs); err != nil {
-				return fmt.Errorf("capture %d result: %w", res.CaptureID, err)
-			}
 			res.Repeated = true
-			res.Entries, err = describe(ctx, tx, nc.PersonID, outs)
+			res.Entries, err = repeatedResult(ctx, tx, res.CaptureID, nc.PersonID, prior.String)
 			return err
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
@@ -201,16 +197,9 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 					return err
 				}
 			}
-			r, err := tx.ExecContext(ctx, `INSERT INTO entries (capture_id, author_id, kind, evidence, title, body, detail, status, created, shared_at,
-					dedupe_salt, dedupe_hash)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, res.CaptureID, nc.PersonID, e.Kind, e.Evidence, e.Title, e.Body,
-				nullIfEmpty(e.Detail), status, now, sharedAt, salt, hash)
+			id, err := addEntry(ctx, tx, res.CaptureID, nc.PersonID, e, status, now, sharedAt, salt, hash)
 			if err != nil {
 				return fmt.Errorf("entry %d: %w", i+1, err)
-			}
-			id, err := r.LastInsertId()
-			if err != nil {
-				return err
 			}
 			outs[i] = outcome{ID: id}
 			added = append(added, strconv.FormatInt(id, 10))
@@ -218,11 +207,7 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 				seen[key] = id
 			}
 		}
-		js, err := json.Marshal(outs)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE captures SET result = ? WHERE id = ?`, string(js), res.CaptureID); err != nil {
+		if err := recordResult(ctx, tx, res.CaptureID, outs); err != nil {
 			return err
 		}
 		target := fmt.Sprintf("capture %d: %s [%s]; duplicates [%s]", res.CaptureID, status,
@@ -243,6 +228,44 @@ func (s *Store) SaveCapture(ctx context.Context, nc NewCapture) (CaptureResult, 
 		return CaptureResult{}, fmt.Errorf("store: save capture: %w", err)
 	}
 	return res, nil
+}
+
+// addEntry stores one entry of a capture, as a draft (sharedAt nil) or
+// shared (sharedAt the time), and returns its id. salt and hash are its
+// tombstone (newTombstone), set for an entry saved under a conversation key,
+// or nil: an entry saved without one, such as a pasted chat's, has none.
+// They are any, not []byte, so that nil binds as NULL.
+func addEntry(ctx context.Context, tx *sql.Tx, captureID, personID int64, e NewEntry, status, now string,
+	sharedAt, salt, hash any) (int64, error) {
+	r, err := tx.ExecContext(ctx, `INSERT INTO entries (capture_id, author_id, kind, evidence, title, body, detail, status, created, shared_at,
+			dedupe_salt, dedupe_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, captureID, personID, e.Kind, e.Evidence, e.Title, e.Body,
+		nullIfEmpty(e.Detail), status, now, sharedAt, salt, hash)
+	if err != nil {
+		return 0, err
+	}
+	return r.LastInsertId()
+}
+
+// recordResult stores what a capture's request produced, ids only, so a
+// repeated request answers from it.
+func recordResult(ctx context.Context, tx *sql.Tx, captureID int64, outs []outcome) error {
+	js, err := json.Marshal(outs)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE captures SET result = ? WHERE id = ?`, string(js), captureID)
+	return err
+}
+
+// repeatedResult answers a repeated request from a capture's stored result,
+// with each entry as it stands now.
+func repeatedResult(ctx context.Context, tx *sql.Tx, captureID, personID int64, prior string) ([]SavedEntry, error) {
+	var outs []outcome
+	if err := json.Unmarshal([]byte(prior), &outs); err != nil {
+		return nil, fmt.Errorf("capture %d result: %w", captureID, err)
+	}
+	return describe(ctx, tx, personID, outs)
 }
 
 // tombstone is what is left to match a withdrawn entry by: no text, only

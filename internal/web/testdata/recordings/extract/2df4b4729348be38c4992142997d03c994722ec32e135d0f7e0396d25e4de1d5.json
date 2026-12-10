@@ -1,0 +1,10 @@
+{
+  "job_kind": "extract",
+  "input_sha256": "2df4b4729348be38c4992142997d03c994722ec32e135d0f7e0396d25e4de1d5",
+  "model": "test-model-small",
+  "in_tokens": 900,
+  "out_tokens": 300,
+  "output": {
+    "items": []
+  }
+}

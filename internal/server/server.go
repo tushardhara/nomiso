@@ -9,6 +9,7 @@ import (
 
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/version"
+	"github.com/tushardhara/nomiso/internal/web"
 )
 
 // Config holds the parts the router mounts. Nil parts are not mounted.
@@ -19,6 +20,9 @@ type Config struct {
 	// it in bearer auth (oauth.Server.RequireBearer); New does not.
 	API http.Handler
 	MCP http.Handler // the MCP endpoint (PRD sections 5 and 8), at /mcp
+	// Web is the signed-in pages and About (PRD section 13, internal/web),
+	// at web.Paths: My page at / and nothing else under / besides them.
+	Web http.Handler
 }
 
 // New returns the root handler.
@@ -39,6 +43,11 @@ func New(cfg Config) http.Handler {
 	}
 	if cfg.MCP != nil {
 		mux.Handle("/mcp", cfg.MCP)
+	}
+	if cfg.Web != nil {
+		for _, p := range web.Paths {
+			mux.Handle(p, cfg.Web)
+		}
 	}
 	return mux
 }

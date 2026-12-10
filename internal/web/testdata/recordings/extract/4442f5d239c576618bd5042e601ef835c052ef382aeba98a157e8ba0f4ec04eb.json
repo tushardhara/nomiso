@@ -1,0 +1,32 @@
+{
+  "job_kind": "extract",
+  "input_sha256": "4442f5d239c576618bd5042e601ef835c052ef382aeba98a157e8ba0f4ec04eb",
+  "model": "test-model-small",
+  "in_tokens": 900,
+  "out_tokens": 300,
+  "output": {
+    "items": [
+      {
+        "body": "In last week's onboarding test, players who skipped the tutorial (version B) were retained to day 7 at 41%, against 33% with the tutorial (version A). With about 2,000 players per group the gap is well outside noise, so the forced tutorial seems to cost players early.",
+        "detail": "Hypothesis: the forced tutorial loses new players.\nMethod: A/B test on a made-up cohort, about 2,000 players per group, last week.\nResult: day-7 retention 33% (A, tutorial) vs 41% (B, skipped).",
+        "evidence": "tested",
+        "kind": "experiment",
+        "title": "Skipping the forced tutorial lifted day-7 retention from 33% to 41%"
+      },
+      {
+        "body": "Proposed decision: make the tutorial optional for new players, kept in settings, and decide for good only after day-30 retention is in.",
+        "detail": "",
+        "evidence": "ai_suggestion",
+        "kind": "decision",
+        "title": "Proposed: make the tutorial optional and watch day-30 retention"
+      },
+      {
+        "body": "Nobody has checked whether skipping the tutorial lowers first-week spending, which could offset the retention gain.",
+        "detail": "",
+        "evidence": "ai_suggestion",
+        "kind": "question",
+        "title": "Do players who skip the tutorial spend less in their first week?"
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "job_kind": "extract",
+  "input_sha256": "e144189e549fd9626d9bf6abebe2095475986461e7eefd4760b75ffc8127f4bd",
+  "model": "test-model-small",
+  "in_tokens": 900,
+  "out_tokens": 300,
+  "output": {
+    "items": [
+      {
+        "body": "Export time is dominated by re-encoding assets that did not change. The made-up test project takes 40 seconds to export.",
+        "detail": "",
+        "evidence": "observation",
+        "kind": "finding",
+        "title": "Level editor export re-encodes every asset on each export, even unchanged ones, so the made-up test project takes 40 seconds to export every time"
+      },
+      {
+        "body": "If encoded assets were cached by content hash, unchanged assets would be skipped, and a project with mostly unchanged assets would export in a few seconds.",
+        "detail": "",
+        "evidence": "ai_suggestion",
+        "kind": "hypothesis",
+        "title": "Caching encoded assets by content hash could cut export to seconds"
+      }
+    ]
+  }
+}

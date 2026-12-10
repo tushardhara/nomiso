@@ -533,3 +533,37 @@ func TestFormActionAllowsCallbacks(t *testing.T) {
 		t.Fatalf("CSP = %q", csp)
 	}
 }
+
+func TestSignOutRevokesTheSession(t *testing.T) {
+	e := newEnv(t)
+	b := e.browser()
+	b.start("ada@example.com")
+	code, _ := e.lastMail()
+	wantSession(t, b, b.do("POST", "/signin/code", url.Values{"code": {code}}))
+	tok := b.cookies[SessionCookie]
+
+	r := httptest.NewRequest("POST", publicURL+"/signout", nil)
+	r.AddCookie(&http.Cookie{Name: SessionCookie, Value: tok})
+	if SessionToken(r) != tok {
+		t.Fatal("SessionToken does not read the cookie")
+	}
+	w := httptest.NewRecorder()
+	if err := e.h.SignOut(w, r); err != nil {
+		t.Fatal(err)
+	}
+	var expired bool
+	for _, c := range w.Result().Cookies() {
+		expired = expired || (c.Name == SessionCookie && c.MaxAge < 0 && c.Value == "")
+	}
+	if !expired {
+		t.Fatal("session cookie not expired")
+	}
+	// The token itself is revoked, not only the cookie dropped.
+	if _, ok := e.h.SessionPerson(r); ok {
+		t.Fatal("session still valid after sign-out")
+	}
+	// Signing out with no session is not an error.
+	if err := e.h.SignOut(httptest.NewRecorder(), httptest.NewRequest("POST", publicURL+"/signout", nil)); err != nil {
+		t.Fatal(err)
+	}
+}

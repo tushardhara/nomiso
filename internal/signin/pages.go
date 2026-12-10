@@ -40,7 +40,8 @@ button{font:inherit;padding:.5rem 1rem;cursor:pointer}.note{color:#555;font-size
 <input id="email" name="email" type="email" autocomplete="email" required autofocus>
 {{if .Req.Raw}}<input type="hidden" name="oauth_request" value="{{.Req.Raw}}">{{end}}
 <button>Email me a sign-in code</button>
-</form></body></html>{{end}}
+</form>
+<p class="note"><a href="/about">What Nōmiso stores, and who sees it</a></p></body></html>{{end}}
 
 {{define "wait"}}{{template "head"}}{{template "client" .Req}}
 <p>If that address is registered, we sent it an email with a 6-digit code and a link. If you asked more than once, use the newest email.</p>

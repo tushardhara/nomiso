@@ -16,27 +16,19 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tushardhara/nomiso/internal/entrycheck"
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/redact"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// Limits (PRD sections 6 and 8).
+// Limits (PRD section 8). The entry limits are in internal/entrycheck.
 const (
-	maxEntries         = 10
-	maxTitle           = 140
-	maxBody            = 1500
-	maxDetail          = 8000
 	maxSourceRef       = 200 // longer chat titles are cut, not refused
 	maxConversationKey = 128
 	defaultLimit       = 10
 	maxLimit           = 25
 	searchDetail       = 500 // characters of detail a search result carries
-)
-
-var (
-	kinds     = []string{"finding", "hypothesis", "experiment", "decision", "question"}
-	evidences = []string{"ai_suggestion", "external_claim", "observation", "tested"}
 )
 
 // SyncInput is the sync_research argument object (PRD section 8). It has no
@@ -177,14 +169,14 @@ func syncSchema(m Mode) (*jsonschema.Schema, error) {
 	s.Properties["conversation_key"].Description = m.ConversationKey
 	s.Properties["conversation_key"].MaxLength = intPtr(maxConversationKey)
 	entries := s.Properties["entries"]
-	entries.MinItems, entries.MaxItems = intPtr(1), intPtr(maxEntries)
+	entries.MinItems, entries.MaxItems = intPtr(1), intPtr(entrycheck.MaxPerCapture)
 	item := entries.Items
 	loosen(item)
-	item.Properties["kind"].Enum = enum(kinds)
-	item.Properties["evidence"].Enum = enum(evidences)
-	item.Properties["title"].MaxLength = intPtr(maxTitle)
-	item.Properties["body"].MaxLength = intPtr(maxBody)
-	item.Properties["detail"].MaxLength = intPtr(maxDetail)
+	item.Properties["kind"].Enum = enum(entrycheck.Kinds)
+	item.Properties["evidence"].Enum = enum(entrycheck.Evidences)
+	item.Properties["title"].MaxLength = intPtr(entrycheck.MaxTitle)
+	item.Properties["body"].MaxLength = intPtr(entrycheck.MaxBody)
+	item.Properties["detail"].MaxLength = intPtr(entrycheck.MaxDetail)
 	loosen(item.Properties["relates_to"].Items)
 	return s, nil
 }
@@ -323,7 +315,7 @@ func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 	if err != nil {
 		return nil, SyncOutput{}, err
 	}
-	sourceRef := cut(clean(in.SourceRef), maxSourceRef)
+	sourceRef := cut(entrycheck.Clean(in.SourceRef), maxSourceRef)
 	convKey := strings.TrimSpace(in.ConversationKey)
 	if n := utf8.RuneCountInString(convKey); n > maxConversationKey || strings.IndexFunc(convKey, unicode.IsControl) >= 0 {
 		return nil, SyncOutput{}, fmt.Errorf("conversation_key must be at most %d characters, with no control characters; nothing was saved", maxConversationKey)
@@ -374,51 +366,26 @@ func (t *tools) shareOf(share string) (bool, string, error) {
 	return false, "", errors.New(`share must be "now" (the user asked for this sync) or "draft"; nothing was saved`)
 }
 
-// checkEntries validates and trims the submitted entries (PRD sections 6,
-// 8 and 10.3). Any problem refuses the whole call, naming the entry.
+// checkEntries validates and trims the submitted entries with entrycheck.Check
+// (PRD sections 6, 8 and 10.3). Any problem refuses the whole call, naming
+// the entry.
 func checkEntries(in []EntryInput) ([]store.NewEntry, error) {
-	if len(in) < 1 || len(in) > maxEntries {
-		return nil, fmt.Errorf("send 1 to %d entries in one call, not %d; nothing was saved", maxEntries, len(in))
+	if len(in) < 1 || len(in) > entrycheck.MaxPerCapture {
+		return nil, fmt.Errorf("send 1 to %d entries in one call, not %d; nothing was saved", entrycheck.MaxPerCapture, len(in))
 	}
 	out := make([]store.NewEntry, len(in))
 	for i, e := range in {
-		ne := store.NewEntry{Kind: strings.TrimSpace(e.Kind), Evidence: strings.TrimSpace(e.Evidence),
-			Title: clean(e.Title), Body: strings.TrimSpace(e.Body), Detail: strings.TrimSpace(e.Detail)}
-		var problem string
-		switch {
-		case !slices.Contains(kinds, ne.Kind):
-			problem = fmt.Sprintf("kind %q is not one of %s", ne.Kind, strings.Join(kinds, ", "))
-		case !slices.Contains(evidences, ne.Evidence):
-			problem = fmt.Sprintf("evidence %q is not one of %s", ne.Evidence, strings.Join(evidences, ", "))
-		case ne.Title == "":
-			problem = "title is empty"
-		case ne.Body == "":
-			problem = "body is empty"
-		case utf8.RuneCountInString(ne.Title) > maxTitle:
-			problem = fmt.Sprintf("title is longer than %d characters", maxTitle)
-		case utf8.RuneCountInString(ne.Body) > maxBody:
-			problem = fmt.Sprintf("body is longer than %d characters", maxBody)
-		case utf8.RuneCountInString(ne.Detail) > maxDetail:
-			problem = fmt.Sprintf("detail is longer than %d characters", maxDetail)
-		}
 		// relates_to is not used before links exist (PR 15), so its values
 		// are not checked: an unused field must not cost the user the save.
-		if problem == "" {
-			if k := redact.Kinds(strings.Join([]string{ne.Title, ne.Body, ne.Detail, e.ThreadHint}, "\n")); len(k) > 0 {
-				problem = fmt.Sprintf("it looks like it contains a credential (%s); remove it and try again", strings.Join(k, ", "))
-			}
-		}
-		if problem != "" {
-			return nil, fmt.Errorf("entry %d: %s. Nothing was saved", i+1, problem)
+		ne, err := entrycheck.Check(store.NewEntry{Kind: e.Kind, Evidence: e.Evidence, Title: e.Title, Body: e.Body, Detail: e.Detail},
+			e.ThreadHint)
+		if err != nil {
+			return nil, fmt.Errorf("entry %d: %v. Nothing was saved", i+1, err)
 		}
 		out[i] = ne
 	}
 	return out, nil
 }
-
-// clean trims and folds runs of white space (titles and chat titles are one
-// line).
-func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func cut(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
@@ -514,8 +481,8 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchI
 	case q.Limit > maxLimit:
 		q.Limit = maxLimit
 	}
-	if q.Kind != "" && !slices.Contains(kinds, q.Kind) {
-		return nil, SearchOutput{}, fmt.Errorf("kind %q is not one of %s", q.Kind, strings.Join(kinds, ", "))
+	if q.Kind != "" && !slices.Contains(entrycheck.Kinds, q.Kind) {
+		return nil, SearchOutput{}, fmt.Errorf("kind %q is not one of %s", q.Kind, strings.Join(entrycheck.Kinds, ", "))
 	}
 	if q.Only != "" && !slices.Contains(store.OnlyFilters(), q.Only) {
 		return nil, SearchOutput{}, fmt.Errorf("only %q is not one of %s", q.Only, strings.Join(store.OnlyFilters(), ", "))
