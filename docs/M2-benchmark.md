@@ -8,7 +8,7 @@ Run on 10 Dec 2026, on the seeded dataset (PRD section 18), offline: no model, n
 
 ## What was measured
 
-- **Questions.** 36 questions a founder might ask, in `internal/bench/testdata/m2_queries.json`. Each lists the entries that answer it (1 to 5, shared entries only, by answer-key key) and their thread.
+- **Questions.** 36 questions a founder might ask, in `internal/bench/queries/m2_queries.json`. Each lists the entries that answer it (1 to 5, shared entries only, by answer-key key) and their thread.
   - **25 paraphrase questions.** These are the PRD's "25 questions written in different words from the entries they should find", and the rule is read on them. They follow a mechanical definition, checked by a test (`Validate`): none of a question's words matches a word in its answers' title, body or detail the way FTS5 would match it. Common English words (the list job `place` leaves out) are ignored. Example: "Did leading with the yearly amount cause buyers to give up before paying?" for the entry "Checkout abandonment doubled on days the pricing page defaulted to annual".
   - **11 keyword questions.** These are controls that use the entries' own words, such as "is SQLite enough" and "android cold start numbers".
   - Every thread is covered. The questions were written and checked before the first run and were not changed after it.

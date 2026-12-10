@@ -64,7 +64,7 @@ type Query struct {
 // MaxRelevant is the most entries a query may list as its answer.
 const MaxRelevant = 5
 
-//go:embed testdata/m2_queries.json
+//go:embed queries/m2_queries.json
 var m2JSON []byte
 
 // Get returns the benchmark for a dataset.
