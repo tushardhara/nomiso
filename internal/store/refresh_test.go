@@ -305,6 +305,11 @@ func TestWithdrawMarksThreadStale(t *testing.T) {
 func TestStaleThreadsWaiting(t *testing.T) {
 	f := newRefreshFixture(t)
 	ctx := context.Background()
+	// The fixture's withdrawal queued a refresh (PRD 10.5 step 3); start
+	// with none.
+	if _, err := f.s.DB.ExecContext(ctx, `DELETE FROM jobs WHERE kind = ?`, RefreshJobKind); err != nil {
+		t.Fatal(err)
+	}
 	got, err := f.s.StaleThreadsWaiting(ctx, RefreshJobKind)
 	if err != nil || !slices.Equal(got, []int64{f.th.ID, f.other.ID}) {
 		t.Fatalf("waiting = %v, %v", got, err)

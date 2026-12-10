@@ -653,7 +653,7 @@ func TestLinks(t *testing.T) {
 		{asBo, ai.ID, LinkDismissed, true, nil},
 		{asBo, ai.ID, LinkConfirmed, false, ErrTransition},
 		{asBo, ai.ID, LinkProposed, false, ErrTransition},
-		{job, toGone.ID, LinkDismissed, true, nil}, // the server dismisses a withdrawn entry's links (PR 23)
+		{job, toGone.ID, LinkDismissed, false, nil}, // the withdrawal dismissed it already (PR 23)
 		{job, 999, LinkDismissed, false, ErrNotFound},
 		{asBo, human.ID, "open", false, ErrTransition},
 	} {
@@ -662,8 +662,8 @@ func TestLinks(t *testing.T) {
 			t.Errorf("person %d sets link %d to %s: %v, %v; want %v, %v", c.by.PersonID, c.link, c.state, changed, err, c.changed, c.err)
 		}
 	}
-	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action IN ('link.confirmed', 'link.dismissed')`); n != 3 {
-		t.Errorf("state-change audit rows = %d, want 3", n)
+	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action IN ('link.confirmed', 'link.dismissed')`); n != 2 {
+		t.Errorf("state-change audit rows = %d, want 2", n)
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action = 'link.create'`); n != 3 {
 		t.Errorf("link.create audit rows = %d, want 3", n)

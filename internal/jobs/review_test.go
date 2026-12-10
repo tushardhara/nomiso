@@ -150,8 +150,9 @@ func newReviewEnv(t *testing.T, answer func(in reviewInput) any) *reviewEnv {
 	if _, err := e.st.WithdrawEntry(ctx, e.ada.ID, e.gone, "mcp"); err != nil {
 		t.Fatal(err)
 	}
-	// Sharing queued job place for each; this env has no placer.
-	if _, err := e.st.DB.Exec(`DELETE FROM jobs WHERE kind = 'place'`); err != nil {
+	// Sharing queued job place for each, and the withdrawal job refresh
+	// (PRD 10.5 step 3); this env has neither a placer nor a refresher.
+	if _, err := e.st.DB.Exec(`DELETE FROM jobs WHERE kind IN ('place', 'refresh')`); err != nil {
 		t.Fatal(err)
 	}
 	e.s = &scriptedReview{t: t, dir: t.TempDir(), usage: e.st, answer: answer}

@@ -151,7 +151,9 @@ func TestRefresh(t *testing.T) {
 	if code, out, _ := run(t, db, "refresh", "-thread", "3"); code != 0 || !strings.Contains(out, "already has a refresh queued") {
 		t.Fatalf("second refresh -thread 3: code=%d out=%q", code, out)
 	}
-	if code, out, errOut := run(t, db, "refresh", "--all"); code != 0 || !strings.Contains(out, "for 7 stale threads") {
+	// 8 stale, thread 3 queued above, and the thread of the dataset's
+	// withdrawn entry queued by the withdrawal itself (PRD 10.5 step 3).
+	if code, out, errOut := run(t, db, "refresh", "--all"); code != 0 || !strings.Contains(out, "for 6 stale threads") {
 		t.Fatalf("refresh --all: code=%d out=%q err=%q", code, out, errOut)
 	}
 	if code, _, errOut := run(t, db, "refresh", "-thread", "99"); code != 1 || !strings.Contains(errOut, "no thread 99") {

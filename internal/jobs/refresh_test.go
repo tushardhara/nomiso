@@ -221,6 +221,11 @@ func (e *refreshEnv) sqliteThread() sqliteThread {
 	if _, err := e.st.WithdrawEntry(context.Background(), e.ada.ID, s.gone, "mcp"); err != nil {
 		e.t.Fatal(err)
 	}
+	// The withdrawal queued job refresh for the thread (PRD 10.5 step 3);
+	// these tests queue their own.
+	if _, err := e.st.DB.Exec(`DELETE FROM jobs WHERE kind = 'refresh'`); err != nil {
+		e.t.Fatal(err)
+	}
 	return s
 }
 
@@ -424,9 +429,12 @@ func TestRefreshLinksChecked(t *testing.T) {
 }
 
 // PRD 17, M3: withdrawing an entry removes it from the understanding within
-// one refresh. The withdrawal marks the thread stale; the next refresh sends
-// neither the entry nor any sentence of the old understanding that cited it,
-// rejects an answer that cites it, and keeps the old text as a revision.
+// one refresh. The withdrawal takes the sentences citing it out of the
+// understanding at once (PRD 10.5) and marks the thread stale with a refresh
+// queued; the next refresh sends neither the entry nor any sentence that
+// cited it, rejects an answer that cites it, and keeps the text it replaces,
+// already without them, as a revision: the text that cited the entry is
+// never kept.
 func TestRefreshWithdrawalWithinOneRefresh(t *testing.T) {
 	s := &scriptedRefresh{t: t, dir: t.TempDir()}
 	e := newRefreshEnv(t, s)
@@ -442,8 +450,13 @@ func TestRefreshWithdrawalWithinOneRefresh(t *testing.T) {
 	if _, err := e.st.WithdrawEntry(context.Background(), e.ada.ID, ids.wal, "mcp"); err != nil {
 		t.Fatal(err)
 	}
-	if !e.thread(e.th.ID).Stale {
+	cleaned := e.thread(e.th.ID)
+	if !cleaned.Stale {
 		t.Fatal("withdrawal left the thread fresh")
+	}
+	if want := store.ScrubUnderstanding(first, func(id int64) bool { return id != ids.wal }); cleaned.Understanding != want ||
+		strings.Contains(cleaned.Understanding, "WAL served") {
+		t.Fatalf("understanding after the withdrawal = %q, want %q", cleaned.Understanding, want)
 	}
 	// A model that still cites the withdrawn entry is refused.
 	if _, err := e.r.Refresh(context.Background(), e.th.ID); !errors.Is(err, llm.ErrBadOutput) {
@@ -451,7 +464,7 @@ func TestRefreshWithdrawalWithinOneRefresh(t *testing.T) {
 	}
 	s.answer = func(in refreshInput) any {
 		return answerOf([]map[string]any{section("Load tests",
-			cited("Two tested load tests disagree on concurrent writers; neither is settled.", ids.few, ids.many))},
+			cited("Two tested load tests disagree on concurrent writers; neither is settled yet.", ids.few, ids.many))},
 			[]map[string]any{cited("Does WAL hold on the small box?", ids.q)})
 	}
 	rd := e.refresh()
@@ -475,7 +488,7 @@ func TestRefreshWithdrawalWithinOneRefresh(t *testing.T) {
 		}
 	}
 	revs, err := e.st.ThreadRevisions(context.Background(), e.th.ID, 5)
-	if err != nil || len(revs) != 1 || revs[0].Understanding != first {
+	if err != nil || len(revs) != 1 || revs[0].Understanding != cleaned.Understanding {
 		t.Fatalf("revisions = %+v, %v", revs, err)
 	}
 }
@@ -615,7 +628,7 @@ func TestRefreshBadPayload(t *testing.T) {
 }
 
 // A thread whose shared entries are all gone gets an empty understanding,
-// with the old one kept as a revision, and no call.
+// and no call.
 func TestRefreshEmptiedThread(t *testing.T) {
 	s := &scriptedRefresh{t: t, dir: t.TempDir()}
 	e := newRefreshEnv(t, s)
@@ -628,8 +641,10 @@ func TestRefreshEmptiedThread(t *testing.T) {
 	if _, err := e.st.WithdrawEntry(context.Background(), e.ada.ID, id, "mcp"); err != nil {
 		t.Fatal(err)
 	}
+	// The withdrawal already took its sentence out, leaving nothing to keep
+	// as a revision.
 	e.r.LLM = mustNotCall{t}
-	if rd := e.refresh(); !rd.Emptied || rd.Rev != 1 {
+	if rd := e.refresh(); !rd.Emptied || rd.Rev != 0 {
 		t.Fatalf("refreshed = %+v", rd)
 	}
 	if th := e.thread(e.th.ID); th.Understanding != "" || th.Stale {
@@ -704,13 +719,21 @@ func TestRefreshIncremental(t *testing.T) {
 	}
 
 	// A withdrawal with nothing new or changed: the previous understanding
-	// without the withdrawn entry's sentences, no call.
+	// without the withdrawn entry's sentences, no call. The withdrawal took
+	// them out already (PRD 10.5), so the refresh saves no revision: the
+	// text that cited the entry is never kept.
 	if _, err := e.st.WithdrawEntry(ctx, e.bo.ID, ids[1], "mcp"); err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(e.thread(e.th.ID).Understanding, "Result 2") {
+		t.Fatal("the withdrawal left the entry's sentence in the understanding")
+	}
+	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = 'refresh' AND state = 'queued'`); n != 1 {
+		t.Fatalf("%d refresh jobs queued by the withdrawal, want 1", n)
+	}
 	e.r.LLM = mustNotCall{t}
 	rd := e.refresh()
-	if rd.Sent != 0 || !rd.Partial || rd.Stale || rd.Rev == 0 {
+	if rd.Sent != 0 || !rd.Partial || rd.Stale || rd.Rev != 0 {
 		t.Fatalf("withdrawal refresh = %+v", rd)
 	}
 	th := e.thread(e.th.ID)

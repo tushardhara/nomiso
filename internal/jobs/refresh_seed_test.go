@@ -431,9 +431,10 @@ func TestRefreshSeededDataset(t *testing.T) {
 	}
 
 	// 2. Withdrawal within one refresh: its author withdraws an entry the
-	// android-cold-start understanding cites; the thread is stale; one
-	// refresh later the understanding no longer cites it, nothing of it was
-	// sent, and the replaced understanding is rev 1.
+	// android-cold-start understanding cites; the withdrawal takes its
+	// sentences out at once (PRD 10.5) and the thread is stale; one refresh
+	// later the understanding no longer cites it, nothing of it was sent,
+	// and no revision holds a sentence that cited it.
 	android := res.Threads["android-cold-start"]
 	before, _ := st.Thread(ctx, android)
 	gone := id("e58")
@@ -443,12 +444,18 @@ func TestRefreshSeededDataset(t *testing.T) {
 	if _, err := st.WithdrawEntry(ctx, author("e58"), gone, "mcp"); err != nil {
 		t.Fatal(err)
 	}
-	if th, _ := st.Thread(ctx, android); !th.Stale {
+	th, _ := st.Thread(ctx, android)
+	if !th.Stale {
 		t.Fatal("withdrawal left the thread fresh")
+	}
+	for _, s := range parseUnderstanding(th.Understanding) {
+		if slices.Contains(s.cites, gone) {
+			t.Fatalf("still cited after the withdrawal: %q", s.text)
+		}
 	}
 	calls := len(rec.reqs)
 	rd, err := r.Refresh(ctx, android)
-	if err != nil || rd.Rev != 1 || rd.Stale || rd.Late {
+	if err != nil || rd.Stale || rd.Late {
 		t.Fatalf("refresh after withdrawal: %+v, %v", rd, err)
 	}
 	if len(rec.reqs) != calls+1 {
@@ -462,9 +469,16 @@ func TestRefreshSeededDataset(t *testing.T) {
 			t.Fatalf("still cited after one refresh: %q", s.text)
 		}
 	}
+	// The answer here, written from the answer key, reads like the cleaned
+	// understanding, so nothing was replaced and no revision saved.
 	revs, err := st.ThreadRevisions(ctx, android, 5)
-	if err != nil || len(revs) != 1 || revs[0].Understanding != before.Understanding {
-		t.Fatalf("revisions = %+v, %v", revs, err)
+	if err != nil || rd.Rev != len(revs) {
+		t.Fatalf("revisions = %+v, %v; refresh saved rev %d", revs, err, rd.Rev)
+	}
+	for _, rv := range revs {
+		if strings.Contains(rv.Understanding, fmt.Sprintf("#%d", gone)) || rv.Understanding == before.Understanding {
+			t.Fatalf("revision %d keeps the withdrawn entry's sentence: %q", rv.Rev, rv.Understanding)
+		}
 	}
 	allCited()
 

@@ -380,58 +380,6 @@ func describe(ctx context.Context, tx *sql.Tx, personID int64, outs []outcome) (
 	return out, nil
 }
 
-// WithdrawEntry withdraws one of the person's own entries (PRD 10.5 step 1):
-// status withdrawn; title, body and detail blanked, which also takes it out
-// of the search index; the id stays so citations resolve to "[withdrawn]".
-// Its tombstone (dedupe_salt, dedupe_hash and, after a correction,
-// dedupe_hash_corrected) stays too, so the same entry sent again from the
-// same conversation, in its first or its corrected wording, is reported as
-// withdrawn, not saved.
-// A shared entry's thread becomes stale, so the next refresh (job refresh,
-// PRD 7.2) rewrites its understanding without the entry (PRD 17, M3: "within
-// one refresh"); a draft never reached it. Links, insights, queuing the
-// refresh at once and digests (the rest of steps 2 to 5) come in PR 23.
-//
-// It reports whether anything changed: withdrawing an entry that is already
-// withdrawn changes nothing and is not audited. If the person has no entry
-// with that id, it returns ErrNotFound: another person's entry, draft or
-// shared, answers exactly like an id that does not exist.
-func (s *Store) WithdrawEntry(ctx context.Context, personID, entryID int64, via string) (bool, error) {
-	changed := false
-	err := s.inTx(ctx, func(tx *sql.Tx) error {
-		var status string
-		var thread sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT status, thread_id FROM entries WHERE id = ? AND author_id = ?`,
-			entryID, personID).Scan(&status, &thread)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return ErrNotFound
-		case err != nil:
-			return err
-		case status == StatusWithdrawn:
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'withdrawn', title = '', body = '', detail = NULL
-			WHERE id = ?`, entryID); err != nil {
-			return err
-		}
-		if status == StatusShared && thread.Valid {
-			if _, err := tx.ExecContext(ctx, `UPDATE threads SET stale = 1 WHERE id = ?`, thread.Int64); err != nil {
-				return err
-			}
-		}
-		changed = true
-		return audit(ctx, tx, s.Now(), &personID, via, "entry.withdraw", fmt.Sprintf("entry %d", entryID))
-	})
-	if errors.Is(err, ErrNotFound) {
-		return false, ErrNotFound
-	}
-	if err != nil {
-		return false, fmt.Errorf("store: withdraw entry %d: %w", entryID, err)
-	}
-	return changed, nil
-}
-
 // ConfirmDecision records that a person confirmed a proposed decision (PRD
 // section 6: confirmed_by is set only by a human action). Any team member
 // may confirm a shared decision (everything shared is visible to all, PRD

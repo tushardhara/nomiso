@@ -99,6 +99,18 @@ func TestInsightQueryOnlySharedAndID(t *testing.T) {
 	if _, err := s.WithdrawEntry(ctx, ps[1].ID, b1, "mcp"); err != nil {
 		t.Fatal(err)
 	}
+	// The withdrawal dismissed it and replaced its body (PRD 10.5 step 2).
+	// Open it again, as a database not cleaned yet could hold it, to check
+	// that OnlyShared hides it all the same.
+	var body string
+	var dismissed bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT body, dismissed FROM insights WHERE id = ?`, hide.ID).Scan(&body, &dismissed); err != nil ||
+		!dismissed || body != InsightWithdrawnBody {
+		t.Fatalf("insight citing the withdrawn entry: %q %v %v", body, dismissed, err)
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE insights SET dismissed = 0 WHERE id = ?`, hide.ID); err != nil {
+		t.Fatal(err)
+	}
 	ids := func(q InsightQuery) []int64 {
 		t.Helper()
 		q.Limit = 10
