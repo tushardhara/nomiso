@@ -448,6 +448,17 @@ func TestRefreshSeededDataset(t *testing.T) {
 	if !th.Stale {
 		t.Fatal("withdrawal left the thread fresh")
 	}
+	// PRD 10.5 steps 1 to 3 on the dataset: text blanked, every link of it
+	// dismissed without its note, job refresh queued for its thread.
+	if n := count(`SELECT COUNT(*) FROM entries WHERE id = ? AND status = 'withdrawn' AND title = '' AND body = '' AND detail IS NULL`, gone); n != 1 {
+		t.Fatal("e58 not blanked")
+	}
+	if n := count(`SELECT COUNT(*) FROM links WHERE (from_entry = ?1 OR to_entry = ?1) AND (state != 'dismissed' OR note IS NOT NULL)`, gone); n != 0 {
+		t.Fatalf("%d live links of e58", n)
+	}
+	if n := count(`SELECT COUNT(*) FROM jobs WHERE kind = 'refresh' AND state = 'queued' AND json_extract(payload, '$.thread_id') = ?`, android); n != 1 {
+		t.Fatalf("%d refresh jobs queued for its thread", n)
+	}
 	for _, s := range parseUnderstanding(th.Understanding) {
 		if slices.Contains(s.cites, gone) {
 			t.Fatalf("still cited after the withdrawal: %q", s.text)
