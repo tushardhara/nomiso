@@ -1,43 +1,68 @@
 # Nōmiso
 
-Nōmiso (脳みそ, "brains") is the shared research memory of the three Playable founders. It records what each person is investigating with AI, what the team has learned, where work overlaps or disagrees, and why decisions were made. It works inside Claude, ChatGPT, Claude Code and Codex, and sends a daily digest and a brief before each meeting.
+Nōmiso (脳みそ, "brains") is a shared research memory for a small team, three founders.
 
-**Status:** M0 (capture feasibility) closed on 9 Dec 2026, with the founder tests deferred. Building M1 to M3 (`docs/prompts/M1-M3.md`). Nothing here is usable yet.
+Everyone researches with AI: Claude, ChatGPT, Claude Code and Codex. Nōmiso keeps what each person found in one place, so the whole team can see:
+- what everyone is working on;
+- what the team has learned, topic by topic;
+- where two people overlap or disagree.
 
-## Documents
+In this team nothing is private. What you share, every teammate can search.
 
-| File | What it is |
+## How it works
+
+| Where you work | How it reaches Nōmiso |
 |---|---|
-| [docs/PRD.md](docs/PRD.md) | Product requirements, v0.3. The source of truth |
-| [docs/M0-matrix.md](docs/M0-matrix.md) | Provider compatibility matrix, filled in during M0 |
-| [docs/M0-notes.md](docs/M0-notes.md) | M0 doc checks with sources, and PRD corrections |
-| [docs/M0-runbook.md](docs/M0-runbook.md) | Every manual M0 test, in one pass |
-| [docs/M0-report.md](docs/M0-report.md) | M0 results and the go/no-go for M1 |
-| [docs/HOSTING.md](docs/HOSTING.md) | Hosting the M0 stub on a shared host behind its existing Caddy |
-| [docs/M1-notes.md](docs/M1-notes.md) | M1 doc checks with sources: CIMD, Claude and ChatGPT clients, Resend, Litestream with R2, Claude API |
-| [docs/BACKUP.md](docs/BACKUP.md) | Backup with Litestream to Cloudflare R2: setup, health checks and the timed restore drill |
-| [docs/DEPLOY.md](docs/DEPLOY.md) | Deploying `nomisod` on the shared host behind Cloudflare and its Caddy: the runbook, networking and the client-IP choice (prepared, not run) |
-| [docs/M2-benchmark.md](docs/M2-benchmark.md) | The M2 retrieval benchmark and placement check on the seeded dataset: results, and the decision on embeddings (awaiting the user) |
-| [docs/M3-eval.md](docs/M3-eval.md) | The M2 and M3 exit checks on the seeded dataset, end to end: what the offline eval shows, the steps for the live run (`nomisod admin eval`, prepared, not run), the pass criteria, and what code alone cannot close |
-| [docs/prompts/M0.md](docs/prompts/M0.md) | The prompt that runs milestone M0 with a coding agent |
-| [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan for M1 to M3, with its status table |
-| [docs/prompts/M0-pilot.md](docs/prompts/M0-pilot.md) | The prompt that walks Tushar through the solo pilot (runbook step 0) |
-| [docs/prompts/M0-no-typing.md](docs/prompts/M0-no-typing.md) | The prompt for the follow-up test: can capture work with no typing at all |
-| [AGENTS.md](AGENTS.md) | Rules for coding agents working in this repo |
+| Claude or ChatGPT chat | The Nōmiso connector. Once per chat the assistant asks "Share this chat with Nōmiso?" If you say yes, the findings are saved. |
+| Claude Code or Codex | The `nomiso` CLI. A hook records the session, and every 15 minutes the session is summarised on your Mac and uploaded. Secrets are removed before anything leaves your Mac. |
+| Anything else | Paste the chat into the web page, then pick what to share. |
 
-## Layout
+The server, `nomisod`, then does the rest:
+- **Files each finding into a research thread.** A thread is a topic.
+- **Keeps a summary for every thread.** Every sentence in it points back to the findings it came from.
+- **Looks across people every night.** It flags contradictions, duplicate work and findings that a newer one replaced.
+- **Sends email:** a daily digest every evening, and a brief before each team meeting.
 
-```
-cmd/nomisod/     server binary (only /healthz so far)
-cmd/nomiso/      CLI binary: sign-in, hook capture, flush, hook install, schedule, doctor
-internal/        shared packages
-docs/            PRD, M0 matrix, prompts
-scripts/         helper scripts (hook probe for M0, backup round trip)
-m0/              throwaway M0 code: stub server, FTS5 proof, results summarizer
-m0-results/      M0 evidence (raw/ is gitignored)
-deploy/vps/      M0 stub on a shared host: Dockerfile, Compose, Caddy fragment
-deploy/litestream/  Litestream config for nomisod's backup to R2 (docs/BACKUP.md)
-deploy/nomisod/  nomisod on the shared host: image, Compose, Caddy block, env examples (docs/DEPLOY.md)
+You can ask your assistant things like "what is the team's view on X?", "what is my teammate working on?" or "prepare me for today's meeting".
+
+## Get started (each teammate)
+
+Your admin sends you the server address. Below it is written as `https://<server>`.
+
+1. **Sign in on the web.** Open `https://<server>/signin` and enter your email. You get an email with a link and a 6-digit code.
+2. **Connect your assistants.** In Claude, go to Settings → Connectors → Add custom connector. In ChatGPT, go to Settings → Apps & Connectors → Create. Use the URL `https://<server>/mcp` and sign in with your email.
+3. **Set up the CLI** (only if you use Claude Code or Codex). It needs Go 1.26 or newer:
+   ```sh
+   go install github.com/tushardhara/nomiso/cmd/nomiso@latest
+   nomiso login --server https://<server>
+   cd <your project>
+   nomiso hook install --repo .     # only repos you opt in are captured
+   nomiso schedule install          # uploads every 15 minutes
+   nomiso doctor                    # checks that everything is set up
+   ```
+   Then approve the new hooks in Claude Code (`/hooks`) and in Codex (`/hooks`).
+
+**Pausing.** Run `nomiso pause --for 2h` to stop capture for two hours, and `nomiso resume` to start again.
+
+**Taking something back.** On your web page, withdraw an entry. It disappears from search, from thread summaries and from the next digest.
+
+## Run the server (admin)
+
+`nomisod` is one Go program with one SQLite file. It is backed up continuously to Cloudflare R2.
+
+It needs:
+- a host with Docker;
+- Resend for email;
+- a Claude API key for the background jobs;
+- an R2 bucket.
+
+The full runbooks:
+- [docs/DEPLOY.md](docs/DEPLOY.md): install behind Caddy and Cloudflare, step by step.
+- [docs/BACKUP.md](docs/BACKUP.md): backups, health checks and how to restore.
+
+Add a teammate (there is no sign-up page):
+```sh
+docker compose exec nomisod nomisod admin person add <name> <email>
 ```
 
 ## Develop
@@ -45,17 +70,43 @@ deploy/nomisod/  nomisod on the shared host: image, Compose, Caddy block, env ex
 Requires Go 1.26 or newer (`brew install go`).
 
 ```sh
-make check        # vet, test, build
+make check        # vet, test, build: must pass before every commit
 make run          # start nomisod on :8080
-curl localhost:8080/healthz
 ```
 
-## Start milestone M0
+Read [AGENTS.md](AGENTS.md) before changing code, and [docs/PRD.md](docs/PRD.md) for what the product must do.
 
-```sh
-brew install go gh cloudflared
-git clone https://github.com/tushardhara/nomiso.git && cd nomiso
-claude            # or: codex
+```
+cmd/nomisod/        the server
+cmd/nomiso/         the CLI
+internal/           everything else: store, sign-in, OAuth, MCP tools, jobs, web pages
+deploy/nomisod/     Docker image, Compose file and Caddy block for the server
+deploy/litestream/  backup config
+docs/               product spec, runbooks, test results
+m0/, m0-results/    the first feasibility milestone (old, not used by the server)
 ```
 
-Then tell the agent: `Read docs/prompts/M0.md and follow it.`
+## Status
+
+- **Built:** milestones M1 to M3, in use by the team since 10 Dec 2026.
+- **Tested:**
+  - the unit tests;
+  - an offline end-to-end check on a practice dataset;
+  - a search benchmark.
+- **Not done yet:**
+  - **The live check of the AI jobs with real models** ([docs/M3-eval.md](docs/M3-eval.md)).
+  - **A decision on embeddings:** search scored 76% on the benchmark, below the 80% target ([docs/M2-benchmark.md](docs/M2-benchmark.md)).
+  - **The founders' first week of real use.**
+
+## Documents
+
+| File | What it is |
+|---|---|
+| [docs/PRD.md](docs/PRD.md) | What the product must do. The source of truth |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Installing the server |
+| [docs/BACKUP.md](docs/BACKUP.md) | Backups and restore |
+| [docs/M3-eval.md](docs/M3-eval.md) | End-to-end checks, and how to run the live one |
+| [docs/M2-benchmark.md](docs/M2-benchmark.md) | Search benchmark and the embeddings question |
+| [docs/M1-notes.md](docs/M1-notes.md) | Notes on the outside services we rely on, with sources |
+| [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan and its status |
+| [docs/M0-report.md](docs/M0-report.md) | Results of the first feasibility milestone |
