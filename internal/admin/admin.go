@@ -63,7 +63,7 @@ commands:
 `
 
 // openStore opens the database as nomisod does, so a withdrawal (the
-// seeder's) or migration 0013's catch-up renders a stored digest again with
+// seeder's) or migration 0011's catch-up renders a stored digest again with
 // the same template (PRD 10.5 step 4).
 func openStore(ctx context.Context, path string) (*store.Store, error) {
 	team, err := time.LoadLocation(jobs.TeamZone)

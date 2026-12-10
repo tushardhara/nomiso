@@ -151,9 +151,9 @@ func loadMigrations() ([]migration, error) {
 // migrationHooks run Go code after a migration's SQL, in its transaction,
 // for what SQL alone cannot do.
 var migrationHooks = map[int]func(*Store, context.Context, *sql.Tx) error{
-	// 0013: entries withdrawn before PR 23 leave nothing behind either
+	// 0011: entries withdrawn before PR 23 leave nothing behind either
 	// (PRD 10.5).
-	13: (*Store).backfillWithdrawals,
+	11: (*Store).backfillWithdrawals,
 }
 
 // migrate applies every migration newer than the database's version, each in

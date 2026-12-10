@@ -113,7 +113,7 @@ func (s *Store) WithdrawEntry(ctx context.Context, personID, entryID int64, via 
 // Withdraw withdraws one of the person's own entries, draft or shared (PRD
 // 10.5), in one transaction: status withdrawn; title, body and detail
 // blanked, which also takes it out of the search index (the FTS5 table has
-// secure-delete set, migration 0013, so its words leave the index too); the
+// secure-delete set, migration 0011, so its words leave the index too); the
 // id stays so citations resolve to "[withdrawn]"; and everything derived
 // from it as the package comment above lists. Its tombstone (dedupe_salt,
 // dedupe_hash and, after a correction, dedupe_hash_corrected) stays, so the
@@ -174,7 +174,7 @@ func (s *Store) Withdraw(ctx context.Context, personID, entryID int64, via strin
 // propagate takes withdrawn entry id out of everything derived from it (the
 // package comment above), counting into w. staleThread, if not 0, is marked
 // stale whatever else changed. It is safe to run again: a second run finds
-// nothing to change, which is how migration 0013 catches up entries
+// nothing to change, which is how migration 0011 catches up entries
 // withdrawn before it.
 func (s *Store) propagate(ctx context.Context, tx *sql.Tx, now string, id, staleThread int64, w *Withdrawal) error {
 	stale := map[int64]bool{}
@@ -485,7 +485,7 @@ func emailedDigests(ctx context.Context, q queryer, id int64) ([]DigestRef, erro
 }
 
 // backfillWithdrawals runs propagate for every entry withdrawn before
-// migration 0013, in its transaction, so they leave nothing behind either.
+// migration 0011, in its transaction, so they leave nothing behind either.
 // It writes one audit row with the count, if any.
 func (s *Store) backfillWithdrawals(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM entries WHERE status = 'withdrawn' ORDER BY id`)

@@ -400,12 +400,12 @@ func ftsHolds(t *testing.T, s *Store, b string) bool {
 	return false
 }
 
-// Migration 0013 on a database whose entries were withdrawn the M1 way (the
+// Migration 0011 on a database whose entries were withdrawn the M1 way (the
 // text blanked, nothing else): the FTS5 index held the words until a merge,
-// which the control shows; 0013 sets secure-delete and rebuilds the index,
+// which the control shows; 0011 sets secure-delete and rebuilds the index,
 // and catches up the propagation of every earlier withdrawal. A withdrawal
 // after it leaves no word in the index either.
-func TestMigration0013(t *testing.T) {
+func TestMigration0011(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "nomiso.db")
 	clock := func() time.Time { return testNow }
@@ -448,7 +448,7 @@ func TestMigration0013(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 13 {
+	if v, _ := s.SchemaVersion(ctx); v != 11 {
 		t.Fatalf("schema version %d", v)
 	}
 	if ftsHolds(t, s, "thoquill") || ftsHolds(t, s, "orbelline") {
