@@ -223,7 +223,7 @@ func TestPlaceSeededDataset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("placement on the seeded dataset (authored recordings, not a model): %s", score)
+	t.Logf("placement check on the seeded dataset (authored recordings, not a model score): %s", score)
 	for _, m := range score.Misses {
 		t.Logf("  miss: %s expected in %q, placed in thread %d (%q)", m.Entry, m.Expected, m.Got, m.GotSlug)
 	}

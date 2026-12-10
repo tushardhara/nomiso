@@ -1,5 +1,6 @@
 // Package admin implements `nomisod admin`, the only way to manage people
-// and to read LLM usage and cost. It runs on the server shell against the
+// and to read LLM usage and cost (and to load and benchmark the seeded
+// dataset in a scratch database). It runs on the server shell against the
 // database file; there is no admin API over the network (PRD section 9).
 package admin
 
@@ -24,6 +25,7 @@ const usage = `usage: nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] seed [-dataset m2] [-unplaced] [-force]
        nomisod admin [-db FILE] place --all
        nomisod admin [-db FILE] refresh (--all | -thread ID)
+       nomisod admin [-db FILE] benchmark [-dataset m2]
 
 commands:
   person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
@@ -47,6 +49,11 @@ commands:
   refresh -thread ID      queue job refresh for one thread now, unless it is up to date
                           (not stale) or a refresh is already queued. A running nomisod
                           refreshes it within a minute, on the stronger model and its caps.
+  benchmark               the M2 retrieval benchmark (docs/M2-benchmark.md) on a scratch
+                          database loaded with seed, at the benchmark's fixed clock; after a
+                          -unplaced load, also the placement score of what job place did
+                          there. Refuses any database that holds more than the dataset.
+                          Changes no data.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -87,6 +94,9 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	}
 	if len(rest) >= 1 && rest[0] == "refresh" {
 		return runRefresh(ctx, *dbPath, rest[1:], stdout, stderr, now)
+	}
+	if len(rest) >= 1 && rest[0] == "benchmark" {
+		return runBenchmark(ctx, *dbPath, rest[1:], stdout, stderr)
 	}
 	if len(rest) < 2 || rest[0] != "person" {
 		fs.Usage()

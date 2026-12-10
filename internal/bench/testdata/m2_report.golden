@@ -1,0 +1,63 @@
+Retrieval benchmark, dataset m2: 36 questions over 58 entries in 8 threads, asked as fictional-ada at 2026-12-04T10:00:00+05:30
+through store.Search as search_brain calls it (limit 10, recency boost for the 7 days before).
+
+TYPE        QUESTIONS  PASS@5     CHANCE  ENTRY@5    CHANCE  RECALL@5  RECALL@10  MRR@10
+keyword     11         11 (100%)  51%     11 (100%)  23%     0.84      0.91       0.89
+paraphrase  25         19 (76%)   50%     6 (24%)    14%     0.15      0.19       0.08
+all         36         30 (83%)   50%     17 (47%)   17%     0.36      0.41       0.33
+
+PASS@5: the right entry or its thread in the top 5 (PRD 12). ENTRY@5: a right entry in the top 5.
+CHANCE: the same for 5 entries drawn at random. MRR@10: 1/rank of the first right entry, 0 if none in the top 10.
+
+PRD 12 rule (right entry or its thread in the top 5 for at least 80% of the questions in other words): 19 of 25 (76%), FAILS.
+
+ID   RANK  R@5  R@10  PASS    TOP 5 (* right entry, + its thread)  SHARED WORDS                           QUESTION
+k01  1     2/3  3/3   entry   e40* e53 e06+ e47* e60+              sqlite                                 is SQLite enough
+k02  2     2/5  2/5   entry   e46+ e34* e11* e16 e26+              pricing                                what did we learn about pricing
+k03  1     3/3  3/3   entry   e50* e10* e20* e58+ e33+             android cold start                     android cold start numbers
+k04  4     1/5  3/5   entry   e53 e03 e11 e04* e20                 offline                                who looked at offline mode
+k05  1     3/3  3/3   entry   e13* e45* e57*                       dmarc record fix                       DMARC record fix
+k06  1     1/1  1/1   entry   e15* e32+ e26 e46 e34                competitor pricing seat                Competitor A pricing per seat
+k07  1     2/2  2/2   entry   e24* e61* e37+ e09 e44               starter note test                      starter note A/B test
+k08  1     2/2  2/2   entry   e59* e21* e49 e31+ e01+              plan cards conversion                  plan cards conversion
+k09  1     3/3  3/3   entry   e36* e09* e28+ e41* e53+             embeddings keyword search top hits     embeddings vs keyword search top 5 hits
+k10  1     2/2  2/2   entry   e12* e44* e57+ e45+ e17              confirmation emails spam junk outlook  confirmation emails landing in spam or junk at Outlook
+k11  1     3/3  3/3   entry   e46* e34* e02* e11+ e15              annual toggle default pricing page     annual toggle default on the pricing page
+p01  -     0/1  0/1   thread  e07 e25 e55+ e45 e28                 -                                      Are customers confused about which subscription tier to buy?
+p02  -     0/2  0/2   no      e45 e47 e05 e08 e54                  -                                      Did leading with the yearly amount cause buyers to give up before paying?
+p03  -     0/2  0/2   thread  e25 e55+ e16 e51 e31+                -                                      Did the new tier layout lift how many trials upgrade, and did the improvement stick?
+p04  -     0/1  0/1   thread  e46+ e14 e54 e56 e31+                -                                      Should we bill by consumption rather than by headcount?
+p05  4     1/2  1/2   entry   e07 e48 e14 e40* e02                 -                                      Can the backend cope when hundreds of people edit at once?
+p06  3     1/2  1/2   entry   e60+ e34 e16* e50 e25                -                                      How much load do we get at the worst moment of the day?
+p07  -     0/1  0/1   thread  e47+ e43 e51 e25 e61                 -                                      If the server dies, how long until the app works again?
+p08  -     0/1  0/1   thread  e16+ e26 e38 e23 e43                 -                                      Have we decided whether to move to Postgres?
+p09  -     0/2  0/2   thread  e23+ e15 e60 e37 e40                 -                                      Is there a hard size ceiling for browser data on iPhones?
+p10  -     0/2  0/2   thread  e07+ e06 e44 e37 e03                 -                                      What happens when two teammates modify one document while disconnected?
+p11  -     0/1  0/1   thread  e43+ e23+ e16 e53 e11                -                                      What have we agreed to store on the phone for use without internet?
+p12  -     0/2  0/2   no      e34 e46 e02 e16 e44                  -                                      Why do fresh accounts abandon the product straight away?
+p13  -     0/2  0/2   thread  e38 e46 e08+ e34 e55                 -                                      Did giving newcomers an example page help them get started?
+p14  -     0/1  0/1   no      e13 e07 e14 e33 e16                  -                                      Are people on phones failing to verify the link we send?
+p15  5     1/2  1/2   entry   e21 e53+ e37 e07 e36*                -                                      Would semantic vectors beat matching on exact terms?
+p16  -     0/1  0/1   no      e07 e08 e60 e05 e24                  -                                      Why do lookups come back empty when users phrase things their own way?
+p17  10    0/2  1/2   thread  e53+ e08 e18+ e49 e59                -                                      Could word normalisation give us most of the gain with no model?
+p18  2     1/1  1/1   entry   e08 e53* e61 e51 e43                 -                                      Could similarity lookups work on a handset with no network?
+p19  -     0/2  0/2   no      e25 e16 e51 e20 e55                  -                                      How do rival products greet someone who just joined?
+p20  5     1/1  1/1   entry   e43 e06 e40 e30 e49*                 -                                      Do the alternatives lock working without internet behind their priciest tier?
+p21  -     0/1  0/1   thread  e38+ e52 e01 e06 e37                 -                                      Do customers ask to bring their stuff over from other tools?
+p22  4     1/4  1/4   entry   e16 e46 e14 e13* e07                 -                                      Why are our welcome messages treated as unwanted by big webmail services?
+p23  -     0/1  0/1   thread  e13+ e45+ e44+ e38 e36               -                                      Did the domain authentication change get our mail through?
+p24  -     0/2  0/2   thread  e02 e58+ e43 e27 e11                 -                                      Why is the app so slow to open on cheap handsets?
+p25  8     0/2  1/2   no      e54 e14 e02 e22 e40                  -                                      Did deferring most of the catalogue make launch quicker?
+
+The same questions with common English words left out of the query (store.ContentWords):
+
+TYPE        QUESTIONS  PASS@5     CHANCE  ENTRY@5    CHANCE  RECALL@5  RECALL@10  MRR@10
+keyword     11         11 (100%)  51%     11 (100%)  23%     0.86      0.91       0.85
+paraphrase  25         11 (44%)   50%     0 (0%)     14%     0.00      0.00       0.00
+all         36         22 (61%)   50%     11 (31%)   17%     0.26      0.28       0.26
+
+PASS@5: the right entry or its thread in the top 5 (PRD 12). ENTRY@5: a right entry in the top 5.
+CHANCE: the same for 5 entries drawn at random. MRR@10: 1/rank of the first right entry, 0 if none in the top 10.
+
+PRD 12 rule (right entry or its thread in the top 5 for at least 80% of the questions in other words): 11 of 25 (44%), FAILS.
+

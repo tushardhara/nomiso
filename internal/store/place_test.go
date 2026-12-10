@@ -208,6 +208,13 @@ func TestMatchQuery(t *testing.T) {
 	if n := strings.Count(MatchQuery(long), " OR "); n != 15 {
 		t.Fatalf("%d terms, want 16", n+1)
 	}
+	// ContentWords has no limit unless asked for one.
+	if n := len(ContentWords(long, 0)); n != 18 {
+		t.Fatalf("ContentWords kept %d words, want all 18", n)
+	}
+	if got := ContentWords("What did we learn about Pricing, pricing?", 0); !slices.Equal(got, []string{"learn", "pricing"}) {
+		t.Fatalf("ContentWords = %q", got)
+	}
 }
 
 // EntryMatches never returns a draft (not even to place its author's own

@@ -62,6 +62,8 @@ func TestUsageErrors(t *testing.T) {
 		{"refresh", "--all", "-thread", "1"},
 		{"refresh", "-thread", "-3"},
 		{"refresh", "--all", "extra"},
+		{"benchmark", "extra"},
+		{"benchmark", "-bogus"},
 	} {
 		if code, _, errOut := run(t, db, args...); code != 2 || !strings.Contains(errOut, "usage:") {
 			t.Errorf("%v: code=%d err=%q", args, code, errOut)

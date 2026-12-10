@@ -624,6 +624,7 @@ Built in M1 (choices this section left open): Litestream v0.5.20 runs `nomisod` 
 - **Benchmark**: 25 questions written in different words from the entries they should find, over a seeded dataset and later over real data. Pass = the right entry or its thread in the top 5 for at least 80%.
 - If the benchmark fails, add embeddings stored as BLOBs in SQLite and compared by brute force in Go, merged with FTS scores. At a few thousand entries this needs no vector database.
 - Built in M2 (PR 15): job `place` and `sync_research`'s related entries find an entry's candidates with FTS5 over its own title and body, common English words left out and the rest (each once, at most 16) ORed as prefixes, ranked by bm25 (title 4, body 1, detail 0.5) without the boosts, ties by id, among other shared entries only; `place` offers the top 8 and the threads they are in.
+- Benchmarked in M2 (PR 17), `docs/M2-benchmark.md`: on the seeded dataset the rule fails by one question, 19 of 25 questions in other words (76%) with the right entry or its thread in the top 5, though 11 of 11 in the entries' own words; the decision on embeddings waits on the user.
 
 ## 13. Web interface
 
