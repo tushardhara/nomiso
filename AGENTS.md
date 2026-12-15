@@ -2,24 +2,27 @@
 
 ## What this is
 
-A small self-hosted service: one Go server (`nomisod`) with one SQLite file, one CLI (`nomiso`), an MCP endpoint for Claude and ChatGPT, and background LLM jobs. Single team, three users. Read `docs/PRD.md` before changing anything. It is the source of truth.
+Nōmiso is an open-source, self-hostable shared memory for small teams and their AI assistants: one Go server (`nomisod`) with one SQLite file, one CLI (`nomiso`), an MCP endpoint for Claude and ChatGPT, and optional background LLM jobs. One trusted team per installation. Read `docs/PRD-oss.md` before changing anything: it is the product direction and supersedes `docs/PRD.md` where they conflict. `docs/PRD.md` (v0.3) still holds the consent, evidence, withdrawal and security invariants the code cites by section number; keep them.
+
+The Playable founding team's installation is the first user. Its texts and behaviour are kept as the `playable` organization profile (golden files in `internal/mcpserver`, `internal/web`, `internal/extract`); never change them by accident.
 
 ## Current milestone
 
-**M0 is closed** (9 Dec 2026). Its founder run is deferred, so the M0 gate is not evaluated yet. **Current work: M1, then M2 and M3**, in that order, per `docs/PRD.md` section 17 and the PR plan in `docs/prompts/M1-M3.md`. Do not start M4 or anything beyond M3 unless the user says so.
+**Open-source build, M0 to M7** of `docs/PRD-oss.md` section 8, in the order and PRs of `docs/oss/plan.md`. M0 (baseline and audit) is `docs/oss/baseline.md`. The old M0 to M3 plan (`docs/prompts/M1-M3.md`) is complete; its documents are history, not setup.
 
 ## Rules
 
 1. **Verify before you build.** PRD items marked DOC, CONFLICT or TEST are unverified. Check the current official docs for any library or product behaviour before relying on it, and record the source URL. Do not code from memory of an API.
-2. **Scope.** Build only what the current milestone lists. Deferred items are listed in PRD section 16.
+2. **Scope.** Build only what `docs/PRD-oss.md` and `docs/oss/plan.md` list. No billing, paid tiers, Slack or webhook notifications, shared multi-tenant database, RBAC/SSO or Windows support.
 3. **M0 code is throwaway.** It lives under `m0/` and is never imported by `cmd/` or `internal/`.
-4. **No real research data in M0.** Dummy data only.
+4. **Fictional data only** in tests, demos, benchmarks and docs. Demo data is never seeded into a real installation automatically.
 5. **Secrets.** Never commit tokens, passphrases, API keys or `.env` files. Never log a token. Read secrets from environment variables.
 6. **Dependencies.** Standard library first. Add a dependency only when it does substantial work, and say why in the commit message.
 7. **Tests.** New behaviour comes with tests. `make check` must pass before every commit.
 8. **Git.** Work on a branch, small commits, open a pull request. Do not push to `main`.
 9. **Ask when blocked.** Steps that need a person (signing in, adding a connector, typing in a chat app) are the user's. Stop and give exact instructions.
-10. **Report honestly.** If something is untested or failed, say so in the report. Do not mark a matrix row as passing without evidence in `m0-results/`.
+10. **Report honestly.** If something is untested or failed, say so in the report. Do not mark a check as passing without evidence; replayed or mocked model tests are not live model results.
+11. **Public repository.** No host names, IP addresses, account ids, real email addresses, private paths or credentials in files, commits or PR text. No history rewriting without the owner.
 
 ## Names
 
