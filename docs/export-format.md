@@ -9,7 +9,7 @@ Nōmiso exports data as JSON, in two scopes:
 
 A team export is portable data. It is not a complete copy of the server. For a complete copy (sign-in state, digests, audit log, usage, job queue and the withdrawal guard below), use a backup: [backup-restore.md](backup-restore.md).
 
-**Both files hold personal data**: names, email addresses and research text. Store and send them like the database itself. Both commands create the file with mode 0600 and never overwrite one.
+**Both files hold personal data**: names, email addresses and research text. Store and send them like the database itself. `nomisod admin export` creates its file with mode 0600 and never overwrites one; the personal export is a browser download, saved wherever the browser saves it.
 
 The code is `internal/store/export.go`. `TestExportCoversEveryColumn` (`internal/admin/export_test.go`) fails when a table or column is added that is neither exported nor listed below as left out, so the format and this page change together.
 

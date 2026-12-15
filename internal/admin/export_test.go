@@ -116,6 +116,11 @@ func TestExportImportRoundTrip(t *testing.T) {
 	if !slices.ContainsFunc(x.Entries, func(e store.ExportEntry) bool { return e.ConfirmedBy != nil }) {
 		t.Error("no confirmed decision exported")
 	}
+	// The round trip below covers true and non-null values too.
+	if !slices.ContainsFunc(x.People, func(p store.ExportPerson) bool { return p.Disabled }) ||
+		x.Insights[0].Feedback == nil || !x.Insights[0].Dismissed {
+		t.Errorf("no disabled person or insight feedback to round-trip: %+v %+v", x.People, x.Insights)
+	}
 	// Of the two supersessions, only the one by a shared entry is exported.
 	if sup := supersessions(x); len(sup) != 1 {
 		t.Errorf("supersessions %v", sup)

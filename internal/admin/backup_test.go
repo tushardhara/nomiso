@@ -75,6 +75,9 @@ func teamDB(t *testing.T) (db string, draft, withdrawn int64) {
 	// replaced by the draft, which the team does not see as replaced.
 	exec(t, s, `UPDATE entries SET superseded_by = ? WHERE id = ?`, shared(4), shared(3))
 	exec(t, s, `UPDATE entries SET superseded_by = ? WHERE id = ?`, draft, shared(5))
+	// A disabled person, and feedback on the exported insight.
+	exec(t, s, `UPDATE people SET disabled = 1 WHERE id = 2`)
+	exec(t, s, `UPDATE insights SET feedback = 'useful', dismissed = 1 WHERE id = 1`)
 	return db, draft, withdrawn
 }
 
@@ -92,6 +95,14 @@ func TestBackupRestore(t *testing.T) {
 	src, _, _ := teamDB(t)
 	dir := t.TempDir()
 	bak := filepath.Join(dir, "nomiso.bak")
+	// nomisod is running: a connection stays open, and its last write is
+	// still in the WAL when the backup is taken.
+	live, err := store.Open(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	exec(t, live, `UPDATE threads SET objective = 'Written while the server runs.' WHERE id = 2`)
 	code, stdout, errOut := run(t, src, "backup", "-out", bak)
 	counts := "people 3; entries 58 shared, 1 drafts, 1 withdrawn; threads 8; links 11"
 	if code != 0 || !strings.Contains(stdout, counts) || !strings.Contains(stdout, "verified") {
@@ -124,6 +135,20 @@ func TestBackupRestore(t *testing.T) {
 	}
 	if n := scalar[int](t, s, `SELECT COUNT(*) FROM credentials`); n != 1 {
 		t.Errorf("credentials after restore: %d", n)
+	}
+	// Account lifecycle, configuration, citations and the write made while
+	// the source was open all came back.
+	for q, want := range map[string]string{
+		`SELECT group_concat(name) FROM people WHERE disabled = 1`:        "fictional-bo",
+		`SELECT value FROM install_settings WHERE key = 'profile'`:        "playable",
+		`SELECT understanding_md FROM threads WHERE id = 1`:               "Second understanding [#1] [#2].",
+		`SELECT objective FROM threads WHERE id = 2`:                      "Written while the server runs.",
+		`SELECT feedback || dismissed FROM insights WHERE id = 1`:         "useful1",
+		`SELECT COUNT(*) || '' FROM thread_revisions WHERE thread_id = 1`: "1",
+	} {
+		if got := scalar[string](t, s, q); got != want {
+			t.Errorf("%s: %q, want %q", q, got, want)
+		}
 	}
 	exec(t, s, `UPDATE people SET name = 'changed' WHERE id = 1`)
 	s.Close()
