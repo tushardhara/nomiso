@@ -257,7 +257,7 @@ func chooseClientIP(header string, logf func(string, ...any)) func(*http.Request
 func chooseMailer() mail.Mailer {
 	key, from := os.Getenv("RESEND_API_KEY"), os.Getenv("NOMISO_MAIL_FROM")
 	if key != "" && from != "" {
-		return &mail.Resend{APIKey: key, From: from, UserAgent: "nomisod/" + version.Version}
+		return &mail.Resend{APIKey: mail.Secret(key), From: from, UserAgent: "nomisod/" + version.Version}
 	}
 	if dir := os.Getenv("NOMISO_DEV_MAILDIR"); dir != "" {
 		log.Printf("mail: development mode, writing emails to %s", dir)

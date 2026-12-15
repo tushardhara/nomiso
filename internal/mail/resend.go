@@ -20,7 +20,7 @@ import (
 //   - Idempotency-Key: at most 256 characters, kept 24 hours
 //   - response {"id": "..."}; 429 on rate limit or quota
 type Resend struct {
-	APIKey    string
+	APIKey    Secret
 	From      string // e.g. "Nōmiso <signin@send.example.com>"
 	UserAgent string // e.g. "nomisod/1.2.3"
 	Endpoint  string // defaults to https://api.resend.com/emails; tests override it
@@ -62,7 +62,7 @@ func (r *Resend) Send(ctx context.Context, m Message) error {
 	if ua == "" {
 		ua = "nomisod"
 	}
-	req.Header.Set("Authorization", "Bearer "+r.APIKey)
+	req.Header.Set("Authorization", "Bearer "+string(r.APIKey))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", ua)
 	if m.IdempotencyKey != "" {
