@@ -5,88 +5,110 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nōmiso · a shared research memory for small teams</title>
 <meta name="description" content="Nōmiso keeps what each teammate learns in Claude, ChatGPT, Claude Code and Codex in one place, filed by topic, with every summary line pointing back to its source. Self-hosted: one Go server, one SQLite file.">
-<meta name="theme-color" content="#f5f0e6">
+<meta name="theme-color" content="#fffaf0">
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <meta property="og:title" content="Nōmiso">
 <meta property="og:description" content="A shared research memory for small teams who research with AI.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gloock&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@600&display=swap&text=%E8%84%B3%E3%81%BF%E3%81%9D">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<!--
-  Credits (thank you; none of these require attribution):
-  Claude and OpenAI marks: Simple Icons (CC0), via the Iconify API.
-  Fonts: Gloock, IBM Plex Sans, IBM Plex Mono, Noto Serif JP (SIL Open Font License), via Google Fonts.
-  Motion: GSAP and ScrollTrigger (GreenSock standard license, free).
--->
 <a class="skip" href="#main">Skip to content</a>
-
-<header class="rail" aria-label="Site">
-  <a class="rail-mark" href="#top" aria-label="Nōmiso, back to top">
-    <img src="assets/mark.svg" width="32" height="32" alt="">
-  </a>
-  <span class="rail-word" aria-hidden="true">Nōmiso <span lang="ja">脳みそ</span></span>
-  <nav class="rail-nav" aria-label="Sections">
-    <a href="#problem" data-rail="problem"><span class="rail-num">01</span><span class="rail-label">Scattered</span></a>
-    <a href="#threads" data-rail="threads"><span class="rail-num">02</span><span class="rail-label">Threads</span></a>
-    <a href="#how" data-rail="how"><span class="rail-num">03</span><span class="rail-label">How it runs</span></a>
-    <a href="#ask" data-rail="ask"><span class="rail-num">04</span><span class="rail-label">Ask</span></a>
-    <a href="#status" data-rail="status"><span class="rail-num">05</span><span class="rail-label">Lab notes</span></a>
-    <a href="#name" data-rail="name"><span class="rail-num">06</span><span class="rail-label">The name</span></a>
-    <a href="#run" data-rail="run"><span class="rail-num">07</span><span class="rail-label">Run it</span></a>
+<section id="flight" hidden aria-label="Explore Nōmiso by air">
+  <div class="hud">
+    <a href="#flight" class="brand"><img src="assets/mark.svg" alt="">Nōmiso</a>
+    <a class="guide" href="#top">Field guide ↓</a>
+    <button id="still" aria-label="Pause flight">Ⅱ</button>
+  </div>
+  <div id="stops">
+    <button data-person="0">Mira</button>
+    <button data-person="1">Tomás</button>
+    <button data-person="2">Kenji</button>
+  </div>
+  <div class="brief">
+    <div aria-live="polite">
+      <small id="chapter"></small>
+      <h2 id="goal"></h2>
+      <p id="clue"></p>
+    </div>
+    <button class="btn launch" id="go"></button>
+  </div>
+  <section id="records" hidden aria-label="Records room">
+    <div class="aerials" aria-hidden="true">
+      <button tabindex="-1" title="Mira"></button>
+      <button tabindex="-1" title="Tomás"></button>
+      <button tabindex="-1" title="Kenji"></button>
+    </div>
+    <div class="console">
+      <div class="crew" aria-label="Select a teammate">
+        <button data-person="0">Mira</button>
+        <button data-person="1">Tomás</button>
+        <button data-person="2">Kenji</button>
+      </div>
+      <div class="readout" aria-live="polite">
+        <small></small><h2></h2><p></p>
+      </div>
+      <div class="lever">
+        <button class="btn launch" id="exchange">Sync all three</button>
+        <button id="replay" hidden>Replay sync</button>
+        <button id="compare">Before sync</button>
+      </div>
+    </div>
+  </section>
+  <button id="restart" hidden>Restart flight</button>
+  <button id="return" hidden>↶ Map</button>
+</section>
+<header id="top">
+  <a class="brand" href="#top"><img src="assets/mark.svg" alt="">Nōmiso</a>
+  <nav aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#threads">Research threads</a>
+    <a href="#name">The story</a>
   </nav>
-  <a class="rail-gh" href="https://github.com/tushardhara/nomiso">Source</a>
+  <a class="github" href="https://github.com/tushardhara/nomiso"><img src="assets/logos/github.svg" width="19" alt=""> GitHub ↗</a>
 </header>
-
 <main id="main">
-
-<!-- Hook -->
-<section class="hero" id="top" aria-labelledby="hero-title">
+<section class="hero" aria-labelledby="hero-title">
+  <div class="sky">
+    <img src="assets/island.webp" alt="A giant pink brain in a glass dome above an island laboratory" fetchpriority="high">
+  </div>
   <div class="hero-copy">
-    <p class="hero-kicker" data-hero>Self-hosted research memory for a small team</p>
-    <h1 id="hero-title" class="hero-title" data-hero>What one of you learns in a chat, <em>the whole team keeps.</em></h1>
-    <p class="hero-lede" data-hero>Claude and ChatGPT ask once per chat: “Share this chat with Nōmiso?” Say yes, and the findings land in research threads your team can search, each one linked to where it came from.</p>
-    <div class="hero-actions" data-hero>
-      <a class="btn btn-primary" href="#run">Run it on your server</a>
-      <a class="btn btn-quiet" href="https://github.com/tushardhara/nomiso">Read the source</a>
+    <p class="kicker"><span lang="ja">脳みそ</span> Shared research memory</p>
+    <h1 id="hero-title">One team.<br><em>One brain.</em></h1>
+    <p class="intro">Nōmiso gives your team a shared memory across Claude, ChatGPT, Claude Code and Codex. Ask a question and see who found the answer.</p>
+    <div class="actions">
+      <a class="btn launch" href="#run">Get started <span>→</span></a>
+      <button class="btn demo" popovertarget="sample">Try a sync</button>
     </div>
   </div>
-
-  <figure class="hero-figure" aria-labelledby="hero-fig-cap">
-    <div class="brain-stage">
-      <canvas class="brain-canvas" width="300" height="240" aria-hidden="true"></canvas>
-      <svg class="brain-wires" viewBox="0 0 600 480" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
-        <path class="outline" id="hemi-0"/>
-        <path class="outline" id="hemi-1"/>
-        <path id="wire-0" d="M40 64 C 40 120, 115 136, 175 138"/>
-        <path id="wire-1" d="M40 416 C 40 360, 110 344, 168 342"/>
-        <path id="wire-2" d="M560 64 C 560 120, 485 136, 425 138"/>
-        <path id="wire-3" d="M560 416 C 560 360, 490 344, 432 342"/>
-        <circle class="pulse" r="4" data-wire="0"/>
-        <circle class="pulse" r="4" data-wire="1"/>
-        <circle class="pulse" r="4" data-wire="2"/>
-        <circle class="pulse" r="4" data-wire="3"/>
-      </svg>
-      <span class="source source-0"><img src="assets/logos/claude.svg" width="18" height="18" alt="">Claude</span>
-      <span class="source source-1"><img src="assets/logos/claude.svg" width="18" height="18" alt="">Claude Code</span>
-      <span class="source source-2"><img src="assets/logos/openai.svg" width="18" height="18" alt="">ChatGPT</span>
-      <span class="source source-3"><img src="assets/logos/openai.svg" width="18" height="18" alt="">Codex</span>
-    </div>
-    <figcaption id="hero-fig-cap" class="hero-cap">Findings from four tools feed one brain. Its folds grow as they arrive.</figcaption>
-  </figure>
+  <button class="motion" hidden aria-label="Pause animation">Ⅱ</button>
+</section>
+<div id="sample" popover>
+  <button class="close" popovertarget="sample" popovertargetaction="hide" aria-label="Close sample">×</button>
+  <p class="kicker">Sample data · Trial drop-off</p>
+  <h2>Why are people leaving?</h2>
+  <p id="report" aria-live="polite"></p>
+  <button class="btn launch" id="sync">nomiso sync →</button>
+  <a class="btn launch" href="#threads" hidden>Read the thread →</a>
+</div>
+<!-- Name -->
+<section class="sect name" id="name" aria-labelledby="name-title">
+  <img loading="lazy" width="1536" height="1024" src="assets/scientist.webp" alt="Dr. Vegapunk beside a brain blueprint in his island lab">
+  <div class="name-copy">
+    <h2 id="name-title">Our own Punk Records</h2>
+    <p><span lang="ja">脳みそ</span> (nōmiso) is everyday Japanese for brains. We borrowed the idea from Dr. Vegapunk in <cite>One Piece</cite>. Thanks to the Brain-Brain Fruit, his brain grows with everything he learns. He keeps his brain in Punk Records. Once a day, his six satellites sync their separate experiences with it. Each can draw on what the others learned.</p>
+    <p>We’re three founders working in different AI chats. We wanted to share discoveries the same way, with a brain small enough to run on one server.</p>
+    <a class="btn launch visit" href="#records" hidden>Visit the records room →</a>
+    <p class="fine">A tribute only. Nōmiso is not affiliated with <cite>One Piece</cite> or its creators.</p>
+  </div>
 </section>
 
-<!-- Problem -->
 <section class="sect problem" id="problem" aria-labelledby="problem-title">
-  <div class="sect-head" data-reveal>
-    <h2 id="problem-title">Today, your team’s research is spread across everyone’s chat history.</h2>
+  <div class="sect-head">
+    <h2 id="problem-title">Three chat histories. Two people chasing the same question.</h2>
     <p class="sect-lede">Two of you asked the same question this week, and neither knows. The pricing notes from October sit forty chats down.</p>
   </div>
 
-  <div class="histories" data-reveal-group data-reveal>
+  <div class="histories">
     <div class="history">
       <p class="history-who"><img src="assets/logos/claude.svg" width="16" height="16" alt="">Mira · Claude</p>
       <ol>
@@ -122,31 +144,32 @@
 
 <!-- Solution -->
 <section class="sect threads" id="threads" aria-labelledby="threads-title">
-  <div class="sect-head" data-reveal>
-    <h2 id="threads-title">Each finding is filed into a thread. Each summary line says where it came from.</h2>
+  <a class="back-room" href="#records" hidden>↑ Back to the records room</a>
+  <div class="sect-head">
+    <h2 id="threads-title">One research thread, with a source for every claim.</h2>
   </div>
 
   <div class="thread-wrap">
-    <article class="thread" data-reveal aria-label="Example research thread">
+    <article class="thread" aria-label="Example research thread">
       <header class="thread-top">
         <p class="thread-kind">Research thread</p>
         <h3>Trial drop-off</h3>
-        <p class="thread-meta">9 findings · 3 people · updated 2&nbsp;h ago</p>
+        <p class="thread-meta">3 findings and 1 proposal · 3 people · updated 2&nbsp;h ago</p>
       </header>
       <div class="thread-summary">
-        <p class="pin-anchor" data-pin="1">Most trial users who leave do so in their first week, before they reach the team invite screen.<a class="cite" href="#f41" data-cite="41" aria-label="Finding 41">41</a><a class="cite" href="#f57" data-cite="57" aria-label="Finding 57">57</a> Skipping onboarding step 2 is the clearest early signal.<a class="cite" href="#f63" data-cite="63" aria-label="Finding 63">63</a> A day‑3 email nudge is proposed, not tested.<a class="cite" href="#f66" data-cite="66" aria-label="Finding 66">66</a></p>
+        <p class="pin-anchor" data-pin="1">Among people who left in week one, 71% never reached the invite screen.<a class="cite" href="#f41" data-cite="41" aria-label="Finding 41">41</a> The most common survey response was difficulty inviting teammates.<a class="cite" href="#f57" data-cite="57" aria-label="Finding 57">57</a> People who skipped step 2 rarely returned.<a class="cite" href="#f63" data-cite="63" aria-label="Finding 63">63</a> A day‑3 email nudge is proposed, not tested.<a class="cite" href="#f66" data-cite="66" aria-label="Finding 66">66</a></p>
       </div>
       <ol class="findings">
         <li id="f41" data-finding="41"><span class="fid">#41</span><span class="fwho pin-anchor" data-pin="2">Mira · Claude</span><span class="ftext">71% of week-one leavers never reached the invite screen.</span><span class="tag tag-tested pin-anchor" data-pin="3">tested</span></li>
         <li id="f57" data-finding="57"><span class="fid">#57</span><span class="fwho">Tomás · ChatGPT</span><span class="ftext">Survey: “I couldn’t get my team in” is the top churn reason.</span><span class="tag">observation</span></li>
         <li id="f63" data-finding="63"><span class="fid">#63</span><span class="fwho">Kenji · Claude Code</span><span class="ftext">Step 2 can be skipped with no email; those users rarely return.</span><span class="tag tag-tested">tested</span></li>
-        <li id="f66" data-finding="66"><span class="fid">#66</span><span class="fwho">Mira · Claude</span><span class="ftext">Send a nudge on day 3 to anyone who skipped step 2.</span><span class="tag tag-proposal">proposed decision</span></li>
+        <li id="f66" data-finding="66"><span class="fid">#66</span><span class="fwho">Mira · Claude</span><span class="ftext">Send a day‑3 reminder to people who skipped step 2 and have an email address on file.</span><span class="tag tag-proposal">proposed decision</span></li>
       </ol>
     </article>
-    <ol class="margin-notes" data-reveal-group data-reveal>
-      <li><span class="pin">1</span>Every sentence in a summary cites the findings behind it. Hover a number to see it.</li>
+    <ol class="margin-notes">
+      <li><span class="pin">1</span>Every sentence in a summary cites the findings behind it. Select a number to see it.</li>
       <li><span class="pin">2</span>Who found it, and in which tool.</li>
-      <li><span class="pin">3</span>Evidence is marked honestly: tested, observed, a source’s claim, or only an AI suggestion.</li>
+      <li><span class="pin">3</span>Evidence labels distinguish tests, observations, outside claims and AI suggestions.</li>
     </ol>
   </div>
   <p class="sample-note">Sample data.</p>
@@ -154,7 +177,7 @@
 
 <!-- How it works -->
 <section class="sect how" id="how" aria-labelledby="how-title">
-  <div class="sect-head" data-reveal>
+  <div class="sect-head">
     <h2 id="how-title">What happens after you say yes</h2>
   </div>
 
@@ -216,7 +239,7 @@ nomiso doctor
       <li class="step" data-step="1">
         <p class="step-n">2</p>
         <h3>Coding sessions follow on their own</h3>
-        <p>In Claude Code and Codex, a hook records the session. Every 15 minutes it is summarised on your Mac and secrets are removed before anything is uploaded.</p>
+        <p>In Claude Code and Codex, a hook records sessions in projects you opt into. Every 15 minutes, the CLI on your Mac masks common secret patterns and sends new text to the configured model for summarisation.</p>
         <div class="step-mock" aria-hidden="true"></div>
       </li>
       <li class="step" data-step="2">
@@ -239,7 +262,7 @@ nomiso doctor
 <!-- Ask -->
 <section class="sect ask" id="ask" aria-labelledby="ask-title">
   <div class="ask-grid">
-    <div class="sect-head" data-reveal>
+    <div class="sect-head">
       <h2 id="ask-title">Ask in plain words. The assistant checks the team’s brain first.</h2>
       <p class="sect-lede">Seven tools sit behind the connector. You never call them by name.</p>
       <ul class="try">
@@ -248,7 +271,7 @@ nomiso doctor
         <li>“That finding is wrong, fix it.” <span class="tool">correct_entry</span></li>
       </ul>
     </div>
-    <div class="mock chat chat-wide" data-reveal aria-label="Example question and answer">
+    <div class="mock chat chat-wide" aria-label="Example question and answer">
       <p class="mock-bar"><img src="assets/logos/openai.svg" width="14" height="14" alt="">ChatGPT</p>
       <div class="bubble bubble-me">What is the team’s view on pricing?</div>
       <p class="toolline"><span class="tool">search_brain</span> 2 threads, 11 findings</p>
@@ -260,12 +283,12 @@ nomiso doctor
 
 <!-- Proof -->
 <section class="sect status" id="status" aria-labelledby="status-title">
-  <div class="sect-head" data-reveal>
-    <h2 id="status-title">Lab notes: what is built, and what is not proven yet</h2>
+  <div class="sect-head">
+    <h2 id="status-title">Lab notes</h2>
   </div>
 
   <div class="status-grid">
-    <dl class="spec" data-reveal-group data-reveal>
+    <dl class="spec">
       <div><dt>Server</dt><dd>One Go program, <code>nomisod</code></dd></div>
       <div><dt>Storage</dt><dd>One SQLite file, backed up continuously to Cloudflare R2</dd></div>
       <div><dt>Chat apps</dt><dd>An MCP connector for Claude and ChatGPT</dd></div>
@@ -274,9 +297,9 @@ nomiso doctor
       <div><dt>Sharing</dt><dd>Nothing is private inside the team. Withdraw any entry and it leaves search, summaries and the next digest.</dd></div>
     </dl>
 
-    <div class="notebook" data-reveal>
+    <div class="notebook">
       <p class="nb-h">Built</p>
-      <p>Milestones M1 to M3. In use by the team since 10 Dec 2026.</p>
+      <p>Milestones M1 to M3. The founder trial is still ahead.</p>
       <p class="nb-h">Tested</p>
       <p>Unit tests, an offline end-to-end check on a practice dataset, and a search benchmark.</p>
       <div class="meter" role="img" aria-label="Search benchmark: 76 percent, target 80 percent">
@@ -293,20 +316,10 @@ nomiso doctor
   </div>
 </section>
 
-<!-- Name -->
-<section class="sect name" id="name" aria-labelledby="name-title">
-  <p class="name-glyphs" lang="ja" aria-hidden="true">脳みそ</p>
-  <div class="name-copy" data-reveal>
-    <h2 id="name-title">Why “Nōmiso”</h2>
-    <p><span lang="ja">脳みそ</span> (nōmiso) is everyday Japanese for brains. The name is a fan’s nod to the Brain-Brain Fruit, the Nomi Nomi no Mi from <cite>One Piece</cite>: one oversized brain that a scientist and all his satellites read from and write to. Nōmiso is that idea for three founders and their AI tools.</p>
-    <p class="fine">A tribute only. Nōmiso is not affiliated with <cite>One Piece</cite> or its creators.</p>
-  </div>
-</section>
-
 <!-- Close -->
 <section class="sect run" id="run" aria-labelledby="run-title">
-  <h2 id="run-title" class="run-title" data-reveal>Run it on your own server.</h2>
-  <div class="run-grid" data-reveal-group data-reveal>
+  <h2 id="run-title" class="run-title">Run it on your own server.</h2>
+  <div class="run-grid">
     <div class="run-col">
       <p class="run-h">For the admin</p>
       <p>A Docker Compose install behind Caddy and Cloudflare. It needs Docker, Resend for email, a Claude API key and an R2 bucket. There is no sign-up page; you add people.</p>
@@ -332,8 +345,7 @@ nomiso login --server https://nomiso.example.com</code></pre>
   <a href="https://github.com/tushardhara/nomiso">Source on GitHub</a>
 </footer>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" defer></script>
 <script src="main.js" defer></script>
+<script src="assets/orbit.min.js" defer></script>
 </body>
 </html>
