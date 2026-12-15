@@ -112,6 +112,7 @@ export function recordsRoom(targets) {
         bead.scale.setScalar(size * (9 - k * 0.24));
       });
     });
-    renderer.render(scene, camera);
+    if(renderer.room)renderer.room(ports,air,flash);
+    else renderer.render(scene, camera);
   };
 }

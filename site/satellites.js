@@ -37,6 +37,9 @@ let origin = performance.now(),
 export function orbitTime() {
   return ((frozen ?? performance.now()) - origin) / 1000;
 }
+export function toggleMotion() {
+  pauseOrbit(frozen === null);
+}
 export function pauseOrbit(paused) {
   const now = performance.now();
   if (paused) frozen ??= now;

@@ -1,5 +1,5 @@
 // Run from the repository root with Playwright available to Node.
-const { chromium, webkit } = require("playwright");
+const { chromium, webkit, devices } = require("playwright");
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 
@@ -45,6 +45,66 @@ async function testRoutes() {
     const returning = routes[2];
     assert.ok(returning.getTangentAt(0.5).z > 0);
     assert.ok(returning.getTangentAt(1).z < -0.99);
+  }
+}
+
+async function testPhone(browser) {
+  for (const mode of ["native", "no-webgl", "context-lost"]) {
+    const page = await browser.newPage({
+      ...devices["iPhone 13"],
+      reducedMotion: "no-preference",
+    });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.setDefaultTimeout(10000);
+    if (mode === "no-webgl")
+      await page.addInitScript(() => {
+        const get = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+          return type === "webgl2" ? null : get.call(this, type, ...args);
+        };
+      });
+    await page.goto(pathToFileURL("site/index.html").href);
+    const flight = page.locator("#flight canvas");
+    await flight.waitFor();
+    if (mode === "context-lost")
+      await flight.evaluate((c) =>
+        c.dispatchEvent(new Event("webglcontextlost")),
+      );
+    if (mode !== "native")
+      assert.ok(await flight.evaluate((c) => !!c.getContext("2d")));
+    const frame = await flight.screenshot({ scale: "css" });
+    await page.waitForTimeout(300);
+    assert.ok(
+      !frame.equals(await flight.screenshot({ scale: "css" })),
+      mode + " static flight",
+    );
+    await page.tap("#go");
+    await page.getByText("Skip flight →").waitFor();
+    await page.tap("#go");
+    for (let i = 0; i < 3; i++) {
+      await page.tap("#go");
+      await page.tap("#go");
+    }
+    await page.tap("#exchange");
+    await page.getByText("Returning shared context").waitFor();
+    await page.waitForSelector("#replay");
+    await page.tap(".guide");
+    await page.tap(".demo");
+    await page.tap("#sync");
+    assert.ok(
+      await page.evaluate(() => {
+        const sky = document.querySelector(".sky").getBoundingClientRect();
+        const center = sky.top + sky.height * 0.45;
+        return (
+          document.querySelector("#sample").getBoundingClientRect().bottom <
+            center && center < innerHeight
+        );
+      }),
+      "Sample must leave the brain visible",
+    );
+    assert.deepEqual(errors, []);
+    await page.close();
   }
 }
 
@@ -203,6 +263,7 @@ async function test(browser) {
         args: ["--enable-unsafe-swiftshader"],
       });
   try {
+    await testPhone(browser);
     await test(browser);
   } finally {
     await browser.close();

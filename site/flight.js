@@ -1,4 +1,11 @@
-import { pod, colors, movePods, orbitTime } from "./satellites.js";
+import { lightRenderer } from "./light.js";
+import {
+  pod,
+  colors,
+  movePods,
+  orbitTime,
+  toggleMotion,
+} from "./satellites.js";
 import { flightPath, fly } from "./route.js";
 import { recordsRoom } from "./memory.js";
 import * as T from "three";
@@ -25,14 +32,34 @@ const crew = [
   ],
 ];
 
-export function flight(hasWebGL) {
+export function flight() {
   const root = document.querySelector("#flight");
   const $ = (selector) => root.querySelector(selector);
-  const canvas = document.createElement("canvas");
-  const context =
-    hasWebGL && canvas.getContext("webgl2", { alpha: true, antialias: true });
-  const { engine, camera, scene, ocean, labs, body, props, satellites } =
-    context ? createWorld(canvas, context) : {};
+  let canvas = document.createElement("canvas");
+  const small = matchMedia("(pointer: coarse)").matches;
+  let world;
+  if (!new URLSearchParams(location.search).has("lite")) {
+    try {
+      const gl = canvas.getContext("webgl2", {
+        alpha: true,
+        antialias: !small,
+      });
+      if (gl) world = createWorld(canvas, gl);
+    } catch (error) {
+      console.warn("Unable to start 3D flight", error);
+      canvas = document.createElement("canvas");
+    }
+  }
+  const { camera, labs, body } = world ?? {
+    camera: new T.PerspectiveCamera(48, 1, 0.1, 520),
+    labs: crew.map(() => new T.Object3D()),
+    body: new T.Object3D(),
+  };
+  function lightweight() {
+    const ctx = canvas.getContext("2d");
+    return ctx ? lightRenderer(canvas, ctx, draw) : null;
+  }
+  let engine = world?.engine ?? lightweight();
   const markers = [...root.querySelectorAll("#stops button")];
   const brief = $(".brief"),
     go = $("#go"),
@@ -41,7 +68,7 @@ export function flight(hasWebGL) {
   const preference = matchMedia("(prefers-reduced-motion: reduce)");
   const saved = new Set();
   const home = v(0, 15, 42);
-  let paused = !context || preference.matches,
+  let paused = !engine || preference.matches,
     active = false,
     time = 0,
     last = 0;
@@ -154,7 +181,7 @@ export function flight(hasWebGL) {
     delete brief.dataset.person;
     records.hidden = at !== 3;
     brief.hidden = at === 3;
-    back.hidden = at === -1 || !context;
+    back.hidden = at === -1 || !engine;
     $("#restart").hidden = at !== -1 || saved.size === 0;
     $("#stops").hidden = at !== -1;
     root.classList.toggle("inside", at === 3);
@@ -204,7 +231,7 @@ export function flight(hasWebGL) {
     const focusNext = root.contains(document.activeElement);
     started = null;
     before = !synced;
-    if (context) {
+    if (engine) {
       camera.position.copy(destination(i));
       look.copy(target(i));
     }
@@ -238,7 +265,9 @@ export function flight(hasWebGL) {
         : i === 3
           ? "Entering shared memory"
           : "Flying to " + crew[i][0] + "’s lab",
-      "Move left or right to bank the plane.",
+      small
+        ? "Swipe sideways to bank the plane."
+        : "Move left or right to bank the plane.",
       "Skip flight →",
     );
   }
@@ -270,7 +299,7 @@ export function flight(hasWebGL) {
     travel(next < 0 ? 3 : next);
   };
   function draw() {
-    if (!context) return;
+    if (!engine) return;
     if (at === 3) {
       room ??= recordsRoom(targets);
       root.style.setProperty(
@@ -331,8 +360,11 @@ export function flight(hasWebGL) {
       body.scale.setScalar(scale);
     }
     camera.updateMatrixWorld();
-    props.forEach((p) => (p.rotation.z = time * 27));
-    ocean.material.uniforms.t.value = time;
+    if (world) {
+      const { props, ocean } = world;
+      props.forEach((p) => (p.rotation.z = time * 27));
+      ocean.material.uniforms.t.value = time;
+    }
     if (at === -1 && !trip)
       markers.forEach((m, i) => {
         const pos = labs[i].position
@@ -346,8 +378,10 @@ export function flight(hasWebGL) {
             brief.offsetTop - 12,
           ) + "px";
       });
-    movePods(satellites, orbitTime(), 3.87, true);
-    engine.render(scene, camera);
+    if (world) {
+      movePods(world.satellites, orbitTime(), 3.87, true);
+      engine.render(world.scene, camera);
+    } else engine.world(camera, labs, body, time);
   }
   function frame(now) {
     if (last) time += Math.min(0.08, (now - last) / 1000);
@@ -357,23 +391,26 @@ export function flight(hasWebGL) {
     draw();
   }
   function update() {
-    still.textContent = paused ? "▶" : "Ⅱ";
+    still.textContent = paused ? "▶ Play" : "Ⅱ";
+    still.classList.toggle("play", paused);
     still.setAttribute("aria-label", paused ? "Play flight" : "Pause flight");
     last = 0;
     engine.setAnimationLoop(!paused && active ? frame : null);
     if (paused) draw();
   }
-  still.onclick = () => document.querySelector(".motion").click();
+  still.onclick = toggleMotion;
   document.addEventListener("nomiso-motion", (e) => {
-    if (!context) return;
+    if (!engine) return;
     paused = e.detail;
     if (at === 3) readout();
     update();
   });
-  canvas.onpointermove = (e) => {
+  root.onpointermove = (e) => {
     if (paused) return;
-    steer = (2 * e.offsetX) / canvas.clientWidth - 1;
-    altitude = 1 - (2 * e.offsetY) / canvas.clientHeight;
+    if (e.target !== canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    steer = (2 * (e.clientX - rect.left)) / rect.width - 1;
+    altitude = 1 - (2 * (e.clientY - rect.top)) / rect.height;
   };
   root.addEventListener("keydown", (e) => {
     if (paused || !e.key.startsWith("Arrow")) return;
@@ -384,13 +421,16 @@ export function flight(hasWebGL) {
   root.addEventListener("keyup", (e) => {
     if (e.key.startsWith("Arrow")) steer = altitude = 0;
   });
-  canvas.onpointerleave = () => {
-    steer = altitude = 0;
-  };
-  if (context) root.append(canvas);
-  root.hidden = !context;
-  still.hidden = !context;
-  $(".aerials").hidden = !context;
+  root.onpointerup =
+    root.onpointercancel =
+    root.onpointerleave =
+      () => {
+        steer = altitude = 0;
+      };
+  if (engine) root.append(canvas);
+  root.hidden = !engine;
+  still.hidden = !engine;
+  $(".aerials").hidden = !engine;
   const visit = document.querySelector(".visit");
   visit.hidden = false;
   function openRoom() {
@@ -408,8 +448,8 @@ export function flight(hasWebGL) {
     document
       .getElementById(location.hash.slice(1))
       ?.scrollIntoView({ behavior: "instant" });
-  if (!context) return;
-  new ResizeObserver(() => {
+  if (!engine) return;
+  function resize() {
     const w = root.clientWidth,
       h = root.clientHeight;
     mobile = w / h < 1.12;
@@ -425,12 +465,39 @@ export function flight(hasWebGL) {
       );
       lab.scale.setScalar(Math.min(1.08, ratio * 0.66));
     });
-    engine.setPixelRatio(Math.min(2, devicePixelRatio, 2000 / w));
+    engine.setPixelRatio(
+      Math.min(
+        small ? 1.5 : 2,
+        devicePixelRatio,
+        2000 / w,
+        Math.sqrt(2600000 / (w * h)),
+      ),
+    );
     engine.setSize(w, h, false);
     if (trip) trip = route(trip.i, trip.t);
     if (at === 3 || trip) draw();
     else arrive(at);
-  }).observe(root);
+  }
+  if (world)
+    canvas.addEventListener(
+      "webglcontextlost",
+      () => {
+        engine.setAnimationLoop(null);
+        const old = canvas;
+        canvas = document.createElement("canvas");
+        old.replaceWith(canvas);
+        world = null;
+        engine = lightweight();
+        if (!engine) {
+          root.hidden = true;
+          return;
+        }
+        resize();
+        update();
+      },
+      { once: true },
+    );
+  new ResizeObserver(resize).observe(root);
   new IntersectionObserver(([e]) => {
     active = e.isIntersecting;
     update();
