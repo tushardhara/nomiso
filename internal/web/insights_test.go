@@ -86,7 +86,7 @@ func TestInsightsPage(t *testing.T) {
 		fmt.Sprintf(`#%d</a>, <a href="/threads/%d#e%d">#%d</a>]`, f.adaE, f.th.ID, f.boE, f.boE), "ada, bo",
 		"Bo: lock errors at 50 writers", fmt.Sprintf(`action="/insights/%d/useful"`, f.conflict),
 		fmt.Sprintf(`action="/insights/%d/not-useful"`, f.conflict), fmt.Sprintf(`action="/insights/%d/dismiss"`, f.gap),
-		`href="/insights">Insights</a>`, "</main></body></html>"} {
+		`href="/insights" aria-current="page">Insights</a>`, "</main></body></html>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}

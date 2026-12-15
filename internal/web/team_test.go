@@ -116,7 +116,7 @@ func TestTeamPage(t *testing.T) {
 		last = i
 	}
 	for _, want := range []string{
-		`<a href="/team">Team</a>`, "<h3>ada</h3>", "<h3>bo</h3>", "<h3>cy</h3>",
+		`<a href="/team" aria-current="page">Team</a>`, "<h3>ada</h3>", "<h3>bo</h3>", "<h3>cy</h3>",
 		"Captures: captures received; last per source: claude-chat 10 Dec 09:00", "Captures: no captures received yet",
 		"Shared 2 entries in these 14 days", "Annual lifts conversion 12%", "Refunds doubled on annual",
 		fmt.Sprintf(`<a href="/threads/%d#e%d">#%d</a>`, f.th.ID, f.adaE, f.adaE), // understanding and entries link into the thread

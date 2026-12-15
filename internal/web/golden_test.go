@@ -13,7 +13,9 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
 // TestPlayablePagesUnchanged freezes the pages' words under the Playable
 // profile: About, My page, Team and Threads, as written from main at 9ad34b9,
-// before organization profiles existed.
+// before organization profiles existed. The redesign of December 2026
+// rewrote these files for its markup (classes, wrappers, the stylesheet
+// link); their visible text stayed the same.
 func TestPlayablePagesUnchanged(t *testing.T) {
 	e := newEnv(t, playableConfig)
 	ada := e.signedIn(e.ada)

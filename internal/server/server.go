@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/tushardhara/nomiso/internal/oauth"
+	"github.com/tushardhara/nomiso/internal/ui"
 	"github.com/tushardhara/nomiso/internal/version"
 	"github.com/tushardhara/nomiso/internal/web"
 )
@@ -29,6 +30,7 @@ type Config struct {
 func New(cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
+	mux.Handle(ui.Path, ui.Handler()) // the pages' stylesheet, font and mark
 	if cfg.Signin != nil {
 		mux.Handle("/signin", cfg.Signin)
 		mux.Handle("/signin/", cfg.Signin)

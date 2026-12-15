@@ -795,3 +795,47 @@ button { font:inherit; color:inherit; cursor:pointer; }
   #report { font-size:16px; line-height:1.35; margin:12px 0; }
   #sync { min-height:40px; padding-block:6px; }
 }
+
+/* Dark: follows the system setting. The paper turns to night; the illustrated
+   scenes (the flight, the sky hero) stay daytime pictures with ink lettering,
+   so they keep the light tokens. Every text pairing is >= 4.5:1. */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #fffaf0;
+    --paper: #0e1a2b;
+    --paper-2: #13233a;
+    --sheet: #162840;
+    --rule: #33496b;
+    --muted: #aab5c5;
+    --rose: #f28aa3;
+    --rose-deep: #ffb3c1;
+    --rose-tint: #3a1d2e;
+    --slate: #8fb8d4;
+    --slate-tint: #1b3448;
+    --on-rose: #13253d;
+    --shadow-paper: 0 1px 0 rgba(0, 0, 0, .3), 0 24px 48px -28px rgba(0, 0, 0, .8);
+    --edge: #6a84ad;
+    --shade: #050b15;
+  }
+  body { background-image: radial-gradient(rgba(255, 250, 240, .05) 1px, transparent 1.3px); }
+  .hero, #flight {
+    color-scheme: light;
+    --ink: #13253d; --paper: #fffaf0; --paper-2: #ebe3d3; --sheet: #fbf8f2; --rule: #d6ccb8; --muted: #6b6457;
+    --rose: #b0284f; --rose-deep: #951f42; --rose-tint: #f3dde2; --slate: #2b5a78; --slate-tint: #dde7ee; --on-rose: #fff;
+    --edge: #13253d; --shade: #13253d;
+    color: var(--ink);
+  }
+  #top { border-bottom-color: #33496b; }
+  .github { background: var(--ink); color: #13253d; }
+  .name { background: #13233a; border-bottom-color: #33496b; }
+  .kicker span, .launch, .btn-primary, .btn:hover, .motion:hover, .close:hover { color: #13253d; }
+  .btn, .motion, .close { border-color: var(--edge); box-shadow: 3px 4px var(--shade); }
+  .history, .thread, .mock { border-color: var(--edge); box-shadow: 4px 5px var(--shade); }
+  #sample { border-color: var(--edge); box-shadow: 7px 8px var(--shade); }
+  #sample::backdrop { background: #050b15b3; }
+  .bubble-ai { background: #1f3352; }
+  .code { box-shadow: inset 0 0 0 1px #33496b; }
+  /* the tool marks are one-colour drawings: show them light on night */
+  img[src$="logos/claude.svg"], img[src$="logos/openai.svg"], .github img { filter: invert(1); }
+}

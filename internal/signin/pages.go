@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/tushardhara/nomiso/internal/store"
+	"github.com/tushardhara/nomiso/internal/ui"
 )
 
 // setSecurityHeaders applies to every sign-in response. The pages run no
@@ -17,7 +18,7 @@ func (h *Handler) setSecurityHeaders(w http.ResponseWriter) {
 		formAction += " " + h.FormAction
 	}
 	hd := w.Header()
-	hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
+	hd.Set("Content-Security-Policy", "default-src 'none'; "+ui.CSP+"; form-action "+formAction+"; frame-ancestors 'none'; base-uri 'none'")
 	hd.Set("X-Frame-Options", "DENY")
 	hd.Set("Referrer-Policy", "no-referrer")
 	hd.Set("Cache-Control", "no-store")
@@ -27,10 +28,9 @@ func (h *Handler) setSecurityHeaders(w http.ResponseWriter) {
 var pages = template.Must(template.New("layout").Parse(`{{define "head"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nōmiso sign-in</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#222}
-input{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin:.25rem 0 1rem}
-button{font:inherit;padding:.5rem 1rem;cursor:pointer}.note{color:#555;font-size:.9rem}.err{color:#a00}</style>
-</head><body><h1>Nōmiso</h1>{{end}}
+<link rel="stylesheet" href="/assets/app.css"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+</head><body class="solo"><main class="solo"><img class="art" src="/assets/island.webp" alt="" width="1672" height="941">
+<h1><img src="/assets/mark.svg" alt="" width="52" height="48">Nōmiso</h1>{{end}}
 {{define "client"}}{{if .ClientName}}<p><strong>{{.ClientName}}</strong> wants to connect to your Nōmiso account.</p>{{end}}{{end}}
 
 {{define "email"}}{{template "head"}}{{template "client" .Req}}
@@ -40,9 +40,9 @@ button{font:inherit;padding:.5rem 1rem;cursor:pointer}.note{color:#555;font-size
 <label for="email">Your email address</label>
 <input id="email" name="email" type="email" autocomplete="email" required autofocus>
 {{if .Req.Raw}}<input type="hidden" name="oauth_request" value="{{.Req.Raw}}">{{end}}
-<button>Email me a sign-in code</button>
+<button class="primary">Email me a sign-in code</button>
 </form>
-<p class="note"><a href="/about">What Nōmiso stores, and who sees it</a></p></body></html>{{end}}
+<p class="note"><a href="/about">What Nōmiso stores, and who sees it</a></p></main></body></html>{{end}}
 
 {{define "wait"}}{{template "head"}}{{template "client" .Req}}
 <p>If that address is registered, we sent it an email with a 6-digit code and a link. If you asked more than once, use the newest email.</p>
@@ -50,12 +50,12 @@ button{font:inherit;padding:.5rem 1rem;cursor:pointer}.note{color:#555;font-size
 <form method="post" action="/signin/code">
 <label for="code">Code</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" required autofocus>
-<button>Sign in</button>
+<button class="primary">Sign in</button>
 </form>
 <p class="note">The link in the email works only in this browser. On another device, type the code here instead.</p>
-</body></html>{{end}}
+</main></body></html>{{end}}
 
-{{define "message"}}{{template "head"}}<h2>{{.Title}}</h2><p>{{.Msg}}</p></body></html>{{end}}
+{{define "message"}}{{template "head"}}<h2>{{.Title}}</h2><p>{{.Msg}}</p></main></body></html>{{end}}
 `))
 
 func render(w http.ResponseWriter, status int, name string, data any) {

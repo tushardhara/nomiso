@@ -32,6 +32,7 @@ import (
 
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
+	"github.com/tushardhara/nomiso/internal/ui"
 )
 
 // Lifetimes (PRD 9.2). The code TTL is the M0 stub's.
@@ -258,7 +259,7 @@ func tooMany(w http.ResponseWriter, retry time.Duration) {
 
 func setPageHeaders(w http.ResponseWriter) {
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; "+ui.CSP+"; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cache-Control", "no-store")
@@ -268,10 +269,10 @@ func setPageHeaders(w http.ResponseWriter) {
 var errorPage = template.Must(template.New("error").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nōmiso sign-in</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:4rem auto;padding:0 1rem;color:#222}</style>
-</head><body><h1>Nōmiso</h1><h2>Sign-in cannot continue</h2><p>{{.}}</p>
+<link rel="stylesheet" href="/assets/app.css"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+</head><body class="solo"><main class="solo"><h1><img src="/assets/mark.svg" alt="" width="52" height="48">Nōmiso</h1><h2>Sign-in cannot continue</h2><p>{{.}}</p>
 <p>Go back to the app and connect again. If it keeps happening, tell whoever runs this Nōmiso server.</p>
-</body></html>`))
+</main></body></html>`))
 
 // renderError shows an error page. Used when the client or redirect URI
 // cannot be trusted, so redirecting would be unsafe (RFC 6749 4.1.2.1).

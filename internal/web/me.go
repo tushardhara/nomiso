@@ -227,7 +227,7 @@ var flows = []flow{
 
 // about is public: what Nōmiso stores, who sees what, and how to withdraw.
 func (h *Handler) about(w http.ResponseWriter, r *http.Request) {
-	b := base{Title: "About", Org: h.cfg.Org, Zone: org.ZoneLabel(h.cfg.Zone)}
+	b := base{Title: "About", Org: h.cfg.Org, Zone: org.ZoneLabel(h.cfg.Zone), Section: "about"}
 	if p, ok := h.cfg.Sessions.SessionPerson(r); ok {
 		b = request{Request: r, person: p, csrf: csrfToken(r), org: h.cfg.Org, zone: h.cfg.Zone}.base("About")
 	}
