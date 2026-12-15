@@ -156,6 +156,22 @@ func TestChooseLLM(t *testing.T) {
 			"llm: development mode, replaying recorded outputs from /tmp/recordings"},
 		"nothing": {map[string]string{"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
 			"llm: ANTHROPIC_API_KEY not set"},
+		// An OpenAI key alone changes nothing: the provider must be named.
+		"OpenAI key alone": {map[string]string{"OPENAI_API_KEY": key, "NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
+			"llm: ANTHROPIC_API_KEY not set and no NOMISO_LLM_PROVIDER"},
+		"openai": {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "OPENAI_API_KEY": key, "ANTHROPIC_API_KEY": key,
+			"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "*llm.OpenAI",
+			"llm: OpenAI API configured (https://api.openai.com/v1); models place=test-model-small; no model for extract"},
+		"openai, local endpoint": {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "NOMISO_LLM_BASE_URL": "http://127.0.0.1:8000/v1/",
+			"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "*llm.OpenAI",
+			"llm: OpenAI API configured (http://127.0.0.1:8000/v1); models place=test-model-small"},
+		"anthropic, named": {map[string]string{"NOMISO_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": key, "OPENAI_API_KEY": key,
+			"NOMISO_LLM_MODEL_REVIEW": "test-model-large"}, "*llm.Claude", "llm: Claude API configured; models review=test-model-large"},
+		"replay, named": {map[string]string{"NOMISO_LLM_PROVIDER": "replay", "NOMISO_DEV_LLM_REPLAY": "/tmp/recordings",
+			"ANTHROPIC_API_KEY": key}, "*llm.Fake", "llm: development mode, replaying recorded outputs from /tmp/recordings"},
+		"disabled despite keys": {map[string]string{"NOMISO_LLM_PROVIDER": "disabled", "ANTHROPIC_API_KEY": key, "OPENAI_API_KEY": key,
+			"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
+			"llm: NOMISO_LLM_PROVIDER=disabled; nothing is sent to a model"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var logs []string

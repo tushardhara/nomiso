@@ -304,7 +304,9 @@ func TestNothingSentWithoutModelOrProvider(t *testing.T) {
 
 type noUsageCounter struct{}
 
-func (noUsageCounter) LLMTokensSince(context.Context, time.Time) (map[string]int64, error) { return nil, nil }
+func (noUsageCounter) LLMTokensSince(context.Context, time.Time) (map[string]int64, error) {
+	return nil, nil
+}
 
 // A key never shows when the client is printed.
 func TestOpenAIPrintsNoKey(t *testing.T) {
