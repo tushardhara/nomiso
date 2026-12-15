@@ -1,0 +1,796 @@
+{
+  "team": "copperleaf",
+  "split": "heldout",
+  "domain": "Copperleaf Kitchens is a fictional regional meal-kit delivery company whose small product team researches packaging, recipes, delivery, pricing, payments and labelling.",
+  "authors": [
+    "ines",
+    "tobias",
+    "wren"
+  ],
+  "threads": [
+    {
+      "slug": "cold-chain-packaging",
+      "title": "Cold-chain packaging",
+      "objective": "Keep chilled ingredients below 5°C from packing to the customer's fridge, with less waste in the box."
+    },
+    {
+      "slug": "recipe-cards",
+      "title": "Recipe cards (printed and in-app)",
+      "objective": "Make the step-by-step cooking instructions, on paper and in the app, easy to follow at the stove."
+    },
+    {
+      "slug": "gift-and-payment-cards",
+      "title": "Gift cards and payment cards",
+      "objective": "Grow gifting and cut failed subscription charges: gift card redemption, card payments, declines and retries."
+    },
+    {
+      "slug": "delivery-windows",
+      "title": "Delivery windows",
+      "objective": "Offer delivery slots that customers can rely on and drivers can actually hit."
+    },
+    {
+      "slug": "supplier-pricing",
+      "title": "Supplier pricing",
+      "objective": "Track and negotiate what we pay growers and wholesalers for ingredients to protect kit margins."
+    },
+    {
+      "slug": "allergen-labelling",
+      "title": "Allergen labelling",
+      "objective": "Make sure every kit, component and recipe shows allergens clearly and meets labelling rules."
+    }
+  ],
+  "entries": [
+    {
+      "key": "e-01",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Two gel packs keep summer boxes under 5°C for about 31 hours",
+      "body": "Ran 12 boxes through a simulated summer route at 32°C ambient. With two 600 g gel packs and the standard liner the core stayed under 5°C for 31 hours on average; the worst box crossed at 26 hours.",
+      "thread": "cold-chain-packaging",
+      "status": "shared"
+    },
+    {
+      "key": "e-02",
+      "author": "ines",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Switching from polystyrene to paper liners from the March packing run",
+      "body": "Customers kept asking how to throw away the polystyrene liners, and most household collections won't take them. The paper liner was within two hours of the old one in our heat tests, so we switch from March.",
+      "thread": "cold-chain-packaging",
+      "status": "shared"
+    },
+    {
+      "key": "e-03",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Solo boxes may warm faster than family boxes",
+      "body": "The one-person box uses the same liner as the family box but holds about half the chilled mass. It probably warms faster on a doorstep, so we should test it before cutting ice to save weight.",
+      "thread": "cold-chain-packaging",
+      "status": "shared"
+    },
+    {
+      "key": "e-04",
+      "author": "tobias",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Why are fish kits arriving warm in the north depot area?",
+      "body": "Three complaints this month, all salmon kits, all from the north depot. Vans there load at 6am but some drops happen after 4pm. Is it the packing or the time on the van?",
+      "thread": "cold-chain-packaging",
+      "status": "shared"
+    },
+    {
+      "key": "e-05",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Most customers cook from the app, not the printed card",
+      "body": "In the March survey 61% said they follow the steps on their phone. The printed card mostly goes straight into the recycling with the rest of the box insert.",
+      "thread": "recipe-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-06",
+      "author": "tobias",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "QR code on the recipe card linking to step videos",
+      "body": "Printed a QR code in the top corner of the recipe card for 400 boxes. 18% scanned it at least once, with most scans at step 4 (the sauce). Tickets tagged 'unclear instructions' did not change.",
+      "thread": "recipe-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-07",
+      "author": "ines",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Card design: no more than six steps, one photo each",
+      "body": "Cards with eight or more steps got far more 'too fiddly' ratings. From the autumn menu every recipe card has at most six numbered steps, each with one photo, and the ingredient list moves to the back.",
+      "thread": "recipe-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-08",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Stop printing cards for long-time subscribers?",
+      "body": "Printing costs about 9p per card. If repeat customers mostly cook from the app, an opt-out could save money and paper, but older customers may still rely on the paper version.",
+      "thread": "recipe-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-09",
+      "author": "ines",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Declined renewals cluster in the Sunday 23:00 charge run",
+      "body": "Weekly renewals are charged at 23:00 on Sunday. 4.2% of charges are declined in that run, against 1.9% for a test group we charged at 09:00 on Monday. Most declines are 'insufficient funds'.",
+      "thread": "gift-and-payment-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-10",
+      "author": "tobias",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Printed gift card in the box vs emailed gift code",
+      "body": "In the December gift trial, half of buyers sent a printed gift card with a QR code in a sleeve, half an emailed code. Redemption within 30 days: 71% for the printed card, 52% for the email.",
+      "thread": "gift-and-payment-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-11",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Gift recipients may bin the card because it looks like a flyer",
+      "body": "The gift card is printed on the same paper and size as our promo inserts. Recipients may throw it away with the other leaflets without reading it; heavier stock or an envelope might fix that.",
+      "thread": "gift-and-payment-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-12",
+      "author": "ines",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Does the payment provider retry declined cards by itself?",
+      "body": "Their sales rep said soft declines are retried up to three times over five days, but our dashboard only ever shows one attempt. Need to confirm before we build our own retry logic.",
+      "thread": "gift-and-payment-cards",
+      "status": "shared"
+    },
+    {
+      "key": "e-13",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "6-9pm slot: most popular and most often late",
+      "body": "47% of customers pick the evening slot, and it accounts for most late-delivery tickets. Drivers start it only after the afternoon run, which overruns most days.",
+      "thread": "delivery-windows",
+      "status": "shared"
+    },
+    {
+      "key": "e-14",
+      "author": "ines",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Narrowing city delivery windows from four hours to two",
+      "body": "From May, city customers choose a two-hour window instead of a four-hour one. The route planner copes in the city zone; rural zones keep four-hour windows for now.",
+      "thread": "delivery-windows",
+      "status": "shared"
+    },
+    {
+      "key": "e-15",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Slot picker moved before menu choice in checkout",
+      "body": "For 800 new sign-ups we showed the slot picker before the menu step. Checkout completion went from 64% to 69%, mostly because people no longer dropped out at the end when their slot was full.",
+      "thread": "delivery-windows",
+      "status": "shared"
+    },
+    {
+      "key": "e-16",
+      "author": "tobias",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "A Saturday morning slot could take pressure off Friday evening",
+      "body": "If we open an 8-11am Saturday slot, some households now squeezed into Friday evening might move, easing our busiest run.",
+      "thread": "delivery-windows",
+      "status": "shared"
+    },
+    {
+      "key": "e-17",
+      "author": "ines",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Greenhouse tomatoes up 22% after the late frost",
+      "body": "Our main greenhouse supplier says the rise starts next month and lasts until July. 5 of the 14 spring recipes use their tomatoes.",
+      "thread": "supplier-pricing",
+      "status": "shared"
+    },
+    {
+      "key": "e-18",
+      "author": "wren",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Six-month fixed price agreed for chicken thighs",
+      "body": "Signed a six-month fixed-price contract with the poultry supplier at 4.10 per kg. That is slightly above spot today, but chicken is in 40% of kits and we want predictable margins.",
+      "thread": "supplier-pricing",
+      "status": "shared"
+    },
+    {
+      "key": "e-19",
+      "author": "tobias",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Own-label olive oil sachets: 6p saved per kit",
+      "body": "Swapped the olive oil sachet for an own-label one in 1,200 kits. Saved 6p per kit and had zero taste complaints over three weeks.",
+      "thread": "supplier-pricing",
+      "status": "shared"
+    },
+    {
+      "key": "e-20",
+      "author": "ines",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Joint dry-goods order with the bakery partner for a volume discount?",
+      "body": "Rice, lentils and flour come from three wholesalers. The bakery partner buys flour from one of them on a lower price tier; worth asking if a combined order gets us both the 10% break.",
+      "thread": "supplier-pricing",
+      "status": "shared"
+    },
+    {
+      "key": "e-21",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Sesame missing from two sachet labels",
+      "body": "Spot check: the dukkah and tahini dressing sachets listed sesame only on the recipe card, not on the sachet itself. Both were relabelled the same day.",
+      "thread": "allergen-labelling",
+      "status": "shared"
+    },
+    {
+      "key": "e-22",
+      "author": "ines",
+      "kind": "decision",
+      "evidence": "external_claim",
+      "title": "Bold the named allergens on every component label",
+      "body": "Our food safety consultant says inspectors expect allergens emphasised on each packed component, not only on the outer box. From the next print run every sachet and tub shows the allergen names in bold within the ingredient list.",
+      "thread": "allergen-labelling",
+      "status": "shared"
+    },
+    {
+      "key": "e-23",
+      "author": "tobias",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "'Hide recipes containing' filter on the menu page",
+      "body": "Added a filter for the 8 most common allergens. 11% of menu visitors used it in two weeks, and support contacts from customers with a nut allergy flag dropped by a third.",
+      "thread": "allergen-labelling",
+      "status": "shared"
+    },
+    {
+      "key": "e-24",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Do Tuesday kits need a 'may contain nuts' line?",
+      "body": "Nut and nut-free kits share one packing line on Tuesdays. Unclear whether we must print a precautionary warning on all Tuesday kits or whether a full clean between runs is enough.",
+      "thread": "allergen-labelling",
+      "status": "shared"
+    },
+    {
+      "key": "e-25",
+      "author": "ines",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Product sync moves to Thursday 10:00",
+      "body": "From next week the weekly product sync is on Thursday at 10:00 so the ops lead can join after the morning dispatch.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-26",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Newsletter claim: meal-kit cancellations peak in week three",
+      "body": "An industry newsletter says most meal-kit subscribers cancel in their third week. We have not checked this against our own cohorts.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-27",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "observation",
+      "title": "Evening deliveries: are customers just not home?",
+      "body": "Half-formed: a lot of failed evening deliveries might be people out at the gym or the school run, not drivers being late. Need the courier notes to check.",
+      "thread": "delivery-windows",
+      "status": "draft"
+    },
+    {
+      "key": "e-28",
+      "author": "tobias",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Allergen icons instead of words on sachet labels?",
+      "body": "Could we swap the allergen words on sachet labels for small icons to free up space? Not sure icons alone are allowed.",
+      "thread": "allergen-labelling",
+      "status": "draft"
+    },
+    {
+      "key": "e-29",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Grower keeping tomato prices flat this spring",
+      "body": "Spoke to the grower on Monday: tomato prices stay at last year's level for the whole spring menu.",
+      "thread": "supplier-pricing",
+      "status": "withdrawn"
+    },
+    {
+      "key": "e-30",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "One gel pack is enough for winter boxes",
+      "body": "Winter test: a single gel pack kept boxes under 5°C for 30 hours, so we can drop the second pack from November to February.",
+      "thread": "cold-chain-packaging",
+      "status": "withdrawn"
+    }
+  ],
+  "placements": [
+    {
+      "key": "p-01",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Split gel packs soaking the paper liners",
+      "body": "Two customers sent photos of soggy paper liners; a gel pack had split in transit. Packing will double-bag gel packs from Monday.",
+      "thread": "cold-chain-packaging",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-02",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "How long is meat safe once a parcel has sat in a warm stairwell?",
+      "body": "A customer in a top-floor flat says her parcel sat in a sunny stairwell all afternoon and the chicken felt only just cool when she opened it. She wants to know how long the food stays safe if nobody is home.",
+      "thread": "cold-chain-packaging",
+      "tags": [
+        "paraphrase",
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-03",
+      "author": "ines",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Single-portion kits probably lose their chill sooner",
+      "body": "The one-person kit carries roughly half the cold weight inside identical insulation, so it likely heats up quicker when left outside. Worth a test before anyone removes ice from it.",
+      "thread": "cold-chain-packaging",
+      "tags": [
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-04",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Callers say the card in the box was unclear at step 3",
+      "body": "Support logged 23 calls about the mushroom risotto this week. Nearly every caller said the card in the box was unclear at step 3, and several admitted they had not read past the photo; the printed design squeezes the stock quantity into tiny text.",
+      "thread": "recipe-cards",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-05",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Gift card mistaken for a leaflet and thrown out",
+      "body": "Three gift recipients told support they threw the card away because it looked like another printed insert in the box. The design has no envelope and the code sits in small grey text, so it is unclear it is worth anything.",
+      "thread": "gift-and-payment-cards",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-06",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "QR code on the card in the box: scans fall off after the first order",
+      "body": "Of customers who scanned the QR code on the card in their first box, only a fifth scanned again in later boxes. Most said they already knew where the cooking videos live in the app.",
+      "thread": "recipe-cards",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-07",
+      "author": "ines",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Printed note card with a QR code for customers whose card is about to expire",
+      "body": "Many customers never read our card-expiry emails. We could print a small note card for the next box with a QR code that opens the update-payment page, before the renewal is declined.",
+      "thread": "gift-and-payment-cards",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-08",
+      "author": "ines",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Phones beat paper for following cooking steps",
+      "body": "About six in ten subscribers told us they cook with the instructions open on their phone. The paper sheet is usually recycled unopened along with the packaging.",
+      "thread": "recipe-cards",
+      "tags": [
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-09",
+      "author": "tobias",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Thoughts on making the cooking instructions easier to follow",
+      "body": "It may be worth noting that, based on the feedback I've looked through, there could be a few different reasons why people find the step-by-step instructions hard to follow while cooking. Some possibilities to consider:\n\n- **Font size**: the step text on the printed version might be a little small to read from across the counter.\n- **Step order**: in a handful of dishes, prep work (like chopping) seems to be mentioned in the middle of the cooking steps rather than up front.\n- **Timings**: phrases like 'until golden' could perhaps be paired with an approximate number of minutes.\n- **In-app view**: the screen may dim or lock while hands are messy, which is arguably frustrating.\n\nOf course, none of this has been tested yet, and it might make sense to look at the ratings data before changing anything. Generally speaking, though, clearer, larger and more consistently ordered steps would likely help.",
+      "thread": "recipe-cards",
+      "tags": [
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-10",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Declined renewal charges are pausing boxes",
+      "body": "When a renewal charge is declined, the next box is paused automatically. 140 subscriptions were paused that way last week; 60% updated their card details within two days.",
+      "thread": "gift-and-payment-cards",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-11",
+      "author": "ines",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Spring gifting run: emailed codes redeemed more than printed cards",
+      "body": "In the spring gift run, 64% of emailed gift codes were redeemed within 30 days, against 48% of printed cards sent in a sleeve, so emailed codes did better this time.",
+      "thread": "gift-and-payment-cards",
+      "tags": [
+        "contradiction"
+      ]
+    },
+    {
+      "key": "p-12",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Two-hour windows: more city drops land outside the chosen window",
+      "body": "Since city customers moved to two-hour delivery windows, 9% of drops arrive outside the window they picked, up from 4% under the four-hour windows.",
+      "thread": "delivery-windows",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-13",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Parents want to know roughly when the van will turn up",
+      "body": "Several subscribers with young children say 'some time this afternoon' is useless to them. A few said they would pay a bit extra to know it will come between, say, 3:30 and 4:30.",
+      "thread": "delivery-windows",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-14",
+      "author": "ines",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Stop offering late-afternoon slots for fish kits in the north",
+      "body": "Instead of changing the packing, we could hide the 4-8pm slot for any order with salmon or cod in the north depot area, so those boxes arrive before noon and spend less time warming on the van.",
+      "thread": "delivery-windows",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-15",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Some considerations around letting customers change their slot after ordering",
+      "body": "It might be helpful to think through whether customers should be able to change their chosen delivery slot after the order is locked. A few points that may be relevant:\n\n- **Customer side**: quite a few support tickets seem to be people asking to move from one time to another, often a day or two before delivery.\n- **Driver side**: routes are reportedly planned the evening before, so late changes could potentially cause knock-on delays for other customers.\n- **A possible middle ground**: allowing changes up to, say, 48 hours before delivery, and perhaps only into slots that still have capacity.\n\nIt's worth noting that I haven't seen hard numbers on how many tickets this is, so it may make sense to pull those first. That said, a self-serve option would likely reduce some of the back-and-forth with support.",
+      "thread": "delivery-windows",
+      "tags": [
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-16",
+      "author": "tobias",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "What we pay for veg keeps creeping up",
+      "body": "The farm co-op's invoices went up three times since January; a sack of carrots that cost us 80p a kilo is now 95p. Is anyone keeping track of this item by item?",
+      "thread": "supplier-pricing",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-17",
+      "author": "ines",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Own-label oil did get taste complaints",
+      "body": "Recounted the reviews: the own-label olive oil sachets drew 15 'tastes stale' comments in the first three weeks. They were filed under 'dressing', so the original count missed them.",
+      "thread": "supplier-pricing",
+      "tags": [
+        "contradiction"
+      ]
+    },
+    {
+      "key": "p-18",
+      "author": "wren",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Poultry costs locked until autumn",
+      "body": "Our meat supplier will charge a flat rate for thighs for the next half year, a little over 4 a kilo. We accepted a small premium over today's market because nearly half our kits use chicken and steady costs matter more.",
+      "thread": "supplier-pricing",
+      "tags": [
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-19",
+      "author": "tobias",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Satay kit's in-app recipe has no peanut warning",
+      "body": "The in-app recipe page for the satay kit shows no peanut warning, though the sachet and the printed card both do. A customer with a nut allergy spotted it before cooking.",
+      "thread": "allergen-labelling",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-20",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "How does a parent tell which dinners are safe for a child who reacts to cashews?",
+      "body": "A mum asked how she is supposed to know, before ordering, which meals won't hurt her son, who reacts badly to cashews. She couldn't find anything on the site.",
+      "thread": "allergen-labelling",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-21",
+      "author": "tobias",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Thinking about precautionary allergen statements for shared packing days",
+      "body": "It may be worth noting that when different kits share equipment, there's potentially a question about whether a precautionary statement is needed. A few things that could be relevant here:\n\n- **Shared line**: on certain days, kits with and without tree nuts or peanuts appear to go through the same packing area.\n- **Cleaning**: it's not entirely clear whether the clean between runs is documented well enough to rely on.\n- **Wording**: phrases such as 'may contain' or 'packed in an environment that handles' seem to be common, although overusing them might reduce how much customers trust them.\n\nI'd suggest, perhaps, checking with whoever advises on food safety before deciding. Generally, it might be safer to err on the side of a clear warning until the cleaning process is confirmed.",
+      "thread": "allergen-labelling",
+      "tags": [
+        "noisy",
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-22",
+      "author": "ines",
+      "kind": "decision",
+      "evidence": "external_claim",
+      "title": "Seasonal hiring window closes on 1 November",
+      "body": "The staffing agency needs our December headcount for the packing floor by 1 November. After that window closes they can't promise any extra pickers for the Christmas peak.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-23",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "observation",
+      "title": "Stamp card at the weekend market stall",
+      "body": "We're trialling a paper stamp card at the weekend market stall: buy five kits, get a free dessert. We printed 500 cards with a QR code that leads to the sign-up page.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-24",
+      "author": "tobias",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Is the family box priced too low for what customers would pay?",
+      "body": "Our family box costs customers less per portion than the two-person box. Before the next menu we should test whether a small price rise on the family plan loses many subscribers.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-25",
+      "author": "ines",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Why people cancelled in November: exit survey answers",
+      "body": "Of 212 cancellations in November, the top reasons in the exit survey were 'too expensive' (38%), 'going away' (21%) and 'not enough variety' (17%).",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-26",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Exploring a possible vegetarian-only plan",
+      "body": "It might be worth exploring whether a dedicated vegetarian plan could appeal to a meaningful group of subscribers. Some observations that may or may not be relevant:\n\n- **Current behaviour**: a noticeable share of customers appear to pick the meat-free recipes most weeks, which could suggest latent demand.\n- **Menu planning**: a separate plan would probably need at least four meat-free recipes every week, which may stretch the current development process.\n- **Positioning**: it's possible that a vegetarian plan would also attract people who are simply trying to eat less meat, not only strict vegetarians.\n\nTo be clear, this is speculative and I haven't looked at actual order data. It may make sense to check how many subscribers chose only meat-free recipes over the last two months before taking this further.",
+      "thread": "",
+      "tags": [
+        "novel",
+        "noisy"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-01",
+      "text": "how many hours do two gel packs keep a summer box under 5°C?",
+      "entries": [
+        "e-01"
+      ],
+      "thread": "cold-chain-packaging",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-02",
+      "text": "why did we stop using the plastic foam lining?",
+      "entries": [
+        "e-02"
+      ],
+      "thread": "cold-chain-packaging",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-03",
+      "text": "do customers even look at the printed card when they cook?",
+      "entries": [
+        "e-05"
+      ],
+      "thread": "recipe-cards",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "id": "q-04",
+      "text": "did the printed card in the box beat the emailed code?",
+      "entries": [
+        "e-10"
+      ],
+      "thread": "gift-and-payment-cards",
+      "tags": [
+        "collision",
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-05",
+      "text": "what goes wrong with evening deliveries?",
+      "entries": [
+        "e-13"
+      ],
+      "thread": "delivery-windows",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-06",
+      "text": "tomato prices from the grower this spring",
+      "entries": [
+        "e-17"
+      ],
+      "thread": "supplier-pricing",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-07",
+      "text": "did going store-brand on cooking fat actually cut costs?",
+      "entries": [
+        "e-19"
+      ],
+      "thread": "supplier-pricing",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-08",
+      "text": "late afternoon drops and fish going warm",
+      "entries": [
+        "e-04"
+      ],
+      "thread": "cold-chain-packaging",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "id": "q-09",
+      "text": "renewal charges declined on Sunday night",
+      "entries": [
+        "e-09"
+      ],
+      "thread": "gift-and-payment-cards",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-10",
+      "text": "Is there a way for someone who can't eat peanuts to screen out unsafe dinners when ordering?",
+      "entries": [
+        "e-23"
+      ],
+      "thread": "allergen-labelling",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-11",
+      "text": "did letting people choose when their food arrives earlier in sign-up help conversion?",
+      "entries": [
+        "e-15"
+      ],
+      "thread": "delivery-windows",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-12",
+      "text": "can we swap allergen words for icons on sachet labels?",
+      "entries": [
+        "e-22"
+      ],
+      "thread": "allergen-labelling",
+      "tags": [
+        "trap"
+      ]
+    }
+  ]
+}
