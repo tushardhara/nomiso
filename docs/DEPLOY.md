@@ -1,45 +1,40 @@
-# Deploy: nomisod on the shared host
+# Self-host behind Caddy on a VPS
 
-**Status: prepared, not run.** Nothing here has been deployed. Every server step needs Tushar's go-ahead (`docs/prompts/M1-M3.md`, constraint 9), and several steps belong to a person (marked **(person)**). The kit is in [`deploy/nomisod/`](../deploy/nomisod/). What was checked locally is in [What has been tested](#what-has-been-tested).
+This guide installs `nomisod` on a Linux VPS that already runs Caddy in Docker, for example as the reverse proxy of other apps, with Cloudflare in front and the database replicated to Cloudflare R2 by Litestream. It uses the kit in [`deploy/nomisod/`](../deploy/nomisod/). The original team's server is set up this way.
 
-**This repo is public.** It uses placeholders only: `nomisod.example.com`, `203.0.113.10`, `<ACCOUNT_ID>`, `<BUCKET>`. The host name, server address, sending address, bucket and the neighbour app's paths live in the private `~/nomiso-private/site.env`. Its shape is in [`deploy/vps/site.env.example`](../deploy/vps/site.env.example) plus [`deploy/nomisod/site.env.example`](../deploy/nomisod/site.env.example). Secrets are never in that file: people type them on the server (step 5).
+For a first try, or a machine of its own, the standalone install is simpler: one container, a local backup command and any TLS reverse proxy ([quickstart.md](quickstart.md)). Settings are in [configuration.md](configuration.md); people and invitations in [admin.md](admin.md); connecting assistants in [connectors.md](connectors.md).
 
-## The decision
+**Status.** The kit and these steps were run end to end on a local machine on 10 Dec 2026, with a file replica in place of R2 ([What has been tested](#what-has-been-tested)). Steps changed since then are listed there as not re-run. Read each step before you run it: several touch the shared proxy, and some are for a person to do by hand (marked **(by hand)**).
 
-**10 Dec 2026 (Tushar):** `nomisod` runs on the **same shared server as the M0 stub**. It is its own Docker Compose project behind that server's existing Caddy, with Cloudflare in front (proxied, SSL mode Full (strict)). This is the M0 stub's pattern ([`docs/HOSTING.md`](HOSTING.md)), with three differences:
-- `nomisod` must reach the internet, so it gets a second network (below);
-- it keeps real data in SQLite, replicated by Litestream to R2 ([`docs/BACKUP.md`](BACKUP.md));
-- the client address for the per-IP limits needs a header (below).
+**Placeholders.** This repository is public, so it uses `nomisod.example.com`, `203.0.113.10`, `<ACCOUNT_ID>` and `<BUCKET>`. Your host name, server address, sending address, bucket and the proxy's paths go in a private `site.env` outside any repository: `~/nomiso-private/site.env` by default, or the path in `$NOMISO_SITE_ENV`. Its shape is [`deploy/vps/site.env.example`](../deploy/vps/site.env.example) plus [`deploy/nomisod/site.env.example`](../deploy/nomisod/site.env.example). Secrets never go in that file: you type them on the server (step 5).
+
+## What you need
+
+- A Linux VPS with Docker Engine 25.0 or later and Docker Compose 2.30 or later, about 512 MB of memory and 2 GB of disk to spare.
+- Caddy already running there in its own Compose project, serving ports 80 and 443.
+- A domain on Cloudflare, proxied, with SSL mode Full (strict).
+- Email for sign-in: an SMTP account or a Resend sending domain ([mail.md](mail.md)).
+- An R2 bucket for Litestream ([BACKUP.md](BACKUP.md)). This kit's image starts `nomisod` under Litestream, so replication is part of it.
+- A workstation (macOS or Linux) with Docker Buildx and `ssh` to the server.
+- Optional: an LLM provider key for the background jobs ([models.md](models.md)).
 
 ```
-Claude / ChatGPT / a founder's browser
+browser, Claude, ChatGPT, the nomiso CLI
   → Cloudflare (proxied, Full (strict))
-  → the host's existing Caddy on :443          (the neighbour's Compose project)
+  → the host's existing Caddy on :443          (another Compose project)
   → Docker network nomisod_access (internal)
   → nomisod:8080, run by Litestream             (/opt/nomisod, project "nomisod")
-  → Docker network nomisod_egress (bridge)  → Resend, Claude API, R2, CIMD documents
+  → Docker network nomisod_egress (bridge)  → mail, LLM provider, R2, client metadata documents
 ```
 
-### Beside the M0 stub
-
-The stub stays as it is until the founder run (`docs/HOSTING.md`): stopped, with its Caddy block, its `nomiso_access` network and its override entry in place. `nomisod` shares none of them:
-
-| | M0 stub | nomisod |
-|---|---|---|
-| Host name | `NOMISO_HOST` (`nomiso.example.com`) | `NOMISOD_HOST` (`nomisod.example.com`), a new name |
-| Folder, project | `/opt/nomiso`, `nomiso` | `/opt/nomisod`, `nomisod` |
-| Networks | `nomiso_access` | `nomisod_access`, `nomisod_egress` |
-| UID | 10100 | 10101 |
-| Caddy block markers | `# BEGIN nomiso` … `# END nomiso` | `# >>> nomisod` … `# <<< nomisod` |
-
-The markers differ on purpose. The stub's removal cuts its block with `awk '/^# BEGIN nomiso/…/^# END nomiso/'`, and a `# BEGIN nomisod` line would match that pattern too. `deploy/nomisod/kit_test.go` keeps it that way.
+`nomisod` gets its own host name, folder, Compose project, networks, UID (10101) and a Caddy block between `# >>> nomisod` and `# <<< nomisod` markers. It shares nothing else with the host's other apps.
 
 ## Networking
 
 Two networks, for two jobs:
 
-- **`nomisod_access`: Caddy → nomisod.** Created by hand with `docker network create --internal`, like the stub's. The proxy joins it live and records that in its Compose override (step 9). Because it is internal, it "has no default route" and Docker drops traffic between it and other networks ([docker network create](https://docs.docker.com/reference/cli/docker/network/create/), checked 10 Dec 2026). That is why joining it is safe for the shared proxy: Docker chooses a container's default gateway itself, and the gateway "may change whenever a container's network connections change" ([networking](https://docs.docker.com/engine/network/), checked 10 Dec 2026). A network with no gateway cannot become the proxy's gateway, so Caddy's own traffic (ACME, the neighbour app's upstreams) is unaffected. Checked locally: Caddy's default route was the same before and after it joined.
-- **`nomisod_egress`: nomisod → the internet.** `nomisod` sends mail through Resend, calls the Claude API, replicates to R2 and fetches client metadata documents from `claude.ai` and `chatgpt.com`. An internal network cannot do that. So the Compose project creates and owns an ordinary bridge network, and only the `nomisod` container is on it. Egress lives on its own network, never on the access network, so that the proxy is never attached to a network that has a gateway. The container's default route is the egress network's gateway with no `gw_priority` setting, because the access network offers none. Checked locally: `ip route` in the container showed the default route on the egress network, and an HTTPS request out succeeded.
+- **`nomisod_access`: Caddy → nomisod.** Created by hand with `docker network create --internal`. The proxy joins it live and records that in its Compose override (step 9). Because it is internal, it "has no default route" and Docker drops traffic between it and other networks ([docker network create](https://docs.docker.com/reference/cli/docker/network/create/), checked 10 Dec 2026). That is why joining it is safe for the shared proxy: Docker chooses a container's default gateway itself, and the gateway "may change whenever a container's network connections change" ([networking](https://docs.docker.com/engine/network/), checked 10 Dec 2026). A network with no gateway cannot become the proxy's gateway, so Caddy's own traffic (ACME, the other apps' upstreams) is unaffected. Checked locally: Caddy's default route was the same before and after it joined.
+- **`nomisod_egress`: nomisod → the internet.** `nomisod` sends mail, calls the LLM provider if one is configured, replicates to R2 and fetches client metadata documents from `claude.ai` and `chatgpt.com`. An internal network cannot do that. So the Compose project creates and owns an ordinary bridge network, and only the `nomisod` container is on it. Egress lives on its own network, never on the access network, so that the proxy is never attached to a network that has a gateway. The container's default route is the egress network's gateway with no `gw_priority` setting, because the access network offers none. Checked locally: `ip route` in the container showed the default route on the egress network, and an HTTPS request out succeeded.
 
 There are no published ports. Only Caddy can reach `nomisod`.
 
@@ -47,35 +42,35 @@ Inside the container, `nomisod` still refuses to fetch a client metadata documen
 
 ## Client IP
 
-**Recommendation, for Tushar to confirm: option C.** It is what the kit does now.
+**The kit uses option C.** The table below says why.
 
 `nomisod` has per-IP limits on `/authorize` (30 a minute), `/token` (60) and `/register` (10). They need the visitor's address. `nomisod` reads it from the header named in `NOMISO_CLIENT_IP_HEADER`, takes the last address in it, and only trusts it when the TCP peer is a loopback or private address, which here means Caddy (`internal/oauth/ratelimit.go`).
 
-Behind Cloudflare and the shared Caddy, the facts are:
-- **Caddy's `reverse_proxy`** passes incoming headers to the backend unchanged, except that it sets or augments `X-Forwarded-For` and sets `X-Forwarded-Proto` and `X-Forwarded-Host`. It ignores incoming `X-Forwarded-*` values "to prevent spoofing" unless the peer is in `trusted_proxies`. Caddy strongly recommends setting `trusted_proxies` in the global `servers` options, not in the proxy, and by default "no proxies are trusted" ([reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy), [global options](https://caddyserver.com/docs/caddyfile/options), checked 10 Dec 2026). The global options belong to the neighbour app, so we may not change them. The `remote_ip` matcher matches "the IP address of the immediate peer"; `client_ip` is the one that follows `trusted_proxies` ([matchers](https://caddyserver.com/docs/caddyfile/matchers), checked 10 Dec 2026).
+Behind Cloudflare and a shared Caddy, the facts are:
+- **Caddy's `reverse_proxy`** passes incoming headers to the backend unchanged, except that it sets or augments `X-Forwarded-For` and sets `X-Forwarded-Proto` and `X-Forwarded-Host`. It ignores incoming `X-Forwarded-*` values "to prevent spoofing" unless the peer is in `trusted_proxies`. Caddy strongly recommends setting `trusted_proxies` in the global `servers` options, not in the proxy, and by default "no proxies are trusted" ([reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy), [global options](https://caddyserver.com/docs/caddyfile/options), checked 10 Dec 2026). On a shared host the global options belong to the other app, so this kit does not change them. The `remote_ip` matcher matches "the IP address of the immediate peer"; `client_ip` is the one that follows `trusted_proxies` ([matchers](https://caddyserver.com/docs/caddyfile/matchers), checked 10 Dec 2026).
 - **Cloudflare** sends `CF-Connecting-IP`, the "client IP address connecting to Cloudflare". Cloudflare also warns that "a connection from a Cloudflare IP address does not prove that a request passed through your zone or its security rules", and recommends authenticating the Cloudflare-to-origin connection with mTLS before using these headers for access decisions ([HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/), page dated 8 Dec 2026, checked 10 Dec 2026). Cloudflare's ranges are published at [cloudflare.com/ips](https://www.cloudflare.com/ips/) (list last changed 28 Sep 2023, checked 10 Dec 2026).
 
 The options, using only our own site block:
 
 | | Header nomisod reads | What it holds for a request through Cloudflare | Spoofable? |
 |---|---|---|---|
-| A | `X-Forwarded-For`, as the plan first said | **Cloudflare's edge address.** Caddy does not trust Cloudflare, so it replaces the header with its peer | No. But every visitor who arrives through the same edge address shares one allowance, so someone near a founder can use up that founder's `/token` allowance for up to a minute |
+| A | `X-Forwarded-For`, as the plan first said | **Cloudflare's edge address.** Caddy does not trust Cloudflare, so it replaces the header with its peer | No. But every visitor who arrives through the same edge address shares one allowance, so someone near a teammate can use up that teammate's `/token` allowance for up to a minute |
 | B | `CF-Connecting-IP`, passed through as is | The visitor's address | **Yes, trivially.** Anyone who connects to the origin directly (its address is public) can send any value, and Caddy passes it on unchanged |
 | **C** | **`Nomiso-Client-IP`**, set in our site block: the TCP peer, replaced by `CF-Connecting-IP` only when the peer is in Cloudflare's published ranges | The visitor's address | **Not from a direct connection** (tested locally). Through our own zone, only if Cloudflare passed on a `CF-Connecting-IP` the visitor sent, which its docs do not say either way: `ipcheck.sh` step 3 checks it live. Still possible for someone who can reach the origin from inside Cloudflare's network with a header of their choosing (Cloudflare's warning above); not tested |
-| D | Global `trusted_proxies` for Cloudflare's ranges | The visitor's address | As C. **Not allowed:** it changes the neighbour's global options |
+| D | Global `trusted_proxies` for Cloudflare's ranges | The visitor's address | As C. **Not used:** it changes the shared Caddy's global options |
 
-**What a spoofed address buys.** Only the per-IP limits above: an attacker can avoid them, as they could with many addresses, or aim them at a founder's address and block that founder's `/register`, `/authorize` or `/token` calls for up to a minute. It does not touch the sign-in limits (5 emails an hour per address, wrong codes per request and per day), the per-person limit of 60 requests a minute, or the server-wide cap of 100 registrations an hour. None of these is keyed by IP.
+**What a spoofed address buys.** Only the per-IP limits above: an attacker can avoid them, as they could with many addresses, or aim them at a teammate's address and block that teammate's `/register`, `/authorize` or `/token` calls for up to a minute. It does not touch the sign-in limits (5 emails an hour per address, wrong codes per request and per day), the per-person limit of 60 requests a minute, or the server-wide cap of 100 registrations an hour. None of these is keyed by IP.
 
 **Why C.** It gives per-visitor limits like B without B's open door, and it fails safe: if Cloudflare adds a range that is not in our block, requests from it are keyed by the edge address, which is option A's behaviour, not a hole. Its cost is 22 address ranges in our block, which `ipcheck.sh` compares with Cloudflare's live lists (step 12 and [Cloudflare ranges](#cloudflare-ranges)).
 
-**The stronger fix, not done:** Cloudflare's recommended mTLS between Cloudflare and the origin (Authenticated Origin Pulls). It would need a client-certificate setting in our site block and a Cloudflare setting. Decide it with PRD 19, question 5, before real data.
+**The stronger fix, not done:** Cloudflare's recommended mTLS between Cloudflare and the origin (Authenticated Origin Pulls). It would need a client-certificate setting in our site block and a Cloudflare setting. Cloudflare terminates TLS, so it also sees bearer tokens; decide whether that is acceptable for your team.
 
 **To choose A instead:** a small PR: set `NOMISO_CLIENT_IP_HEADER: X-Forwarded-For` in `compose.yaml`, drop the `@cloudflare` matcher and the `request_header` lines from `Caddyfile.fragment`, and change the test in `kit_test.go` that ties the two together. `ipcheck.sh` step 2 then fails by design.
 
 **The check.** [`deploy/nomisod/ipcheck.sh`](../deploy/nomisod/ipcheck.sh) proves what `nomisod` sees, from the outside, with `POST /register` and an empty body (counted, then refused with 400, nothing stored):
-1. 11 requests straight to the origin, each forging a different address in every client-IP header: expect ten 400s, then 429. All were keyed by the Mac's real address.
-2. One request through Cloudflare from the same Mac: expect 429. It was keyed by the Mac's address, not the edge's.
-3. One request through Cloudflare from the same Mac, forging `CF-Connecting-IP` and the other client-IP headers: expect 429 (or 403 if Cloudflare refuses it). The forged value did not reach `nomisod`.
+1. 11 requests straight to the origin, each forging a different address in every client-IP header: expect ten 400s, then 429. All were keyed by the workstation's real address.
+2. One request through Cloudflare from the same workstation: expect 429. It was keyed by the workstation's address, not the edge's.
+3. One request through Cloudflare from the same workstation, forging `CF-Connecting-IP` and the other client-IP headers: expect 429 (or 403 if Cloudflare refuses it). The forged value did not reach `nomisod`.
 4. One request through Cloudflare from the server: expect 400. Another client has its own allowance.
 
 Step 0 compares the block's Cloudflare ranges with the live lists. Under option A, step 2 gives 400; under option B, step 1 gives eleven 400s; if Cloudflare passed a visitor's own `CF-Connecting-IP` on, step 3 gives 400.
@@ -84,13 +79,13 @@ Step 0 compares the block's Cloudflare ranges with the live lists. Under option 
 
 | Repo file | On the server |
 |---|---|
-| `deploy/nomisod/Dockerfile` (+ `Dockerfile.dockerignore`) | Not copied. The image is built on the Mac and loaded on the server (steps 2 and 3), so the shared server never runs a heavy Go build |
+| `deploy/nomisod/Dockerfile` (+ `Dockerfile.dockerignore`) | Not copied. The image is built on the workstation and loaded on the server (steps 2 and 3), so the shared server never runs a heavy Go build |
 | `deploy/nomisod/compose.yaml` | `/opt/nomisod/compose.yaml`. `/opt/nomisod/.env` holds `NOMISOD_IMAGE=nomisod:<rev>` |
 | `deploy/nomisod/Caddyfile.fragment` | `/opt/nomisod/Caddyfile.fragment` with the real host name. Appended to the proxy's Caddyfile in step 11 |
 | `deploy/nomisod/config.env.example` | Stays here. `/opt/nomisod/config.env` (0600, root) is written in step 4 |
 | `deploy/nomisod/secrets.env.example` | Stays here. `/opt/nomisod/secrets.env` (0600, root) is typed in step 5 |
-| `deploy/nomisod/site.env.example` | Stays here. Its values go in `~/nomiso-private/site.env` |
-| `deploy/nomisod/remote.sh`, `check.sh`, `ipcheck.sh` | Run on the Mac |
+| `deploy/nomisod/site.env.example` | Stays here. Its values go in your private `site.env` |
+| `deploy/nomisod/remote.sh`, `check.sh`, `ipcheck.sh` | Run on the workstation |
 | `deploy/litestream/litestream.yml` | Inside the image, `/etc/nomiso/litestream.yml` |
 | — | `/opt/nomisod/data/` → `/var/lib/nomiso` in the container: the database, its `-wal` and `-shm`, and `.nomiso.db-litestream`. Owner 10101, mode 0700 |
 | — | `/opt/nomisod/REVISION`: the commit the image was built from |
@@ -108,36 +103,17 @@ litestream replicate -config /etc/nomiso/litestream.yml -restore-if-db-not-exist
 
 ## Environment variables
 
-Every variable `nomisod` (and the packages it imports) or `litestream.yml` reads. `deploy/nomisod/kit_test.go` fails if this list and the code drift apart.
-
-| Variable | Where it is set | Secret | What it is |
-|---|---|---|---|
-| `NOMISO_PUBLIC_URL` | `config.env` | no (private) | `https://<NOMISOD_HOST>`. Must be https |
-| `NOMISO_DB` | the image: `/var/lib/nomiso/nomiso.db` | no | The database, for Litestream, `nomisod` and `nomisod admin` |
-| `NOMISO_CLIENT_IP_HEADER` | `compose.yaml`: `Nomiso-Client-IP` | no | See [Client IP](#client-ip) |
-| `NOMISO_MAIL_FROM` | `config.env` | no (private) | Sender on the Resend-verified domain |
-| `NOMISO_LLM_MODEL_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW` | `config.env`, empty at first | no | Model per job kind (PRD 7.3). `_DIGEST` is retired: set, it only logs a warning |
-| `NOMISO_LLM_DAILY_TOKENS` | `config.env`, optional | no | Daily token cap across all LLM jobs. Unset: 300000 (PRD 15) |
-| `NOMISO_LLM_DAILY_TOKENS_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW` | `config.env`, optional | no | A kind's own daily cap. Unset: none. `_DIGEST` is retired: set, it only logs a warning |
-| `NOMISO_LLM_PRICES` | `config.env`, optional | no | Prices for `nomisod admin usage`. Unset: tokens without cost |
-| `NOMISO_MEETINGS` | `config.env`, optional | no | Weekly meetings, in the team's time zone, such as `mon 10:00, thu 16:00`; `prepare_meeting` covers the time since the previous one. Nothing is emailed. Unset: the last 7 days |
-| `R2_BUCKET`, `R2_ENDPOINT` | `config.env` | no (private) | The bucket and `<ACCOUNT_ID>.r2.cloudflarestorage.com` |
-| `RESEND_API_KEY` | `secrets.env` | **yes** | Sending key. Empty: no mail |
-| `ANTHROPIC_API_KEY` | `secrets.env`, empty at first | **yes** | Empty until live calls are approved |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | `secrets.env` | **yes** | The replication token (Object Read & Write, one bucket) |
-| `NOMISO_BACKUP_HEARTBEAT_URL` | `secrets.env`, optional | **yes** | Monitor ping URL. Empty: no heartbeat |
-| `NOMISO_DEV_MAILDIR`, `NOMISO_DEV_LLM_REPLAY` | never on the server | — | Development only |
-| `GOMEMLIMIT` | `compose.yaml`: `200MiB` | no | Go runtime soft limit, per process |
+Every variable is described in [configuration.md](configuration.md), and line by line in `deploy/nomisod/config.env.example` (settings) and `secrets.env.example` (secrets). This kit sets three itself: the image sets `NOMISO_DB=/var/lib/nomiso/nomiso.db`, and `compose.yaml` sets `NOMISO_CLIENT_IP_HEADER=Nomiso-Client-IP` (see [Client IP](#client-ip)) and `GOMEMLIMIT=200MiB`. `NOMISO_DEV_MAILDIR` and `NOMISO_DEV_LLM_REPLAY` are never set on a server.
 
 Both env files are read with `format: raw`: "values as-is, including quotes and `$` signs", no interpolation ([Compose container spec](https://docs.docker.com/reference/compose-file/container-spec/), checked 10 Dec 2026). Comment lines are skipped (checked locally with Compose 5.8.1). This needs Compose 2.30 or later.
 
-## Before the server steps (the user)
+## Before the server steps
 
-These need nobody on the server. Each needs the user's go-ahead.
+These need nobody on the server.
 
 **A. The R2 bucket.** `docs/BACKUP.md`, steps 1 to 3: the bucket `<BUCKET>`, the replication token (Object Read & Write, this bucket only), the restore-drill token (read only), and the 35-day lifecycle rule on prefix `nomiso/`. Put `R2_BUCKET` and `R2_ENDPOINT` in the private `site.env`. Keep the replication token's two values for step 5.
 
-**B. The Resend sending domain.** In Resend, add the sending domain, a subdomain such as `mail.example.com` (Resend recommends sending from a subdomain). Then add the records Resend's **Records** tab shows in Cloudflare, copying the values exactly ([`docs/M1-notes.md`](M1-notes.md) section 3, checked 9 Dec 2026). For the sending domain `mail.example.com` in the zone `example.com`, they are usually:
+**B. Email.** With SMTP, have the server's host name, port, account and password ready, and put the sender in `site.env` as `NOMISOD_MAIL_FROM` (see below). With Resend: in Resend, add the sending domain, a subdomain such as `mail.example.com` (Resend recommends sending from a subdomain). Then add the records Resend's **Records** tab shows in Cloudflare, copying the values exactly ([`docs/M1-notes.md`](M1-notes.md) section 3, checked 9 Dec 2026). For the sending domain `mail.example.com` in the zone `example.com`, they are usually:
 
 | Type | Name in the zone | Value | Proxy |
 |---|---|---|---|
@@ -148,19 +124,19 @@ These need nobody on the server. Each needs the user's go-ahead.
 
 Use what the Records tab shows: some domains get CNAMEs instead, and the Return-Path "cannot be changed afterwards". MX and TXT records can't be proxied. Leave the parent domain's own SPF and DMARC records alone. Wait until Resend shows the domain as verified, then create a **sending-access** API key for step 5. Put the sender in `site.env` as `NOMISOD_MAIL_FROM`, in double quotes because the file is sourced by `sh`: `NOMISOD_MAIL_FROM="Nomiso <signin@mail.example.com>"`.
 
-**C. The Claude API key: not yet.** It waits for approval of live calls that spend money (PR 6). Until then `ANTHROPIC_API_KEY` stays empty and nothing is sent to a model. See [Turn on LLM jobs](#later-turn-on-llm-jobs).
+**C. An LLM provider: optional.** Capture, search, team context and meeting briefs need no model. Background placement, thread summaries and review do. Calls cost money, so you can start without a key and turn the jobs on later ([Turn on LLM jobs](#turn-on-llm-jobs-optional)).
 
 ## Server steps
 
-Rules, as for the stub:
-- Run from the Mac at the repo root unless a step says otherwise. One step at a time.
-- After each step that changes something, run the check from step 1 and diff it. **If any neighbour line changed, run that step's rollback at once.**
-- **Never restart the proxy or the neighbour app**, and never run `docker compose up` in the proxy's directory. Don't deploy the neighbour app during the install.
-- Never open the neighbour app's secret env files.
+Rules:
+- Run from the workstation at the repo root unless a step says otherwise. One step at a time.
+- After each step that changes something, run the check from step 1 and diff it. **If any line of another app changed, run that step's rollback at once.**
+- **Never restart the proxy or the other apps**, and never run `docker compose up` in the proxy's directory. Don't deploy the other apps during the install.
+- Never open the other apps' secret env files.
 - Never paste the private values, logs or check output into an issue, PR or commit.
 - Inside a `remote` script, the script itself is the server shell's standard input. `docker compose run` and `docker compose exec` read standard input, so without `</dev/null` they swallow the rest of the script and the lines after them silently never run (found in the local test). Every such line below ends with `</dev/null`, except the restore check, which feeds its own script that way on purpose.
 
-Run this once, in one Terminal window, and keep it for the whole install:
+Run this once, in one terminal window, and keep it for the whole install:
 
 ```sh
 . deploy/nomisod/remote.sh
@@ -204,7 +180,7 @@ dig +short "$NOMISOD_HOST"
 ```
 
 Requirements. **If anything differs, stop and re-plan.**
-- **UID 10101 is unused:** by no container, no user or group (`getent` prints only `getent done`), and no file under `/opt` or the Docker volumes. The stub's 10100 will show as one container's user; that is expected.
+- **UID 10101 is unused:** by no container, no user or group (`getent` prints only `getent done`), and no file under `/opt` or the Docker volumes.
 - **Compose 2.30 or later** (`format: raw`), and `1` for `--no-env-resolution`. **Docker Engine 25.0 or later**, for the healthcheck's `--start-interval` ([Dockerfile reference](https://docs.docker.com/reference/dockerfile/), checked 10 Dec 2026).
 - **No** network `nomisod_access` or `nomisod_egress`, **no** `/opt/nomisod`, **no** `nomisod:` image (`0`), and **no** DNS answer for `$NOMISOD_HOST`.
 - **Memory and disk:** room for a 512 MB container in `free -m`'s available column, and at least 2 GB free on the disk that holds `/var/lib/docker` and `/opt`.
@@ -212,7 +188,6 @@ Requirements. **If anything differs, stop and re-plan.**
 - **Architecture:** `x86_64` builds with `--platform linux/amd64` in step 2; `aarch64` with `linux/arm64`.
 - `curl` exists on the server (for `ipcheck.sh`).
 - Record the Caddy version, and whether the Caddyfile's global options set `trusted_proxies`, `client_ip_headers` or a `proxy_protocol` listener wrapper. Our block does not depend on the first two. A PROXY protocol wrapper would change what `remote_ip` sees, so stop and re-plan if there is one.
-- The M0 stub's container `nomiso-nomiso-1` is **Exited** and stays so.
 
 ### 1. Baseline
 
@@ -225,7 +200,7 @@ diff /tmp/nomisod-check-before.txt /tmp/nomisod-check-before2.txt
 grep -c -e '^proxy-networks' -e '^server-check ok' /tmp/nomisod-check-before.txt
 ```
 
-The `grep` must print `2`, and neither file may contain `SERVER-CHECK-FAILED`. The `nomiso` (stub) and `nomisod` lines show whatever Cloudflare answers for a stopped or unknown host; they must just stay the same until their step.
+The `grep` must print `2`, and neither file may contain `SERVER-CHECK-FAILED`. The `nomisod` line shows whatever Cloudflare answers for an unknown host; it must stay the same until step 11. `check.sh` also prints a `nomiso` line for the original host's M0 stub and needs `NOMISO_HOST` set: on a host without the stub, set it to the same name as `NOMISOD_HOST`.
 
 After every later step:
 
@@ -234,7 +209,7 @@ After every later step:
 diff /tmp/nomisod-check-before.txt /tmp/nomisod-check-after.txt
 ```
 
-### 2. Build the image on the Mac (no server change)
+### 2. Build the image on the workstation (no server change)
 
 From a clean checkout of the commit to deploy. Use the platform from step 0.
 
@@ -297,26 +272,28 @@ EOF
 
 Expect `1` from the `grep`, `600 root config.env`, and `data` owned by `10101`.
 
+This writes the public URL, the sender, empty model lines and the bucket. Add any other setting on the server with an editor, one `NAME=value` per line, no quotes ([configuration.md](configuration.md)): for example `NOMISO_ORG_NAME`, `NOMISO_TIMEZONE` and `NOMISO_MEETINGS`; for SMTP, `NOMISO_MAIL_PROVIDER=smtp` and the `NOMISO_SMTP_*` settings. With Resend nothing more is needed: a Resend key and a sender select it. On a server upgraded from before organization profiles, leave the profile settings empty to keep its texts ([examples/playable](../examples/playable/)).
+
 Rollback: `remote <<< 'rm -rf /opt/nomisod'`
 
-### 5. Secrets (person; the agent never sees them)
+### 5. Secrets (by hand)
 
-Have ready: the R2 replication token's Access Key ID and Secret Access Key (A), the Resend sending key (B), and, if you use one, the heartbeat URL. Keep them out of every AI chat.
+Have ready the values you use, and keep them out of every AI chat: the R2 replication token's Access Key ID and Secret Access Key (A), the Resend sending key or the SMTP password (B), an LLM provider key if you turn jobs on now (C), and, if you use one, the heartbeat URL.
 
-In **your own** Terminal window, `ssh` to the server (the `SERVER` value in your private `site.env`). Then, on the server, in `bash`:
+In **your own** terminal window, `ssh` to the server (the `SERVER` value in your private `site.env`). Then, on the server, in `bash`:
 
 ```sh
 umask 077
-for v in RESEND_API_KEY ANTHROPIC_API_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY NOMISO_BACKUP_HEARTBEAT_URL; do
+for v in RESEND_API_KEY NOMISO_SMTP_PASSWORD ANTHROPIC_API_KEY OPENAI_API_KEY GEMINI_API_KEY R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY NOMISO_BACKUP_HEARTBEAT_URL; do
   read -rsp "$v (Enter for none): " x; echo >&2; printf '%s=%s\n' "$v" "$x"
 done > /opt/nomisod/secrets.env
 unset x
 exit
 ```
 
-Press Enter for `ANTHROPIC_API_KEY` (not yet approved), and for `RESEND_API_KEY` if the domain is not verified yet. Nothing is echoed, and the values never appear in a command line or in shell history.
+These are the eight names in `secrets.env.example`. Press Enter for each one you do not use: the mail you don't use, and every LLM key until you turn the jobs on. Nothing is echoed, and the values never appear in a command line or in shell history.
 
-Check from the Mac. This prints the file's mode and owner, and for each name only `set` or `empty`:
+Check from the workstation. This prints the file's mode and owner, and for each name only `set` or `empty`:
 
 ```sh
 remote <<'EOF'
@@ -360,7 +337,7 @@ Expect:
 - `databases`: `/var/lib/nomiso/nomiso.db` with replica `s3`, and **no** "unrecognized or duplicate key" warning;
 - `ltx`: only its header line (`level min_txid max_txid size created`). This proves the endpoint, bucket and token can be read, and that the bucket's `nomiso/` prefix is empty.
 
-If `ltx` lists files, the bucket already holds a backup: **stop**. Either the bucket is wrong, or this is a recovery, and [Real recovery](BACKUP.md#real-recovery-the-live-server-is-lost) applies. One exception: if you are repeating this step after rolling back step 8, the files are that first start's backup, from before any founder was added. Then either go on (step 8 restores it, which is harmless), or have the user delete the `nomiso/` prefix in the R2 dashboard first to start empty. If it errors (access denied, no such bucket, a DNS or TLS error), fix `config.env` or the token before step 8.
+If `ltx` lists files, the bucket already holds a backup: **stop**. Either the bucket is wrong, or this is a recovery, and [Real recovery](BACKUP.md#real-recovery-the-live-server-is-lost) applies. One exception: if you are repeating this step after rolling back step 8, the files are that first start's backup, from before anyone was added. Then either go on (step 8 restores it, which is harmless), or delete the `nomiso/` prefix in the R2 dashboard first to start empty. If it errors (access denied, no such bucket, a DNS or TLS error), fix `config.env` or the token before step 8.
 
 `docker compose run` creates the project's `nomisod_egress` network here. No container stays.
 
@@ -384,7 +361,8 @@ Expect:
 - `nomisod-nomisod-1 Up … (healthy)`;
 - `no backup found, starting fresh`, then `replicating to` with `type=s3`, and no `sync error`;
 - `nomisod <rev> listening on :8080`, and **no** `NOMISO_CLIENT_IP_HEADER is not set` warning;
-- `llm: ANTHROPIC_API_KEY not set` (expected for now), and a `mail:` line only if Resend is not set yet;
+- a `mail:` line naming Resend or SMTP (`mail: disabled` means no mail setting was found, so nobody can sign in yet);
+- with no LLM key: `llm: ANTHROPIC_API_KEY not set and no NOMISO_LLM_PROVIDER; nothing is sent to a model and LLM jobs will fail (docs/models.md)`;
 - on an upgraded server, once: `jobs: N queued digest, meeting brief or correction notice jobs retired; nothing was sent`. Nōmiso no longer emails digests or briefs;
 - `{"status":"ok","version":"<rev>"}`;
 - files in `data` owned by `10101`;
@@ -429,7 +407,7 @@ cp -p "$PROXY_DIR/$PROXY_OVERRIDE" /opt/nomisod/backups/$TS/override.yaml
 EOF
 ```
 
-The new version is the live file with exactly these additions, next to the stub's `nomiso_access` entries. The agent writes the exact text after reading the file in step 0.
+The new version is the live file with exactly these additions, next to its existing entries. Write the exact text after reading the file in step 0.
 
 ```yaml
 services:
@@ -483,7 +461,7 @@ cat /opt/nomisod/backups/$TS/override.yaml > "$PROXY_DIR/$PROXY_OVERRIDE"
 EOF
 ```
 
-### 10. DNS record (person, in Cloudflare)
+### 10. DNS record (by hand, in Cloudflare)
 
 In the zone that holds `$NOMISOD_HOST`, add:
 
@@ -600,21 +578,19 @@ Expect:
 - in the diff, only the expected lines: the `nomisod` line now `200`, the new container, `nomisod_access` in `proxy-networks`;
 - `ipcheck PASS`, with step 3 at 429 or 403. Record the result for the client-IP decision.
 
-`/mcp` itself answers 404 until PR 4 (the MCP endpoint) is merged and deployed.
 
-### 13. The founders (person, on the server shell)
+### 13. The first admin (by hand, on the server shell)
 
-`nomisod admin` is the only way to add people (PRD section 9). Run it only now: the first start has run, so the restore-first rule is kept. In **your own** `ssh` session, type each address yourself; never in a chat or a commit:
+There is no sign-up page. The first admin is added on the server; everyone else is invited from `/admin` ([admin.md](admin.md)). Run it only now: the first start has run, so the restore-first rule is kept. In **your own** `ssh` session, type the address yourself; never in a chat or a commit:
 
 ```sh
 cd /opt/nomisod
-docker compose exec nomisod nomisod admin person add tushar <tushar's sign-in address>
-docker compose exec nomisod nomisod admin person add akshay <akshay's sign-in address>
-docker compose exec nomisod nomisod admin person add akhil <akhil's sign-in address>
-docker compose exec nomisod nomisod admin person list
+docker compose exec nomisod nomisod admin bootstrap <name> <your sign-in address>
 ```
 
-Litestream replicates these writes like any other. From the Mac, the agent checks only the count:
+`<name>` is a short name shown on your entries (a-z, 0-9 and `-`). The command works only while there is no admin. On a server upgraded from before admins existed, make an existing person an admin instead: `docker compose exec nomisod nomisod admin person admin <name>`.
+
+Litestream replicates these writes like any other. From the workstation, check only the count:
 
 ```sh
 remote <<'EOF'
@@ -622,16 +598,16 @@ cd /opt/nomisod && docker compose exec -T nomisod nomisod admin person list </de
 EOF
 ```
 
-Expect `3`.
+Expect `1`. After step 14, sign in, open `https://<NOMISOD_HOST>/admin` and invite the team.
 
-### 14. A sign-in email (person)
+### 14. A sign-in email (by hand)
 
-Needs B (the verified domain), `RESEND_API_KEY` and `NOMISO_MAIL_FROM`. If the key was left empty in step 5, set it first ([Change one secret](#change-one-secret)).
+Needs B: for Resend, the verified domain, `RESEND_API_KEY` and `NOMISO_MAIL_FROM`; for SMTP, the settings in `config.env` and `NOMISO_SMTP_PASSWORD`. If the secret was left empty in step 5, set it first ([Change one secret](#change-one-secret)).
 
 1. Open `https://<NOMISOD_HOST>/signin` and type your own address.
 2. The mail arrives from `NOMISOD_MAIL_FROM`, with a link and a 6-digit code. In the mail client's "show original", SPF and DKIM pass.
 3. Use the code, or open the link in the same browser. You are signed in.
-4. From the Mac, check the log. A successful sign-in logs nothing; a failed send logs `signin: sending sign-in <n> failed: …`. No link or code is ever logged:
+4. From the workstation, check the log. A successful sign-in logs nothing; a failed send logs `signin: sending sign-in <n> failed: …`. No link or code is ever logged:
 
    ```sh
    remote <<'EOF'
@@ -674,29 +650,29 @@ IN
 EOF
 ```
 
-Expect `post-restore integrity check passed`, `ok`, `fts ok` and `3`.
+Expect `post-restore integrity check passed`, `ok`, `fts ok` and the number of people (`1` right after step 13).
 
-The timed restore drill into a fresh server (PRD 11.5, an M1 exit) is separate: [BACKUP.md](BACKUP.md#restore-drill-into-a-fresh-server).
+The timed restore drill into a fresh server is separate: [BACKUP.md](BACKUP.md#restore-drill-into-a-fresh-server).
 
-## Later: turn on LLM jobs
+## Turn on LLM jobs (optional)
 
-Only after the user approves live calls that spend money (PR 6). Pick the model per job kind (PRD 7.3, PRD 19 question 8) and the token caps (PRD 15). On the server, edit the `NOMISO_LLM_MODEL_*` lines in `/opt/nomisod/config.env` and add `NOMISO_LLM_DAILY_TOKENS`, any `NOMISO_LLM_DAILY_TOKENS_<KIND>` and `NOMISO_LLM_PRICES` lines (formats and the 10 Dec 2026 prices in `deploy/nomisod/config.env.example`). Then set `ANTHROPIC_API_KEY` as in [Change one secret](#change-one-secret), then:
+Calls cost money. Pick a provider and a model per job kind ([models.md](models.md)), and the token caps. On the server, edit `/opt/nomisod/config.env`: set `NOMISO_LLM_PROVIDER`, the `NOMISO_LLM_MODEL_*` lines for the kinds you want on, and optionally `NOMISO_LLM_DAILY_TOKENS`, any `NOMISO_LLM_DAILY_TOKENS_<KIND>` and `NOMISO_LLM_PRICES` (formats in `deploy/nomisod/config.env.example`). Then set the provider's key as in [Change one secret](#change-one-secret), then:
 
 ```sh
 remote <<< 'cd /opt/nomisod && docker compose up -d --wait --wait-timeout 180 && docker compose logs --no-log-prefix --since 2m | grep llm:'
 ```
 
-Expect `llm: Claude API configured; models …` and `llm: daily token cap …; prices for …`. If a cap or price value does not parse, `nomisod` does not start and the log names the variable.
+Expect a line such as `llm: Claude API configured; models …`, a `llm: daily token cap …` line, and one saying which job kinds are on. If a setting does not parse, `nomisod` does not start and the log names the variable.
 
-The weekly cost (PRD 18) from `llm_usage`, with the caps and prices of the running container:
+The weekly token use and cost from `llm_usage`, with the caps and prices of the running container:
 
 ```sh
 remote <<< 'cd /opt/nomisod && docker compose exec -T nomisod nomisod admin usage -days 7 </dev/null'
 ```
 
-## Later: the M1 connector
+## Connect assistants
 
-Waits for PR 4 (`/mcp`) to be merged and deployed ([New version](#new-version)). Then each founder adds `https://<NOMISOD_HOST>/mcp` as a connector in Claude and in ChatGPT and signs in, which repeats the OAuth handshake against the M1 server (PRD 9.2). Send the URL privately.
+Send your team the server's address. Each person signs in once, then adds `https://<NOMISOD_HOST>/mcp` to Claude or ChatGPT, and optionally installs the `nomiso` CLI ([connectors.md](connectors.md)).
 
 ## Day to day
 
@@ -730,7 +706,7 @@ Copy the new `compose.yaml` first if it changed. The health check shows the new 
 
 ### Change one secret
 
-Person, on the server, in `bash`:
+By hand, on the server, in `bash`:
 
 ```sh
 cd /opt/nomisod && umask 077
@@ -741,7 +717,7 @@ unset x
 docker compose up -d --wait --wait-timeout 180
 ```
 
-`up -d` recreates the container when an env file changed; Litestream stops cleanly first. Check it from the Mac with the `stat` and `awk` lines from step 5.
+`up -d` recreates the container when an env file changed; Litestream stops cleanly first. Check it from the workstation with the `stat` and `awk` lines from step 5.
 
 ### Cloudflare ranges
 
@@ -752,7 +728,7 @@ docker compose up -d --wait --wait-timeout 180
 
 ## Remove it all
 
-Run in this order, after `. deploy/nomisod/remote.sh` and `TS=$(date -u +%Y%m%d-%H%M%S)`. **Never delete `nomisod_access` while the proxy's override still names it**: Compose would fail on the missing network the next time it starts the proxy. The M0 stub's block, network and override entry are not touched.
+Run in this order, after `. deploy/nomisod/remote.sh` and `TS=$(date -u +%Y%m%d-%H%M%S)`. **Never delete `nomisod_access` while the proxy's override still names it**: Compose would fail on the missing network the next time it starts the proxy. Other apps' Caddy blocks, networks and override entries are not touched.
 
 **1. Stop `nomisod`.** Litestream syncs the last writes to R2 as it stops:
 
@@ -792,7 +768,7 @@ docker exec "$proxy" caddy reload --config /etc/caddy/Caddyfile
 EOF
 ```
 
-**3. Delete the DNS record** in Cloudflare (person).
+**3. Delete the DNS record** in Cloudflare (by hand).
 
 **4. Take the network out of the override.** Build the candidate, show the diff and validate it:
 
@@ -847,13 +823,13 @@ EOF
 remote <<< 'rm -rf /opt/nomisod'
 ```
 
-**8. The rest is the user's choice:** the R2 bucket and its tokens, the Resend domain and its DNS records, and the Resend key.
+**8. The rest is your choice:** the R2 bucket and its tokens, the mail domain, its DNS records and its key or password, and any LLM key.
 
 **9. Run the check and diff it against the baseline.**
 
 ## What has been tested
 
-On 10 Dec 2026, on a Mac (Docker 29.10.1, Compose 5.8.1, Caddy 2.11.9 image), locally only:
+On 10 Dec 2026, on a Mac workstation (Docker 29.10.1, Compose 5.8.1, Caddy 2.11.9 image), locally only:
 
 - `docker compose -f deploy/nomisod/compose.yaml config --quiet` with the example env files: valid. Comment lines are skipped, and a value with `$`, quotes and `#` arrives in the container unchanged.
 - `docker buildx build` for `linux/arm64` and, cross-built, `linux/amd64`: both succeed, about 77 and 81 MB. The Litestream checksum is checked (`… .tar.gz: OK`), and a wrong checksum fails the build. In the image: UID 10101, Litestream 0.5.20, `sqlite3` with FTS5, CA certificates.
@@ -872,22 +848,19 @@ On 10 Dec 2026, on a Mac (Docker 29.10.1, Compose 5.8.1, Caddy 2.11.9 image), lo
 
 Found and fixed during the runs:
 - `COPY --chmod=0444` gave the directory it created mode 0444 too, so Litestream could not read its config. The Dockerfile now creates `/etc/nomiso` first.
-- Inside a `remote` script, `docker compose run` and `exec` swallowed the rest of the script from standard input, so later lines silently did not run. Each now ends with `</dev/null` (see the rules above). The M0 stub's runbook has one such line (`deploy/vps/README.md`, step 5: the `exec … wget` followed by `ls -l data`); it was not changed here.
+- Inside a `remote` script, `docker compose run` and `exec` swallowed the rest of the script from standard input, so later lines silently did not run. Each now ends with `</dev/null` (see the rules above). The M0 stub's runbook (`deploy/vps/README.md`, step 5) has one such line; it was not changed.
+
+**Changed since that run, not re-run:** the secrets loop in step 5 (now all eight names in `secrets.env.example`), step 13 (`admin bootstrap` in place of `admin person add`), and the expected log lines of step 8, which now follow the current code.
 
 **Not tested:** anything on the real server; R2, Resend and Cloudflare for real, including whether Cloudflare replaces a `CF-Connecting-IP` that a visitor sends (`ipcheck.sh` step 3 is the first real test); `remote.sh`, `check.sh` and `ipcheck.sh` against a real host (they only passed `sh -n`, under macOS `sh` and Ubuntu's `dash`); the 60 s stop grace under load; the server's own Caddy version (the local test used the 2.11.9 image); Docker or Compose versions older than the ones above.
 
-## What waits on the user
+## Decisions for the operator
 
-1. Confirm the client-IP choice (option C) or pick A.
-2. The R2 bucket, tokens and lifecycle rule (A).
-3. The Resend domain, its DNS records and a sending key (B).
-4. The private `site.env` additions: `NOMISOD_HOST`, `NOMISOD_MAIL_FROM`, `R2_BUCKET`, `R2_ENDPOINT`.
-5. The go-ahead for each server step, 3 to 15.
-6. Typing the secrets on the server (step 5).
-7. The Cloudflare DNS record (step 10).
-8. Adding the three founders (step 13) and a real sign-in email (step 14).
-9. Later: approving live Claude API calls and the model names; the M1 connector in Claude and ChatGPT after PR 4; the timed restore drill (BACKUP.md).
-10. PRD 19, question 5: whether Cloudflare, which terminates TLS and so sees bearer tokens, may stay in front once real data arrives.
+1. Client IP: keep option C, or choose A ([Client IP](#client-ip)).
+2. Cloudflare in front: it terminates TLS, so it sees sign-in links, codes and bearer tokens. Decide whether that is acceptable, and whether to add Authenticated Origin Pulls.
+3. Mail: SMTP or Resend, and its DNS records (B).
+4. Backups: the R2 bucket, its tokens and lifecycle rule (A), the weekly restore check (step 15) and a timed restore drill ([BACKUP.md](BACKUP.md)).
+5. LLM jobs: whether to turn them on, which provider and models, and the caps ([Turn on LLM jobs](#turn-on-llm-jobs-optional)).
 
 ## Sources
 

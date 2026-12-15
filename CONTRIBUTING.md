@@ -19,7 +19,7 @@ Without any configuration, `nomisod` sends no email and calls no model. Two vari
 - `NOMISO_DEV_MAILDIR=<dir>` writes sign-in emails to files in that directory.
 - `NOMISO_DEV_LLM_REPLAY=<dir>` replays recorded model outputs.
 
-See the variables table in [`docs/DEPLOY.md`](docs/DEPLOY.md). Neither variable is ever set on a server.
+See [`docs/configuration.md`](docs/configuration.md). Neither variable is ever set on a server.
 
 ## Project layout
 
