@@ -2,8 +2,6 @@ package jobs
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -11,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tushardhara/nomiso/internal/llm"
-	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -46,53 +42,6 @@ func TestParseMeetings(t *testing.T) {
 		if ms, err := ParseMeetings(in); err == nil || !strings.Contains(err.Error(), EnvMeetings) {
 			t.Errorf("ParseMeetings(%q) = %v, %v; want an error naming %s", in, ms, err, EnvMeetings)
 		}
-	}
-}
-
-// The brief is due 30 minutes before each meeting, in India time, across
-// midnight and the end of the week.
-func TestMeetingSchedule(t *testing.T) {
-	loc := kolkata(t)
-	ist := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, loc) }
-	ms, err := ParseMeetings("thu 10:00, mon 00:15")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sc := ms.Schedule(loc)
-	if sc.Kind != KindMeetingBrief {
-		t.Fatalf("kind = %q", sc.Kind)
-	}
-	// 10 Dec 2026 is a Thursday; 14 Dec a Monday.
-	for _, c := range []struct{ now, want time.Time }{
-		{ist(10, 9, 29), ist(6, 23, 45)}, // before Thursday's brief: Monday's, due Sunday 23:45
-		{ist(10, 9, 30), ist(10, 9, 30)},
-		{ist(10, 12, 0), ist(10, 9, 30)},
-		{ist(13, 23, 44), ist(10, 9, 30)},
-		{ist(13, 23, 45), ist(13, 23, 45)}, // Monday 00:15's brief, the day before
-		{ist(14, 0, 15), ist(13, 23, 45)},
-		{ist(17, 9, 30), ist(17, 9, 30)},
-	} {
-		for _, now := range []time.Time{c.now, c.now.UTC()} {
-			if got := sc.Last(now); !got.Equal(c.want) {
-				t.Errorf("Last(%v) = %v, want %v", now, got.In(loc), c.want)
-			}
-		}
-	}
-	if !ist(10, 9, 30).Equal(briefDue) {
-		t.Fatalf("briefDue = %v", briefDue.In(loc))
-	}
-	for _, c := range []struct{ now, want time.Time }{
-		{ist(10, 9, 0), ist(10, 10, 0)},
-		{ist(10, 10, 0), ist(10, 10, 0)}, // a meeting starting now is next
-		{ist(10, 10, 1), ist(14, 0, 15)},
-		{ist(14, 0, 16), ist(17, 10, 0)},
-	} {
-		if got, ok := ms.Next(c.now, loc); !ok || !got.Equal(c.want) {
-			t.Errorf("Next(%v) = %v, %v; want %v", c.now, got.In(loc), ok, c.want)
-		}
-	}
-	if _, ok := Meetings(nil).Next(ist(10, 9, 0), loc); ok {
-		t.Error("no meetings has a next meeting")
 	}
 }
 
@@ -172,22 +121,16 @@ func seedWeek(e *env) week {
 
 func itoa(id int64) string { return strconv.FormatInt(id, 10) }
 
-// The template brief: PRD 14's parts, every line citing its entries, the
-// first reaching back 7 days; never a draft, a withdrawn entry, detail or
-// anything from a capture. One email per person, keyed per recipient.
+// The template a stored brief is made again with after a withdrawal
+// (CorrectedDigestRender): PRD 14's parts, every line citing its entries,
+// never a draft, a withdrawn entry, detail or anything from a capture.
 func TestBriefTemplate(t *testing.T) {
 	e := newEnv(t)
 	w := seedWeek(e)
-	fake := &mail.Fake{}
 	e.clock.Set(briefDue.Add(time.Minute))
-	res, err := e.digester(fake).RunBrief(context.Background(), briefDue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dg := res.Digest
-	if !res.Created || res.Late || res.Sent != 3 || dg.Kind != store.DigestMeeting || dg.Synthesis != DigestSynthesis ||
-		dg.PeriodStart != ts(briefDue.Add(-MeetingFirstPeriod)) || dg.PeriodEnd != ts(briefDue) || dg.DeliveredAt == "" {
-		t.Fatalf("result = %+v", res)
+	dg := e.storeTemplate(store.DigestMeeting, briefDue, 7*24*time.Hour)
+	if dg.PeriodStart != ts(briefDue.Add(-7*24*time.Hour)) || dg.PeriodEnd != ts(briefDue) {
+		t.Fatalf("brief = %+v", dg)
 	}
 	golden(t, "brief_template.golden", dg.BodyMD)
 	// The period's entries, and the earlier entry the replaced-finding line
@@ -202,370 +145,8 @@ func TestBriefTemplate(t *testing.T) {
 			t.Errorf("brief contains %q", bad)
 		}
 	}
-	sent := fake.Sent()
-	if got := recipients(sent); !slices.Equal(got, []string{"ada@example.com", "bo@example.com", "cy@example.com"}) {
-		t.Fatalf("sent to %v", got)
-	}
-	for _, m := range sent {
-		if m.Subject != "Nōmiso meeting brief, Thu 10 Dec 2026, 10:00" || m.Text != dg.BodyMD ||
-			m.IdempotencyKey != DigestKey(store.DigestMeeting, ts(briefDue), m.To) ||
-			!strings.HasPrefix(m.IdempotencyKey, "nomiso-digest/meeting/") {
-			t.Fatalf("message = %+v", m)
-		}
-	}
-	// The daily digest of the same day keeps its own keys and period.
-	if DigestKey(store.DigestDaily, ts(briefDue), "ada@example.com") == DigestKey(store.DigestMeeting, ts(briefDue), "ada@example.com") {
-		t.Fatal("a brief and a digest share an idempotency key")
-	}
-}
-
-// Scheduled from NOMISO_MEETINGS: each brief is made once and each person
-// gets it exactly once, a failed send retried with the stored text; the
-// next brief starts where this one ended.
-func TestBriefScheduledExactlyOnce(t *testing.T) {
-	e := newEnv(t)
-	seedWeek(e)
-	ms, err := ParseMeetings("thu 10:00, mon 10:00")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rs := &resendLike{fail: map[string]int{"bo@example.com": 1}}
-	e.q.Handle(KindMeetingBrief, e.digester(rs).HandleBrief)
-	sched := e.scheduler(ms.Schedule(kolkata(t)))
-
-	e.clock.Set(briefDue.Add(30 * time.Second))
-	ids := e.schedule(sched)
-	if len(ids) != 1 {
-		t.Fatalf("scheduled %v", ids)
-	}
-	e.runOnce()
-	if j := e.job(ids[0]); j.State != "queued" || !strings.Contains(j.LastError, "to bo") {
-		t.Fatalf("job after a failed send = %+v", j)
-	}
-	if again := e.schedule(sched); len(again) != 0 {
-		t.Fatalf("scheduled again: %v", again)
-	}
-	e.clock.Advance(Backoff(1))
-	e.runOnce()
-	if j := e.job(ids[0]); j.State != "done" {
-		t.Fatalf("job = %+v", j)
-	}
-	if got := recipients(rs.delivered); !slices.Equal(got, []string{"ada@example.com", "cy@example.com", "bo@example.com"}) {
-		t.Fatalf("delivered to %v", got)
-	}
-	// Three tries, then three again: the repeats to ada and cy carry the same
-	// key and text, so Resend sends nothing (resendLike), and bo's retry is
-	// the message that failed.
-	if len(rs.attempts) != 6 || rs.attempts[1] != rs.attempts[4] || rs.attempts[0] != rs.attempts[3] {
-		t.Fatalf("attempts = %+v", rs.attempts)
-	}
-
-	// Monday's brief covers Thursday 09:30 onwards.
-	mon := time.Date(2026, 12, 14, 4, 0, 0, 0, time.UTC) // 09:30 India time
-	e.clock.Set(mon.Add(time.Minute))
-	ids = e.schedule(sched)
-	e.runOnce()
-	if j := e.job(ids[0]); j.State != "done" {
-		t.Fatalf("Monday's job = %+v", j)
-	}
-	next, err := e.st.DigestByEnd(context.Background(), store.DigestMeeting, mon)
-	if err != nil || next.PeriodStart != ts(briefDue) || next.Synthesis != DigestSynthesis || len(next.EntryIDs) != 0 {
-		t.Fatalf("Monday's brief = %+v, %v", next, err)
-	}
-	if !strings.HasSuffix(DigestSubject(next, kolkata(t)), ": nothing new") {
-		t.Fatalf("subject = %q", DigestSubject(next, kolkata(t)))
-	}
-	if len(rs.delivered) != 6 {
-		t.Fatalf("delivered %d messages, want 3 per brief", len(rs.delivered))
-	}
-}
-
-// A brief is no use once its meeting has started: one with nothing stored
-// is skipped (setting NOMISO_MEETINGS, or a server down at 09:30, never
-// mails a brief for a meeting already under way). One stored in time is
-// still delivered on a retry, so everyone gets the same text.
-func TestBriefLateIsSkipped(t *testing.T) {
-	e := newEnv(t)
-	seedWeek(e)
-	fake := &mail.Fake{}
-	d := e.digester(fake)
-	ctx := context.Background()
-
-	e.clock.Set(thu10)
-	res, err := d.RunBrief(ctx, briefDue)
-	if err != nil || !res.Late || res.Created || len(fake.Sent()) != 0 {
-		t.Fatalf("late brief = %+v, %v; sent %d", res, err, len(fake.Sent()))
-	}
-	if _, err := e.st.LatestDigest(ctx, store.DigestMeeting); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("a late brief was stored: %v", err)
-	}
-	if !strings.Contains(e.logs.String(), "skipped: its meeting started at") {
-		t.Fatalf("logs = %s", e.logs)
-	}
-
-	// Stored at 09:59, every send failed; the retry after 10:00 delivers it.
-	e.clock.Set(thu10.Add(-time.Minute))
-	failing := &resendLike{fail: map[string]int{"ada@example.com": 1, "bo@example.com": 1, "cy@example.com": 1}}
-	if _, err := e.digester(failing).RunBrief(ctx, briefDue); err == nil {
-		t.Fatal("failed sends were not an error")
-	}
-	e.clock.Set(thu10.Add(5 * time.Minute))
-	res, err = e.digester(failing).RunBrief(ctx, briefDue)
-	if err != nil || res.Late || res.Created || res.Sent != 3 {
-		t.Fatalf("retry after the start = %+v, %v", res, err)
-	}
-
-	// The daily digest is never late: a missed 20:00 is caught up.
-	e.clock.Set(day(3))
-	if res, err := d.Run(ctx, e1); err != nil || res.Late || !res.Created {
-		t.Fatalf("late daily digest = %+v, %v", res, err)
-	}
-}
-
-// briefRecording records output for the brief (or digest) the store would
-// build now for nd, and returns the input it was recorded against.
-func (e *env) record(dir string, nd store.NewDigest, output string) store.DigestInput {
-	e.t.Helper()
-	in, err := e.st.PeekDigest(context.Background(), nd)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	raw, err := digestWriteInput(in, kolkata(e.t))
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	if _, err := llm.SaveRecording(dir, llm.Digest, raw, llm.Usage{Model: "test-model-digest", InTokens: 4_000, OutTokens: 600},
-		json.RawMessage(output)); err != nil {
-		e.t.Fatal(err)
-	}
-	return in
-}
-
-func (e *env) writer(dir string) func(context.Context, store.DigestInput) (string, error) {
-	return (&DigestWriter{LLM: &llm.Fake{Dir: dir, Usage: e.st}, Zone: kolkata(e.t)}).Write
-}
-
-func cites(ids ...int64) string {
-	b, _ := json.Marshal(ids)
-	return string(b)
-}
-
-var briefNew = store.NewDigest{Kind: store.DigestMeeting, End: briefDue, FirstPeriod: MeetingFirstPeriod}
-
-// The LLM brief: what the model sees (shared entries only, an understanding
-// without the withdrawn entry's sentence, earlier entries by title), every
-// point cited, the capture status added by the server, and entry_ids that
-// include the earlier entries it cites.
-func TestBriefWrittenByLLM(t *testing.T) {
-	e := newEnv(t)
-	w := seedWeek(e)
-	dir := t.TempDir()
-	e.clock.Set(briefDue.Add(time.Minute))
-	in := e.record(dir, briefNew, `{"sections": [
-		{"heading": "Progress by person", "points": [
-			{"text": "Ada proposed keeping everything in one SQLite file and measured 1,200 reads a second.", "citations": `+cites(w.wal, w.decision)+`},
-			{"text": "Bo hit lock errors at 50 writers and asked whether Postgres is needed.", "citations": `+cites(w.locks, w.question)+`},
-			{"text": "Cy found Safari now stores 1 GB offline.", "citations": `+cites(w.safari)+`}]},
-		{"heading": "Assumptions that changed", "points": [
-			{"text": "The 1 GB result replaces the earlier 500 MB one.", "citations": `+cites(w.safari, w.oldSafari)+`}]},
-		{"heading": "Contradictions and duplicate work", "points": [
-			{"text": "The lock errors may contradict the read numbers; the AI proposed the link.", "citations": `+cites(w.locks, w.wal)+`}]},
-		{"heading": "Blocked threads", "points": [
-			{"text": "Offline mode is blocked.", "citations": `+cites(w.safari)+`}]},
-		{"heading": "Decisions needed", "points": [
-			{"text": "One SQLite file is a proposed decision nobody has confirmed.", "citations": `+cites(w.decision)+`}]},
-		{"heading": "Proposed agenda", "points": [
-			{"text": "Settle storage given the write limits.", "citations": `+cites(w.decision, w.locks)+`},
-			{"text": "Unblock offline mode.", "citations": `+cites(w.safari)+`}]}]}`)
-
-	raw, err := digestWriteInput(in, kolkata(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{w.draftTitle, w.goneTitle, "A claim from a withdrawn entry", w.detailText, w.rawText,
-		"SOURCE-REF-TEXT", "@example.com", `"id":` + itoa(w.draft) + `,`, `"id":` + itoa(w.gone) + `,`} {
-		if strings.Contains(string(raw), bad) {
-			t.Errorf("the model's input contains %q:\n%s", bad, raw)
-		}
-	}
-	for _, good := range []string{"One SQLite file is proposed.", "Safari stores 500 MB offline", "Reads scale, writes do not.",
-		"measured SQLite under different loads", `"state":"blocked"`} {
-		if !strings.Contains(string(raw), good) {
-			t.Errorf("the model's input lacks %q:\n%s", good, raw)
-		}
-	}
-
-	d := e.digester(&mail.Fake{})
-	d.Write = e.writer(dir)
-	res, err := d.RunBrief(context.Background(), briefDue)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dg := res.Digest
-	if dg.Synthesis != DigestSynthesisLLM || res.Sent != 3 {
-		t.Fatalf("result = %+v", res)
-	}
-	golden(t, "brief_llm.golden", dg.BodyMD)
-	if !slices.Contains(dg.EntryIDs, w.oldSafari) || slices.Contains(dg.EntryIDs, w.draft) || slices.Contains(dg.EntryIDs, w.gone) {
-		t.Fatalf("entry_ids = %v", dg.EntryIDs)
-	}
-}
-
-// The LLM daily digest goes through the same writer: its own instructions,
-// cited points, and the template's capture status.
-func TestDigestWrittenByLLM(t *testing.T) {
-	e := newEnv(t)
-	p := addPeople(e, "ada", "bo")
-	first := p.share("ada", "Cache hit rate rose", e1.Add(-2*time.Hour))
-	second := p.share("bo", "Cold starts take 4 seconds", e1.Add(-time.Hour))
-	p.capture("bo", "claude-code", "explicit", e1.Add(-time.Hour), "", "")
-	dir := t.TempDir()
-	e.record(dir, store.NewDigest{Kind: store.DigestDaily, End: e1, FirstPeriod: DigestFirstPeriod}, `{"sections": [
-		{"heading": "Other entries", "points": [
-			{"text": "Ada saw the cache hit rate rise.", "citations": `+cites(first)+`},
-			{"text": "Bo measured cold starts at 4 seconds.", "citations": `+cites(second)+`}]},
-		{"heading": "Who contributed", "points": [
-			{"text": "Ada and bo each shared one finding.", "citations": `+cites(second, first, first)+`}]}]}`)
-	d := e.digester(&mail.Fake{})
-	calls := 0
-	write := e.writer(dir)
-	d.Write = func(ctx context.Context, in store.DigestInput) (string, error) { calls++; return write(ctx, in) }
-	e.clock.Set(e1.Add(time.Minute))
-	res := e.runDigest(d, e1)
-	if res.Digest.Synthesis != DigestSynthesisLLM || calls != 1 {
-		t.Fatalf("result = %+v, %d calls", res, calls)
-	}
-	golden(t, "digest_llm.golden", res.Digest.BodyMD)
-	// A retry sends what was stored and writes nothing.
-	if res := e.runDigest(d, e1); res.Created || calls != 1 {
-		t.Fatalf("retry = %+v, %d calls", res, calls)
-	}
-}
-
-// Every way the written text can fail the citation check sends the labelled
-// template; none of the rejected text is stored or sent.
-func TestDigestWrittenCitationsChecked(t *testing.T) {
-	for name, c := range map[string]struct {
-		points func(w week) string
-		reason string
-	}{
-		"unknown entry": {func(w week) string { return `{"text": "INVENTED-TEXT.", "citations": [999]}` },
-			"its citations did not pass the server's check"},
-		"a draft": {func(w week) string { return `{"text": "INVENTED-TEXT.", "citations": ` + cites(w.wal, w.draft) + `}` },
-			"its citations did not pass the server's check"},
-		"withdrawn": {func(w week) string { return `{"text": "INVENTED-TEXT.", "citations": ` + cites(w.gone) + `}` },
-			"its citations did not pass the server's check"},
-		"cited in its text": {func(w week) string {
-			return `{"text": "INVENTED-TEXT as #` + itoa(w.wal) + ` says.", "citations": ` + cites(w.wal) + `}`
-		}, "its citations did not pass the server's check"},
-		// The schema's minItems refuses this before the citation check.
-		"uncited": {func(w week) string { return `{"text": "INVENTED-TEXT.", "citations": []}` }, "the LLM call failed"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e := newEnv(t)
-			w := seedWeek(e)
-			dir := t.TempDir()
-			e.clock.Set(briefDue.Add(time.Minute))
-			e.record(dir, briefNew, `{"sections": [{"heading": "Progress by person", "points": [`+
-				`{"text": "Ada measured reads.", "citations": `+cites(w.wal)+`}, `+c.points(w)+`]}]}`)
-			d := e.digester(&mail.Fake{})
-			d.Write = e.writer(dir)
-			res, err := d.RunBrief(context.Background(), briefDue)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := res.Digest.BodyMD
-			if res.Digest.Synthesis != DigestSynthesis || res.Sent != 3 ||
-				!strings.Contains(body, "It replaces the written brief, which was not made: "+c.reason+".\n") ||
-				strings.Contains(body, "INVENTED-TEXT") || strings.Contains(body, "Ada measured reads.") {
-				t.Fatalf("result = %+v\n%s", res, body)
-			}
-		})
-	}
-}
-
-// Over the token cap the writer is refused before anything is sent, and the
-// labelled template goes out; the job is done, not failed.
-func TestBriefOverCapSendsTemplate(t *testing.T) {
-	e := newEnv(t)
-	w := seedWeek(e)
-	dir := t.TempDir()
-	e.clock.Set(briefDue.Add(time.Minute))
-	e.record(dir, briefNew, `{"sections": [{"heading": "Progress by person", "points": [{"text": "Ada measured reads.", "citations": `+
-		cites(w.wal)+`}]}]}`)
-	d := e.digester(&mail.Fake{})
-	d.Write = (&DigestWriter{LLM: e.capsBrain(dir, 5_000), Zone: kolkata(t)}).Write
-	e.q.Handle(KindMeetingBrief, d.HandleBrief)
-	ms, _ := ParseMeetings("thu 10:00")
-	ids := e.schedule(e.scheduler(ms.Schedule(kolkata(t))))
-	e.runOnce()
-	if j := e.job(ids[0]); j.State != "done" || j.LastError != "" {
-		t.Fatalf("job = %+v", j)
-	}
-	dg, err := e.st.DigestByEnd(context.Background(), store.DigestMeeting, briefDue)
-	if err != nil || dg.Synthesis != DigestSynthesis || dg.DeliveredAt == "" ||
-		!strings.Contains(dg.BodyMD, "It replaces the written brief, which was not made: the daily LLM token cap was reached.\n") {
-		t.Fatalf("brief = %+v, %v", dg, err)
-	}
-	rows, _ := e.st.LLMUsageSince(context.Background(), time.Time{})
-	if len(rows) != 0 {
-		t.Fatalf("usage rows = %+v; a capped call must not be sent", rows)
-	}
-}
-
-// A Write that is slow, whether or not it heeds its context, is cut off at
-// WriteTimeout: the labelled template is stored and sent at once, well
-// inside the job's timeout.
-func TestDigestSlowWriteFallsBack(t *testing.T) {
-	for name, heeds := range map[string]bool{"heeds its context": true, "ignores its context": false} {
-		t.Run(name, func(t *testing.T) {
-			e := newEnv(t)
-			p := addPeople(e, "ada")
-			p.share("ada", "a finding", e1.Add(-time.Hour))
-			release := make(chan struct{})
-			t.Cleanup(func() { close(release) })
-			d := e.digester(&mail.Fake{})
-			d.WriteTimeout = 50 * time.Millisecond
-			d.Write = func(ctx context.Context, _ store.DigestInput) (string, error) {
-				if heeds {
-					<-ctx.Done()
-					return "", ctx.Err()
-				}
-				<-release
-				return "LATE-TEXT", nil
-			}
-			began := time.Now()
-			res := e.runDigest(d, e1)
-			if took := time.Since(began); took > 5*time.Second {
-				t.Fatalf("Run took %v", took)
-			}
-			if res.Digest.Synthesis != DigestSynthesis || res.Sent != 1 ||
-				!strings.Contains(res.Digest.BodyMD, "which was not made: the LLM took too long.\n") {
-				t.Fatalf("result = %+v\n%s", res, res.Digest.BodyMD)
-			}
-			if !strings.Contains(e.logs.String(), "the LLM took too long (50ms)") {
-				t.Fatalf("logs = %s", e.logs)
-			}
-		})
-	}
-	if DigestWriteTimeout >= DefaultTimeout/2 {
-		t.Fatalf("DigestWriteTimeout %v leaves too little of the job's %v", DigestWriteTimeout, DefaultTimeout)
-	}
-}
-
-// A period with nothing shared makes no call: the plain template, not a
-// labelled fallback, since nothing failed.
-func TestDigestEmptyPeriodMakesNoCall(t *testing.T) {
-	e := newEnv(t)
-	addPeople(e, "ada")
-	d := e.digester(&mail.Fake{})
-	d.Write = func(context.Context, store.DigestInput) (string, error) {
-		t.Fatal("Write called for an empty period")
-		return "", nil
-	}
-	res := e.runDigest(d, e1)
-	if res.Digest.Synthesis != DigestSynthesis || strings.Contains(res.Digest.BodyMD, "which was not made") {
-		t.Fatalf("digest = %+v", res.Digest)
+	if DigestName(store.DigestRef{Kind: dg.Kind, PeriodEnd: dg.PeriodEnd}, kolkata(t)) != "the meeting brief for Thu 10 Dec 2026, 10:00" {
+		t.Fatalf("name = %q", DigestName(store.DigestRef{Kind: dg.Kind, PeriodEnd: dg.PeriodEnd}, kolkata(t)))
 	}
 }
 
@@ -701,13 +282,4 @@ func TestMeetingAnchorsAcrossDST(t *testing.T) {
 		prev.In(ny).Hour() != 10 || cur.Sub(prev) != 7*24*time.Hour+time.Hour {
 		t.Fatalf("current %v, before %v", cur, prev)
 	}
-}
-
-func (e *env) runBriefAt(end time.Time) store.Digest {
-	e.t.Helper()
-	res, err := e.digester(&mail.Fake{}).RunBrief(context.Background(), end)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return res.Digest
 }

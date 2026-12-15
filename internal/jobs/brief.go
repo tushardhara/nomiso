@@ -13,10 +13,10 @@ import (
 )
 
 // EnvMeetings lists the team's meetings, each a weekday and a 24-hour time in
-// TeamZone, separated by commas: "mon 10:00, thu 16:00". The brief for each
-// is emailed MeetingBriefLead before it (PRD 14). Empty: no brief is
-// emailed, and prepare_meeting builds one when asked. The days and times are
-// PRD 19 question 4, still open.
+// TeamZone, separated by commas: "mon 10:00, thu 16:00". prepare_meeting's
+// brief covers the time since the meeting before; nothing is emailed. Empty:
+// it covers DefaultBriefDays. The days and times are PRD 19 question 4,
+// still open.
 const EnvMeetings = "NOMISO_MEETINGS"
 
 // Meeting is one weekly meeting, in TeamZone.
@@ -36,7 +36,7 @@ var weekdays = map[string]time.Weekday{
 // ParseMeetings reads EnvMeetings. Each meeting is a day, as its first three
 // letters or in full (any case), and a time from 00:00 to 23:59. White space
 // or nothing at all is no meetings; anything else that does not parse is an
-// error, so a typo stops start-up instead of silently sending no brief.
+// error, so a typo stops start-up instead of silently changing the brief.
 func ParseMeetings(s string) (Meetings, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil
@@ -104,25 +104,6 @@ func (m Meeting) lastStart(t time.Time, loc *time.Location) time.Time {
 		s = s.AddDate(0, 0, -7)
 	}
 	return s
-}
-
-// shortcut: nomisod no longer runs it (docs/PRD-oss.md section 4); only
-// `nomisod admin eval` does, on a scratch database with a fake mailer.
-// Remove it once the eval scores prepare_meeting instead.
-//
-// Schedule is due MeetingBriefLead before each meeting, in loc (TeamZone).
-// Do not call it for no meetings: there is nothing to schedule.
-func (ms Meetings) Schedule(loc *time.Location) Schedule {
-	return Schedule{Kind: KindMeetingBrief, Last: func(now time.Time) time.Time {
-		var last time.Time
-		for _, m := range ms {
-			due := m.lastStart(now.Add(MeetingBriefLead), loc).Add(-MeetingBriefLead)
-			if due.After(last) {
-				last = due
-			}
-		}
-		return last
-	}}
 }
 
 // Next is the first meeting start at or after now, if any is configured.
@@ -235,7 +216,7 @@ func PrepareMeeting(ctx context.Context, st *store.Store, ms Meetings, loc *time
 	}
 	pb.Truncated = append(pb.Truncated, in.Capped()...)
 	heading := "Nōmiso meeting brief, made on request at " + now.In(loc).Format("Mon 2 Jan 2006, 15:04") + " " + org.ZoneLabel(loc)
-	pb.Body = renderBrief(in, loc, heading, "", note)
+	pb.Body = renderBrief(in, loc, heading, note)
 	pb.PeriodStart, pb.PeriodEnd = in.Start, in.End
 	pb.EntryIDs = briefEntryIDs(in, pb.Body)
 	return pb, nil
@@ -290,15 +271,12 @@ func briefHeading(end time.Time, loc *time.Location) string {
 // person, the review's insights and the capture status. Every line cites
 // its entries. Like the daily template it shows titles and the start of
 // bodies, never detail.
-func renderBrief(in store.DigestInput, loc *time.Location, heading, fallback, note string) string {
+func renderBrief(in store.DigestInput, loc *time.Location, heading, note string) string {
 	var b strings.Builder
 	b.WriteString(heading + "\n")
 	writePeriod(&b, in, loc)
 	b.WriteString("This is the template brief: plain lists of what was shared, with no summary. " +
 		"Links and insights are proposals until someone confirms them.\n")
-	if fallback != "" {
-		fmt.Fprintf(&b, "It replaces the written brief, which was not made: %s.\n", fallback)
-	}
 	if note != "" {
 		b.WriteString(note + "\n")
 	}
