@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -137,97 +136,124 @@ func (ms Meetings) Next(now time.Time, loc *time.Location) (time.Time, bool) {
 	return next, !next.IsZero()
 }
 
-// MeetingBriefFresh is how long after its period end a stored brief is still
-// the brief for "the meeting now": its MeetingBriefLead before the meeting,
-// then 2 hours 30 minutes of meeting. After that, prepare_meeting builds a
-// brief for the next meeting.
+// MeetingBriefFresh is how long after its period end a stored brief was
+// still the brief for "the meeting now": its MeetingBriefLead before the
+// meeting, then 2 hours 30 minutes of meeting.
 const MeetingBriefFresh = 3 * time.Hour
+
+// meetingInProgress is how long after its start a meeting is still the
+// meeting now, for prepare_meeting.
+const meetingInProgress = MeetingBriefFresh - MeetingBriefLead
+
+// prepare_meeting's look-back (open-source PRD section 4).
+const (
+	// DefaultBriefDays is the period with no meetings configured and no
+	// days asked for.
+	DefaultBriefDays = 7
+	// MaxBriefDays bounds a period asked for in days.
+	MaxBriefDays = 31
+	// MaxBriefEntries bounds the entries a brief lists: past it the period
+	// starts later, at the oldest entry kept, and the brief says so.
+	MaxBriefEntries = 150
+)
+
+// Where a prepared brief's period starts.
+const (
+	BriefSinceMeeting = "previous_meeting"
+	BriefSinceDays    = "days"
+	BriefSinceDefault = "default"
+)
 
 // PreparedBrief is what prepare_meeting returns.
 type PreparedBrief struct {
-	Body string
-	// Stored: the brief emailed for the meeting now (or about to start).
-	// Otherwise the template was built for this call and stored nowhere.
-	Stored bool
-	// Rebuilt: the emailed brief cites an entry that is no longer shared,
-	// so the template was built again for its period instead.
-	Rebuilt                bool
-	Synthesis              string // llm or template
+	Body                   string
+	Synthesis              string // always DigestSynthesis: no LLM call
 	PeriodStart, PeriodEnd time.Time
-	// Meeting is the meeting the brief is for; zero for a brief built
-	// between meetings with none configured.
-	Meeting  time.Time
-	EntryIDs []int64 // every entry the brief shows or cites, ascending
+	// Since is how PeriodStart was chosen: BriefSinceMeeting,
+	// BriefSinceDays or BriefSinceDefault. Days is the days asked for,
+	// once bounded.
+	Since string
+	Days  int
+	// Meeting is the meeting the brief is for: one under way, else the
+	// next; zero with none configured.
+	Meeting time.Time
+	// Truncated names what the brief had to leave out: "entries" (the
+	// period starts later than asked, see MaxBriefEntries), "threads",
+	// "links" or "insights" (each capped).
+	Truncated []string
+	EntryIDs  []int64 // every entry the brief shows or cites, ascending
 }
 
-// PrepareMeeting returns the brief for the meeting now or next (PRD 8
-// prepare_meeting, PRD 14). It makes no LLM call and writes nothing:
+// PrepareMeeting builds the brief for the meeting under way or next, at now
+// (open-source PRD section 4): the template brief of what the team shared
+// in a period ending now. The period starts days back if days > 0 (at most
+// MaxBriefDays); else at the configured meeting before the one the brief is
+// for; else DefaultBriefDays back. It lists at most MaxBriefEntries entries,
+// the newest.
 //
-//   - If the latest stored brief is fresh (MeetingBriefFresh) and every
-//     entry it lists or cites is still shared, it is returned as emailed.
-//   - If it is fresh but cites an entry withdrawn (or otherwise no longer
-//     shared) since, the template is built again for its period, from what
-//     is shared now.
-//   - Otherwise the template is built for the period since the latest
-//     brief's end (MeetingFirstPeriod back if there is none) to now.
-//
-// The template reads shared entries only (store.PeekDigest), never a draft
-// or a withdrawn entry, whoever asks. Nothing is stored, so the next brief
-// by email still covers everything since the previous one.
-func PrepareMeeting(ctx context.Context, st *store.Store, ms Meetings, loc *time.Location, now time.Time) (PreparedBrief, error) {
-	var pb PreparedBrief
-	end := now
-	latest, err := st.LatestDigest(ctx, store.DigestMeeting)
+// It makes no LLM call and writes nothing. It reads shared entries only,
+// never a draft or a withdrawn entry, whoever asks. Briefs emailed before
+// nomiso stopped sending them are not returned: they would read as new.
+func PrepareMeeting(ctx context.Context, st *store.Store, ms Meetings, loc *time.Location, now time.Time, days int) (PreparedBrief, error) {
+	pb := PreparedBrief{Synthesis: DigestSynthesis, PeriodEnd: now}
+	pb.Meeting = ms.current(now, loc)
+	var note string
 	switch {
-	case errors.Is(err, store.ErrNotFound):
-	case err != nil:
-		return pb, fmt.Errorf("prepare meeting: %w", err)
+	case !pb.Meeting.IsZero() && now.Sub(pb.Meeting) < meetingInProgress:
+		note = "Meeting now: started " + pb.Meeting.In(loc).Format("Mon 2 Jan 2006, 15:04") + "."
 	default:
-		start, err1 := time.Parse(store.TimeLayout, latest.PeriodStart)
-		stored, err2 := time.Parse(store.TimeLayout, latest.PeriodEnd)
-		if err := errors.Join(err1, err2); err != nil {
-			return pb, fmt.Errorf("prepare meeting: brief %d: %w", latest.ID, err)
-		}
-		if now.Before(stored.Add(MeetingBriefFresh)) {
-			// entry_ids holds every entry the brief lists or cites
-			// (store.CreateDigest); a written brief's citations were
-			// checked against that same set.
-			ok, err := st.AllShared(ctx, latest.EntryIDs)
-			if err != nil {
-				return pb, fmt.Errorf("prepare meeting: %w", err)
-			}
-			pb.Meeting = stored.Add(MeetingBriefLead)
-			if ok {
-				pb.Body, pb.Stored, pb.Synthesis = latest.BodyMD, true, latest.Synthesis
-				pb.PeriodStart, pb.PeriodEnd, pb.EntryIDs = start, stored, latest.EntryIDs
-				return pb, nil
-			}
-			pb.Rebuilt, end = true, stored
+		pb.Meeting, _ = ms.Next(now, loc)
+		note = "No meeting times are configured."
+		if !pb.Meeting.IsZero() {
+			note = "Next meeting: " + pb.Meeting.In(loc).Format("Mon 2 Jan 2006, 15:04") + "."
 		}
 	}
-
-	in, err := st.PeekDigest(ctx, store.NewDigest{Kind: store.DigestMeeting, End: end, FirstPeriod: MeetingFirstPeriod})
+	switch {
+	case days > 0:
+		pb.Since, pb.Days = BriefSinceDays, min(days, MaxBriefDays)
+		pb.PeriodStart = now.In(loc).AddDate(0, 0, -pb.Days)
+	case !pb.Meeting.IsZero():
+		pb.Since, pb.PeriodStart = BriefSinceMeeting, ms.before(pb.Meeting, loc)
+	default:
+		pb.Since, pb.Days = BriefSinceDefault, DefaultBriefDays
+		pb.PeriodStart = now.In(loc).AddDate(0, 0, -DefaultBriefDays)
+	}
+	if from, cut, err := st.NewestSharedFrom(ctx, pb.PeriodStart, now, MaxBriefEntries); err != nil {
+		return PreparedBrief{}, fmt.Errorf("prepare meeting: %w", err)
+	} else if cut {
+		pb.PeriodStart = from
+		pb.Truncated = append(pb.Truncated, "entries")
+		note += fmt.Sprintf(" Only the newest %d entries fit, so the period starts later than asked.", MaxBriefEntries)
+	}
+	in, err := st.PeriodInput(ctx, store.DigestMeeting, pb.PeriodStart, now)
 	if err != nil {
-		return pb, fmt.Errorf("prepare meeting: %w", err)
+		return PreparedBrief{}, fmt.Errorf("prepare meeting: %w", err)
 	}
-	var heading, note string
-	switch {
-	case pb.Rebuilt:
-		heading = briefHeading(end, loc)
-		note = "Built again on request: the emailed brief cited an entry that has been withdrawn since."
-	default:
-		heading = "Nōmiso meeting brief, made on request at " + now.In(loc).Format("Mon 2 Jan 2006, 15:04") + " " + org.ZoneLabel(loc)
-		if next, ok := ms.Next(now, loc); ok {
-			pb.Meeting = next
-			note = "Next meeting: " + next.In(loc).Format("Mon 2 Jan 2006, 15:04") + "."
-		} else {
-			note = "No meeting times are configured."
-		}
-	}
+	pb.Truncated = append(pb.Truncated, in.Capped()...)
+	heading := "Nōmiso meeting brief, made on request at " + now.In(loc).Format("Mon 2 Jan 2006, 15:04") + " " + org.ZoneLabel(loc)
 	pb.Body = renderBrief(in, loc, heading, "", note)
-	pb.Synthesis, pb.PeriodStart, pb.PeriodEnd = DigestSynthesis, in.Start, in.End
+	pb.PeriodStart, pb.PeriodEnd = in.Start, in.End
 	pb.EntryIDs = briefEntryIDs(in, pb.Body)
 	return pb, nil
+}
+
+// current is the latest meeting start at or before now; zero with no
+// meetings.
+func (ms Meetings) current(now time.Time, loc *time.Location) time.Time {
+	var cur time.Time
+	for _, m := range ms {
+		if s := m.lastStart(now, loc); s.After(cur) {
+			cur = s
+		}
+	}
+	return cur
+}
+
+// before is the latest meeting start strictly before t. Weekdays step back
+// by calendar, so a daylight saving change between meetings does not move
+// it.
+func (ms Meetings) before(t time.Time, loc *time.Location) time.Time {
+	return ms.current(t.Add(-time.Nanosecond), loc)
 }
 
 // briefEntryIDs is every entry a template brief shows or cites, as

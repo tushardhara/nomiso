@@ -11,12 +11,12 @@ import (
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// PRD 10.5 step 5 through delete_entry: an entry in a digest already
-// emailed is withdrawn; the result names the digest, says emails cannot be
-// recalled and offers the notice without sending it; a second call with
-// send_correction_notice queues it, once. Withdrawing a successor says the
+// delete_entry on an entry in a digest emailed before the upgrade: the
+// result names the digest and says emails cannot be recalled; no correction
+// notice is offered, and send_correction_notice (still accepted) queues
+// nothing (open-source PRD section 4). Withdrawing a successor says the
 // entry it replaced reads as current again.
-func TestDeleteEntryOffersCorrectionNotice(t *testing.T) {
+func TestDeleteEntryEmailedBeforeUpgrade(t *testing.T) {
 	e := newEnv(t, ModeAsk)
 	ctx := context.Background()
 	ada := e.session(e.connect("ada", "read write"), "")
@@ -46,20 +46,15 @@ func TestDeleteEntryOffersCorrectionNotice(t *testing.T) {
 
 	// The first one was emailed.
 	del = ok[DeleteOutput](t, ada, "delete_entry", map[string]any{"entry_id": old})
-	if len(del.EmailedIn) != 1 || !strings.HasPrefix(del.EmailedIn[0], "the digest of ") || del.CorrectionNotice != "offered" ||
-		!strings.Contains(del.Note, "cannot be recalled") || !strings.Contains(del.Note, "send_correction_notice") {
+	if len(del.EmailedIn) != 1 || !strings.HasPrefix(del.EmailedIn[0], "the digest of ") || del.CorrectionNotice != "" ||
+		!strings.Contains(del.Note, "cannot be recalled") || strings.Contains(del.Note, "send_correction_notice") {
 		t.Fatalf("delete emailed = %+v", del)
 	}
+	del = ok[DeleteOutput](t, ada, "delete_entry", map[string]any{"entry_id": old, "send_correction_notice": true})
+	if del.CorrectionNotice != "not_sent" || !strings.Contains(del.Note, "already withdrawn") {
+		t.Fatalf("asked for the notice = %+v", del)
+	}
 	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = ?`, store.CorrectionJobKind); n != 0 {
-		t.Fatal("a notice was queued unasked")
-	}
-	for i, want := range []string{"queued", "already queued"} {
-		del = ok[DeleteOutput](t, ada, "delete_entry", map[string]any{"entry_id": old, "send_correction_notice": true})
-		if del.CorrectionNotice != want || !strings.Contains(del.Note, "already withdrawn") {
-			t.Fatalf("call %d with the notice = %+v", i, del)
-		}
-	}
-	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = ?`, store.CorrectionJobKind); n != 1 {
 		t.Fatalf("%d notice jobs", n)
 	}
 	// Another person cannot ask for it.

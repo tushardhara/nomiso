@@ -25,10 +25,10 @@ type captureRow struct{ Source, Last string }
 type meData struct {
 	base
 	Msg string
-	// Offer is an entry just withdrawn that was in a digest already
-	// emailed: the page offers its one-line correction notice (PRD 10.5
-	// step 5). Older is an entry it had superseded, now current again.
-	Offer, Older int64
+	// Mailed is an entry just withdrawn that was in a digest emailed
+	// before nomiso stopped sending them: the page says the email cannot be
+	// recalled. Older is an entry it had superseded, now current again.
+	Mailed, Older int64
 	Captures     []captureRow
 	Drafts       []entryRow
 	Shared       []entryRow
@@ -40,9 +40,7 @@ type meData struct {
 var doneMessages = map[string]string{
 	"withdrawn":          "Entry #%d is withdrawn: its text is gone, it no longer appears in search, and the team's summaries, links, insights and stored digests no longer show it.",
 	"already-gone":       "Entry #%d was already withdrawn.",
-	"correction-queued":  "A one-line correction notice about entry #%d goes to the team within a minute.",
-	"correction-already": "The correction notice about entry #%d was already sent or queued, so nothing changed.",
-	"correction-none":    "Entry #%d is not a withdrawn entry from an emailed digest, so no notice was sent.",
+	"correction-retired": "Nōmiso no longer emails correction notices, so nothing was sent about entry #%d.",
 	"shared":             "Entry #%d is shared with the team now.",
 	"already":            "Entry #%d was not a draft, so nothing changed.",
 	"shared-all":         "Drafts shared with the team now: %d.",
@@ -74,7 +72,7 @@ func (h *Handler) me(w http.ResponseWriter, r request) {
 		// Ids only, so nothing from the URL but a number reaches the page;
 		// the notice's own POST checks the entry again.
 		if n, err := strconv.ParseInt(q.Get("n"), 10, 64); err == nil && n > 0 && q.Get("mailed") == "1" {
-			d.Offer = n
+			d.Mailed = n
 		}
 		if n, err := strconv.ParseInt(q.Get("older"), 10, 64); err == nil && n > 0 {
 			d.Older = n
@@ -155,29 +153,15 @@ func (h *Handler) withdraw(w http.ResponseWriter, r request) {
 	http.Redirect(w, r.Request, url, http.StatusSeeOther)
 }
 
-// correction queues the one-line correction notice for one of the person's
-// own withdrawn entries that was in a digest already emailed (PRD 10.5 step
-// 5), once: My page offers it after the withdrawal, and only the author's
-// press sends it.
+// correction answers the correction-notice form of pages rendered before
+// nomiso stopped emailing (open-source PRD section 4): nothing is sent.
 func (h *Handler) correction(w http.ResponseWriter, r request) {
 	id, ok := entryID(r)
 	if !ok {
 		http.NotFound(w, r.Request)
 		return
 	}
-	cn, err := h.cfg.Store.RequestCorrectionNotice(r.Context(), r.person.ID, id, "web")
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		h.notYours(w, r, id)
-	case errors.Is(err, store.ErrNotWithdrawn), errors.Is(err, store.ErrNotEmailed):
-		done(w, r, "correction-none", id)
-	case err != nil:
-		h.fail(w, "queue the correction notice", err)
-	case cn.Queued:
-		done(w, r, "correction-queued", id)
-	default:
-		done(w, r, "correction-already", id)
-	}
+	done(w, r, "correction-retired", id)
 }
 
 // shareDraft shares one of the person's drafts.
@@ -235,9 +219,8 @@ type flow struct{ Data, To string }
 var flows = []flow{
 	{"Coding-session transcript (redacted)", "The model provider used by summarizer_cmd on that Mac. Not to the Nōmiso server"},
 	{"Pasted chat text", "The Nōmiso server, then the Claude API for extraction. Deleted from the server after extraction or after 24 hours"},
-	{"Shared entries", "The Claude API during place, refresh, review and digest jobs"},
+	{"Shared entries", "The Claude API during place, refresh and review jobs"},
 	{"Drafts", "Stored on the server. Not sent to any LLM"},
-	{"Digests and briefs", "Resend, which delivers them by email"},
 	{"Sign-in emails (address, link and code)", "Resend"},
 	{"The whole database, drafts included", "Cloudflare R2, as the Litestream backup (section 11.5)"},
 }

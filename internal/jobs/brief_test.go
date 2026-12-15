@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -577,16 +578,27 @@ func TestPrepareMeeting(t *testing.T) {
 	w := seedWeek(e)
 	ctx := context.Background()
 	loc := kolkata(t)
-	ms, _ := ParseMeetings("thu 10:00, mon 10:00")
-	digests := func() int {
+	twice, _ := ParseMeetings("thu 10:00, mon 10:00")
+	weekly, _ := ParseMeetings("thu 10:00")
+	mon7 := time.Date(2026, 12, 7, 4, 30, 0, 0, time.UTC)   // Mon 10:00 India time
+	thu3 := thu10.AddDate(0, 0, -7)                          // the Thursday before
+	mon14 := time.Date(2026, 12, 14, 4, 30, 0, 0, time.UTC) // the Monday after
+	shared := []int64{w.oldSafari, w.decision, w.wal, w.locks, w.question, w.safari}
+	writes := func() int {
 		var n int
-		if err := e.st.DB.QueryRow(`SELECT COUNT(*) FROM digests`).Scan(&n); err != nil {
+		if err := e.st.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM digests) + (SELECT COUNT(*) FROM llm_usage) +
+			(SELECT COUNT(*) FROM jobs)`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
 	}
-	clean := func(pb PreparedBrief) {
+	before := writes()
+	prepare := func(ms Meetings, now time.Time, days int) PreparedBrief {
 		t.Helper()
+		pb, err := PrepareMeeting(ctx, e.st, ms, loc, now, days)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, bad := range []string{w.draftTitle, w.goneTitle, w.detailText, w.rawText} {
 			if strings.Contains(pb.Body, bad) {
 				t.Errorf("brief contains %q", bad)
@@ -595,69 +607,99 @@ func TestPrepareMeeting(t *testing.T) {
 		if slices.Contains(pb.EntryIDs, w.draft) || slices.Contains(pb.EntryIDs, w.gone) {
 			t.Errorf("entry ids = %v", pb.EntryIDs)
 		}
+		if pb.Synthesis != DigestSynthesis || !pb.PeriodEnd.Equal(now) {
+			t.Errorf("synthesis %q, end %v", pb.Synthesis, pb.PeriodEnd)
+		}
+		return pb
 	}
 
-	// No brief yet, an hour before the brief is due: the template for the
-	// last 7 days, for Thursday's meeting.
+	// No meetings configured: the last 7 days.
 	now := briefDue.Add(-time.Hour)
-	pb, err := PrepareMeeting(ctx, e.st, ms, loc, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	clean(pb)
-	if pb.Stored || pb.Rebuilt || pb.Synthesis != DigestSynthesis || !pb.PeriodStart.Equal(now.Add(-MeetingFirstPeriod)) ||
-		!pb.PeriodEnd.Equal(now) || !pb.Meeting.Equal(thu10) || digests() != 0 {
-		t.Fatalf("on request = %+v", pb)
+	pb := prepare(nil, now, 0)
+	if pb.Since != BriefSinceDefault || pb.Days != DefaultBriefDays || !pb.PeriodStart.Equal(now.AddDate(0, 0, -7)) ||
+		!pb.Meeting.IsZero() || !strings.Contains(pb.Body, "No meeting times are configured.") || pb.Truncated != nil {
+		t.Fatalf("no meetings = %+v", pb)
 	}
 	golden(t, "brief_on_request.golden", pb.Body)
 
-	// The brief went out at 09:30; during the meeting it is what is returned.
-	e.clock.Set(briefDue)
-	stored := e.runBriefAt(briefDue)
-	pb, err = PrepareMeeting(ctx, e.st, ms, loc, thu10.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
+	// Before Thursday's meeting: since Monday's.
+	pb = prepare(twice, now, 0)
+	if pb.Since != BriefSinceMeeting || !pb.PeriodStart.Equal(mon7) || !pb.Meeting.Equal(thu10) ||
+		!strings.Contains(pb.Body, "Next meeting: Thu 10 Dec 2026, 10:00.") {
+		t.Fatalf("before the meeting = %+v", pb)
 	}
-	if !pb.Stored || pb.Body != stored.BodyMD || !slices.Equal(pb.EntryIDs, stored.EntryIDs) || !pb.Meeting.Equal(thu10) {
+	// Half an hour into it: still since Monday's, not since its own start.
+	pb = prepare(twice, thu10.Add(30*time.Minute), 0)
+	if !pb.PeriodStart.Equal(mon7) || !pb.Meeting.Equal(thu10) || !strings.Contains(pb.Body, "Meeting now: started Thu 10 Dec 2026, 10:00.") {
 		t.Fatalf("during the meeting = %+v", pb)
 	}
-
-	// An entry it cites is withdrawn: built again for the same period,
-	// without it; still nothing stored.
-	if _, err := e.st.WithdrawEntry(ctx, w.p.ids["ada"], w.decision, "mcp"); err != nil {
-		t.Fatal(err)
+	// One weekly meeting: since the one a week before.
+	pb = prepare(weekly, thu10.Add(30*time.Minute), 0)
+	if !pb.PeriodStart.Equal(thu3) || !pb.Meeting.Equal(thu10) {
+		t.Fatalf("weekly, during = %+v", pb)
 	}
-	pb, err = PrepareMeeting(ctx, e.st, ms, loc, thu10.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	clean(pb)
-	if pb.Stored || !pb.Rebuilt || pb.PeriodStart.Format(store.TimeLayout) != stored.PeriodStart ||
-		!pb.PeriodEnd.Equal(briefDue) || strings.Contains(pb.Body, "Store everything in one SQLite file") ||
-		!strings.Contains(pb.Body, "Built again on request") || slices.Contains(pb.EntryIDs, w.decision) || digests() != 1 {
-		t.Fatalf("after a withdrawal = %+v\n%s", pb.Body, pb.Body)
-	}
-
-	// After the meeting: the template since Thursday's brief, for Monday's.
-	later := thu10.Add(MeetingBriefFresh)
-	late := w.p.share("bo", "Shared after the brief", later.Add(-time.Hour))
-	pb, err = PrepareMeeting(ctx, e.st, ms, loc, later)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pb.Stored || pb.Rebuilt || !pb.PeriodStart.Equal(briefDue) || !slices.Equal(pb.EntryIDs, []int64{late}) ||
-		!pb.Meeting.Equal(time.Date(2026, 12, 14, 4, 30, 0, 0, time.UTC)) || !strings.Contains(pb.Body, "Next meeting: Mon 14 Dec 2026, 10:00.") {
+	// After it: since its start, for Monday's.
+	late := w.p.share("bo", "Shared after the meeting", thu10.Add(2*time.Hour))
+	pb = prepare(twice, thu10.Add(3*time.Hour), 0)
+	if !pb.PeriodStart.Equal(thu10) || !pb.Meeting.Equal(mon14) || !slices.Equal(pb.EntryIDs, []int64{late}) {
 		t.Fatalf("after the meeting = %+v", pb)
 	}
 
-	// With no meetings configured it says so.
-	pb, err = PrepareMeeting(ctx, e.st, nil, loc, later)
-	if err != nil || !pb.Meeting.IsZero() || !strings.Contains(pb.Body, "No meeting times are configured.") {
-		t.Fatalf("no meetings = %+v, %v", pb, err)
+	// Days asked for win over the meetings, and are bounded.
+	pb = prepare(twice, now, 2)
+	if pb.Since != BriefSinceDays || pb.Days != 2 || !pb.PeriodStart.Equal(now.AddDate(0, 0, -2)) || !pb.Meeting.Equal(thu10) {
+		t.Fatalf("2 days = %+v", pb)
 	}
-	rows, _ := e.st.LLMUsageSince(ctx, time.Time{})
-	if len(rows) != 0 || digests() != 1 {
-		t.Fatalf("usage rows %d, digests %d", len(rows), digests())
+	pb = prepare(twice, now, 400)
+	if pb.Days != MaxBriefDays || !pb.PeriodStart.Equal(now.AddDate(0, 0, -MaxBriefDays)) {
+		t.Fatalf("400 days = %+v", pb)
+	}
+	for _, id := range shared {
+		if !slices.Contains(pb.EntryIDs, id) {
+			t.Errorf("31 days: entry %d missing from %v", id, pb.EntryIDs)
+		}
+	}
+	if after := writes(); after != before {
+		t.Fatalf("prepare_meeting wrote %d rows", after-before)
+	}
+}
+
+// Past MaxBriefEntries the period starts at the oldest entry kept, and the
+// brief says so.
+func TestPrepareMeetingTruncates(t *testing.T) {
+	e := newEnv(t)
+	p := addPeople(e, "ada")
+	now := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
+	var ids []int64
+	for i := range MaxBriefEntries + 5 {
+		ids = append(ids, p.share("ada", fmt.Sprintf("Finding %d", i), now.Add(-time.Duration(MaxBriefEntries+5-i)*time.Minute)))
+	}
+	pb, err := PrepareMeeting(context.Background(), e.st, nil, kolkata(t), now, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := ids[5:]
+	if !slices.Equal(pb.Truncated, []string{"entries"}) || !slices.Equal(pb.EntryIDs, kept) ||
+		!pb.PeriodStart.Equal(now.Add(-MaxBriefEntries*time.Minute)) || !strings.Contains(pb.Body, "Only the newest 150 entries fit") {
+		t.Fatalf("truncated = %v, start %v, %d ids", pb.Truncated, pb.PeriodStart, len(pb.EntryIDs))
+	}
+}
+
+// The meeting a brief is for, and the one before it, step by calendar, so
+// a daylight saving change between them moves neither.
+func TestMeetingAnchorsAcrossDST(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms, _ := ParseMeetings("mon 10:00")
+	// Mon 2 Nov 2026, 10:30 EST; clocks went back on Sun 1 Nov.
+	now := time.Date(2026, 11, 2, 10, 30, 0, 0, ny)
+	cur := ms.current(now, ny)
+	prev := ms.before(cur, ny)
+	if !cur.Equal(time.Date(2026, 11, 2, 10, 0, 0, 0, ny)) || !prev.Equal(time.Date(2026, 10, 26, 10, 0, 0, 0, ny)) ||
+		prev.In(ny).Hour() != 10 || cur.Sub(prev) != 7*24*time.Hour+time.Hour {
+		t.Fatalf("current %v, before %v", cur, prev)
 	}
 }
 

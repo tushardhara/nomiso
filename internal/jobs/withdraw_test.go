@@ -332,7 +332,7 @@ func TestWithdrawalLeavesNoText(t *testing.T) {
 		t.Fatal(err)
 	}
 	look("insights", ins)
-	pb, err := PrepareMeeting(ctx, e.st, nil, zone, e.clock.Now())
+	pb, err := PrepareMeeting(ctx, e.st, nil, zone, e.clock.Now(), MaxBriefDays)
 	if err != nil {
 		t.Fatal(err)
 	}
