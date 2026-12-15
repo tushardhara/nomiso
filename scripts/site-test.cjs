@@ -131,6 +131,7 @@ async function test(browser) {
     HTMLCanvasElement.prototype.getContext = () => null;
   });
   await fallback.goto(pathToFileURL("site/index.html").href);
+  assert.equal(await fallback.locator("img:not([alt])").count(), 0);
   assert.equal(await fallback.isVisible("#flight"), false);
   assert.equal(await fallback.isVisible(".motion"), false);
   assert.ok(

@@ -2,7 +2,7 @@
 
 Open with a guided flight between three labs. Carry the three satellite colors into the records chamber. The physical brain stays in place as findings move in and shared context returns to each teammate. Keep the field guide usable on its own.
 
-The island laboratory is a fan tribute to the shared brain in *One Piece*. Keep the science-fiction illustration and the scientist portrait as stills. The Three.js layer supplies the moving satellites and signals. Preserve the dome alignment, the sample flow without WebGL and the reduced motion setting.
+The island laboratory shows one brain that the whole team shares. Keep the island illustration as a still, and keep the name section's plate built from the mark and the satellite pods. The Three.js layer supplies the moving satellites and signals. Preserve the dome alignment, the sample flow without WebGL and the reduced motion setting.
 
 Use Outfit, navy ink (#13253d), cream paper (#fffaf0), coral lettering (#ff637c) with a dark outline and yellow (#ffda68) actions. Use the notebook treatment for citations, research examples and implementation status. Keep setup links and sample labels explicit.
 
@@ -71,6 +71,6 @@ Night matrix (`text=f5f0e6 bg=1c1a22 surface=26232e primary=f28aa3 accent=8fb8d4
 - Reduced motion: no pulses, no reveals; the brain settles off-screen and draws once.
 
 ## Do not
-- No One Piece art, characters or likeness. One text tribute in the name section only.
+- Original artwork only: no third-party characters, settings or likenesses, in art or in copy.
 - No invented stats. Mockups say "Sample data." Status numbers come from the README.
 - No em dashes in shipped copy.

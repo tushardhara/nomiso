@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="600" height="400">
+<defs>
+  <clipPath id="card"><rect x="6" y="6" width="578" height="376" rx="18"/></clipPath>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+    <path d="M24 0H0V24" fill="none" stroke="#e6dac3" stroke-width="1"/>
+  </pattern>
+  <radialGradient id="glass" cx=".38" cy=".32" r=".72">
+    <stop offset="0" stop-color="#ffffff" stop-opacity=".05"/>
+    <stop offset=".7" stop-color="#bfe9fb" stop-opacity=".22"/>
+    <stop offset="1" stop-color="#7fd3f3" stop-opacity=".7"/>
+  </radialGradient>
+  <!-- A teammate's satellite, after the pods in satellites.js; the ring takes `color`. -->
+  <g id="pod" stroke="#13253d" stroke-width="3.5">
+    <ellipse cy="33" rx="15" ry="6" fill="#6effff" stroke="none"/>
+    <ellipse cy="24" rx="22" ry="13" fill="#20375b"/>
+    <path d="M0-30V-48" stroke-width="5"/>
+    <circle cy="-55" r="8" fill="#ffbe16"/>
+    <ellipse rx="46" ry="34" fill="#fff7da"/>
+    <ellipse cy="14" rx="55" ry="12" fill="currentColor"/>
+    <ellipse cy="-8" rx="31" ry="15" fill="#102940"/>
+    <ellipse cx="-11" cy="-8" rx="3.5" ry="7" fill="#65ffff" stroke="none"/>
+    <ellipse cx="11" cy="-8" rx="3.5" ry="7" fill="#65ffff" stroke="none"/>
+  </g>
+  <path id="spark" d="M0-11Q2-2 11 0Q2 2 0 11Q-2 2-11 0Q-2-2 0-11Z" fill="#ffda68" stroke="#13253d" stroke-width="2" stroke-linejoin="round"/>
+</defs>
+
+<rect x="14" y="16" width="578" height="376" rx="18" fill="#13253d"/>
+<rect x="6" y="6" width="578" height="376" rx="18" fill="#fffaf0"/>
+<g clip-path="url(#card)">
+  <rect x="6" y="6" width="578" height="376" fill="url(#grid)"/>
+  <circle cx="300" cy="186" r="158" fill="#d9ecfe"/>
+  <circle cx="300" cy="186" r="176" fill="none" stroke="#b9d5ee" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round"/>
+
+  <!-- Orbit, back half first so the dome sits inside it. -->
+  <ellipse cx="300" cy="186" rx="250" ry="66" transform="rotate(-8 300 186)" fill="none" stroke="#13253d" stroke-width="2.5" stroke-dasharray="1 9" stroke-linecap="round"/>
+
+  <!-- Base under the dome, after the hub tower in islands.js. -->
+  <path d="M222 286V346H378V286Z" fill="#fff7da"/>
+  <path d="M222 297H378V315H222Z" fill="#16739c"/>
+  <path d="M242 297V315M262 297V315M282 297V315M302 297V315M322 297V315M342 297V315M362 297V315" stroke="#fff7da" stroke-width="5"/>
+  <path d="M222 315H378M222 297H378" stroke="#13253d" stroke-width="3"/>
+  <path d="M222 326H378V336H222Z" fill="#ff394b" stroke="#13253d" stroke-width="3"/>
+  <path d="M222 286V346M378 286V346" stroke="#13253d" stroke-width="3"/>
+
+  <!-- Findings travelling in from each teammate. -->
+  <g fill="none" stroke-width="7" stroke-linecap="round" stroke-dasharray="0 13">
+    <path d="M62 166Q116 96 204 156" stroke="#ff394b"/>
+    <path d="M510 90Q452 52 392 140" stroke="#008ce4"/>
+    <path d="M426 186Q440 146 398 160" stroke="#ffbf12"/>
+  </g>
+
+  <!-- The brain, drawn from the Nōmiso mark. -->
+  <path d="M291 236Q294 260 285 276H315Q306 260 309 236Z" fill="#f59197" stroke="#13253d" stroke-width="3" stroke-linejoin="round"/>
+  <g transform="translate(222 111) scale(3)" fill="#ff8298" stroke="#152338" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 13Q17 6 12 15Q5 15 5 24C-3 33 7 42 14 39Q19 47 26 41Q35 47 39 38C51 38 52 26 46 22Q45 14 39 15Q35 6 26 13Z"/>
+    <path fill="none" d="M26 13V41M12 15Q10 21 14 22M5 24Q11 23 10 29M14 39Q12 31 20 31M20 21Q23 25 18 27M39 15Q40 22 34 21M46 22Q40 22 41 28M39 38Q40 32 34 32M33 26Q29 29 32 34"/>
+  </g>
+
+  <!-- Glass dome and its rim. -->
+  <circle cx="300" cy="180" r="102" fill="url(#glass)" stroke="#13253d" stroke-width="3"/>
+  <path d="M226 128A88 88 0 0 1 282 94" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="216" cy="146" r="5" fill="#ffffff"/>
+  <ellipse cx="300" cy="283" rx="96" ry="14" fill="#ffbe16" stroke="#13253d" stroke-width="3"/>
+  <path d="M220 281Q300 291 380 281" fill="none" stroke="#13253d" stroke-width="2" opacity=".35"/>
+
+  <!-- Front half of the orbit passes in front of the dome. -->
+  <path d="M550 186A250 66 0 0 1 50 186" transform="rotate(-8 300 186)" fill="none" stroke="#13253d" stroke-width="2.5" stroke-dasharray="1 9" stroke-linecap="round"/>
+
+  <!-- Three teammates: red, amber and blue, matching the flight. -->
+  <use href="#pod" transform="translate(510 123) scale(.5)" color="#008ce4"/>
+  <use href="#pod" transform="translate(60 201) scale(.56)" color="#ff394b"/>
+  <use href="#pod" transform="translate(426 228) scale(.64)" color="#ffbf12"/>
+
+  <use href="#spark" transform="translate(412 66)"/>
+  <use href="#spark" transform="translate(170 70) scale(.8)"/>
+  <use href="#spark" transform="translate(548 228) scale(.7)"/>
+  <use href="#spark" transform="translate(120 290) scale(.9)"/>
+
+  <!-- Clouds along the bottom edge. Outlined circles first, then the fills hide inner strokes. -->
+  <g fill="#ffffff" stroke="#13253d" stroke-width="3">
+    <circle cx="40" cy="372" r="34"/><circle cx="92" cy="356" r="30"/><circle cx="140" cy="378" r="28"/>
+    <circle cx="214" cy="380" r="30"/><circle cx="266" cy="360" r="30"/><circle cx="322" cy="366" r="32"/><circle cx="378" cy="382" r="28"/>
+    <circle cx="470" cy="374" r="30"/><circle cx="520" cy="352" r="32"/><circle cx="574" cy="366" r="30"/>
+  </g>
+  <g fill="#ffffff">
+    <circle cx="40" cy="372" r="32.5"/><circle cx="92" cy="356" r="28.5"/><circle cx="140" cy="378" r="26.5"/>
+    <circle cx="214" cy="380" r="28.5"/><circle cx="266" cy="360" r="28.5"/><circle cx="322" cy="366" r="30.5"/><circle cx="378" cy="382" r="26.5"/>
+    <circle cx="470" cy="374" r="28.5"/><circle cx="520" cy="352" r="30.5"/><circle cx="574" cy="366" r="28.5"/>
+  </g>
+</g>
+<rect x="6" y="6" width="578" height="376" rx="18" fill="none" stroke="#13253d" stroke-width="3"/>
+</svg>
