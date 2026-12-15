@@ -14,6 +14,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/config"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -97,7 +98,13 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 		cfg.PublicURL != "https://nomiso.example.com" || cfg.ClientIPHeader != "Nomiso-Client-IP" || len(cfg.Meetings) != 1 {
 		t.Fatalf("upgraded config = %+v", cfg)
 	}
-	for _, l := range logs {
+	// No NOMISO_MAIL_PROVIDER: Resend, detected as before it existed.
+	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	if m, ok := chooseMailer(cfg.Mail, logf).(*mail.Resend); !ok || !cfg.Mail.Detected || m.APIKey != "re_test" ||
+		m.From != "Nomiso <signin@mail.example.com>" {
+		t.Fatalf("mailer = %#v, mail config %+v", m, cfg.Mail)
+	}
+	for _, l := range append(logs, fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg)) {
 		if strings.Contains(l, "re_test") || strings.Contains(l, "sk-test") {
 			t.Fatalf("a secret reached the log: %q", l)
 		}
@@ -106,6 +113,54 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 	live["NOMISO_PROFILE"] = "default"
 	if cfg, err = loadConfig(ctx, func(k string) string { return live[k] }, st, func(string, ...any) {}); err != nil || cfg.Org.IsPlayable() || cfg.Zone != time.UTC {
 		t.Fatalf("override: %+v, %v", cfg, err)
+	}
+}
+
+// The configuration decides; the log says which, never with a secret.
+// Disabled sends nothing.
+func TestChooseMailer(t *testing.T) {
+	const key, pw = "re_test-5b9e", "smtp-pw-0d3a"
+	for name, c := range map[string]struct {
+		env  map[string]string
+		want string // type of the result
+		log  string
+	}{
+		"legacy resend": {map[string]string{"RESEND_API_KEY": key, "NOMISO_MAIL_FROM": "signin@example.com", "NOMISO_DEV_MAILDIR": "/tmp/mail"},
+			"*mail.Resend", "mail: Resend (NOMISO_MAIL_PROVIDER is not set"},
+		"legacy dev": {map[string]string{"NOMISO_DEV_MAILDIR": "/tmp/mail"}, "*mail.Dir",
+			"mail: development mode, writing emails to /tmp/mail; never use this on a server (NOMISO_MAIL_PROVIDER is not set"},
+		"legacy nothing": {map[string]string{"RESEND_API_KEY": key}, "mail.Disabled",
+			"mail: disabled, no email is sent, so nobody can sign in (NOMISO_MAIL_PROVIDER is not set"},
+		"resend": {map[string]string{"NOMISO_MAIL_PROVIDER": "resend", "RESEND_API_KEY": key, "NOMISO_MAIL_FROM": "signin@example.com"},
+			"*mail.Resend", "mail: Resend"},
+		"smtp": {map[string]string{"NOMISO_MAIL_PROVIDER": "smtp", "NOMISO_SMTP_HOST": "smtp.example.com", "NOMISO_MAIL_FROM": "signin@example.com",
+			"NOMISO_SMTP_USERNAME": "nomiso", "NOMISO_SMTP_PASSWORD": pw}, "*mail.SMTP", "mail: SMTP via smtp.example.com:587, TLS starttls, AUTH"},
+		"dev": {map[string]string{"NOMISO_MAIL_PROVIDER": "dev", "NOMISO_DEV_MAILDIR": "/tmp/mail"}, "*mail.Dir", "mail: development mode"},
+		"disabled": {map[string]string{"NOMISO_MAIL_PROVIDER": "disabled", "RESEND_API_KEY": key, "NOMISO_MAIL_FROM": "signin@example.com"},
+			"mail.Disabled", "mail: disabled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _, err := config.Load(func(k string) string { return c.env[k] }, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs []string
+			got := chooseMailer(cfg.Mail, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
+			if typ := fmt.Sprintf("%T", got); typ != c.want {
+				t.Fatalf("chose %s, want %s", typ, c.want)
+			}
+			if len(logs) != 1 || !strings.HasPrefix(logs[0], c.log) {
+				t.Fatalf("log = %q, want it to start %q", logs, c.log)
+			}
+			if out := fmt.Sprintf("%s %v %+v %#v", logs, got, got, got); strings.Contains(out, key) || strings.Contains(out, pw) {
+				t.Fatalf("a secret printed: %s", out)
+			}
+			if c.want == "mail.Disabled" {
+				if err := got.Send(context.Background(), mail.Message{To: "ada@example.com"}); !errors.Is(err, mail.ErrNotConfigured) {
+					t.Fatalf("Disabled: err = %v", err)
+				}
+			}
+		})
 	}
 }
 

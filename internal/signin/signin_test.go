@@ -275,6 +275,48 @@ func TestDisabledPersonGetsNoMail(t *testing.T) {
 	}
 }
 
+// With mail disabled (NOMISO_MAIL_PROVIDER=disabled, or nothing set) a
+// sign-in still gets a code, which reaches nobody: no page, cookie or log
+// line carries it. Codes and links are checked as always, so nobody can sign
+// in; a server without mail has no way around the code.
+func TestDisabledMailCannotSignIn(t *testing.T) {
+	e := newEnv(t)
+	e.h.Mailer = mail.Disabled{}
+	b := e.browser()
+	var seen []string
+	keep := func(w *httptest.ResponseRecorder) {
+		seen = append(seen, w.Body.String(), fmt.Sprint(w.Header()))
+	}
+	keep(b.start("ada@example.com"))
+	if !strings.Contains(e.logs.String(), mail.ErrNotConfigured.Error()) {
+		t.Fatalf("log = %q, want the failed send", e.logs)
+	}
+	var codeHash string
+	if err := e.st.DB.QueryRow(`SELECT code_hash FROM signins`).Scan(&codeHash); err != nil {
+		t.Fatal(err)
+	}
+	wrong := "000000"
+	if hash(wrong) == codeHash {
+		wrong = "111111"
+	}
+	for range store.MaxCodeAttempts {
+		keep(b.do("POST", "/signin/code", url.Values{"code": {wrong}}))
+	}
+	keep(b.do("POST", "/signin/code", url.Values{"code": {""}}))
+	keep(b.do("GET", "/signin/link", nil))
+	keep(b.do("GET", "/signin/link?t=x", nil))
+	if _, ok := b.cookies[SessionCookie]; ok {
+		t.Fatal("signed in with mail disabled")
+	}
+	for _, s := range append(seen, e.logs.String()) {
+		for _, c := range codeRE.FindAllString(s, -1) {
+			if hash(c) == codeHash {
+				t.Fatalf("the code leaked: %q", s)
+			}
+		}
+	}
+}
+
 func TestFiveWrongCodesKill(t *testing.T) {
 	e := newEnv(t)
 	b := e.browser()

@@ -175,6 +175,7 @@ func TestScanFindsKnownVariables(t *testing.T) {
 		"NOMISO_DEV_MAILDIR", "ANTHROPIC_API_KEY", "NOMISO_DEV_LLM_REPLAY", "NOMISO_LLM_MODEL_PLACE",
 		"R2_BUCKET", "R2_SECRET_ACCESS_KEY", "NOMISO_BACKUP_HEARTBEAT_URL",
 		"NOMISO_LLM_DAILY_TOKENS", "NOMISO_LLM_DAILY_TOKENS_REFRESH", "NOMISO_LLM_PRICES",
+		"NOMISO_MAIL_PROVIDER", "NOMISO_SMTP_HOST", "NOMISO_SMTP_PASSWORD",
 	} {
 		if _, ok := vars[name]; !ok {
 			t.Errorf("the scan no longer finds %s; fix the patterns in this test", name)
