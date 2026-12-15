@@ -6,14 +6,15 @@
 // unplaced (`nomisod admin seed -unplaced`), and drives the real job queue
 // with the real handlers on the dataset's calendar (Scenario): job place
 // for every shared entry, job refresh for every stale thread, job review,
-// the daily digest and the meeting brief, then get_team_context, then the
+// prepare_meeting's brief (no model), then get_team_context, then the
 // withdrawal of an entry an understanding cites and the refresh that
 // follows. Every model call goes through the token caps. Then it scores,
 // mechanically, from the database and from what the jobs sent to the model:
 // placement against the expected threads; the planted contradiction,
 // duplicate and superseded finding; every synthesised sentence citing a
-// shared entry; the withdrawal gone within one refresh; and no draft,
-// withdrawn or personal text in what the model was sent.
+// shared entry; the withdrawal gone within one refresh and from the brief;
+// and no draft, withdrawn or personal text in what the model was sent or in
+// the brief.
 //
 // The same run serves two callers. The offline eval (internal/jobs,
 // TestEvalSeededDataset) replays recordings written from the answer key: it
@@ -34,7 +35,6 @@ import (
 	"github.com/tushardhara/nomiso/internal/bench"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
-	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/seed"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -119,7 +119,6 @@ func (c Call) InputEstimate() int64 { return c.Reserved - int64(c.MaxTokens) }
 type Report struct {
 	Scorecard Scorecard
 	Calls     []Call
-	Mail      []mail.Message // what the digest and the brief would have emailed
 }
 
 // ErrNotReady refuses a database the eval must not run on.
@@ -196,8 +195,7 @@ const (
 	StagePlace    = "place"
 	StageRefresh  = "refresh"
 	StageReview   = "review"
-	StageDigest   = "digest"
-	StageBrief    = "brief"
+	StageMeeting  = "meeting"
 	StageTeam     = "team"
 	StageWithdraw = "withdraw"
 )
@@ -228,7 +226,6 @@ type run struct {
 	st       *store.Store
 	q        *jobs.Queue
 	rec      *recorder
-	mailer   *mail.Fake
 	deadline time.Time // wall clock; zero: none
 	stages   []*Stage
 	stopped  string // the stage that did not finish, if any
@@ -278,7 +275,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("eval: %w", err)
 	}
-	r := &run{cfg: cfg, sc: sc, clock: clock, st: st, mailer: &mail.Fake{}}
+	r := &run{cfg: cfg, sc: sc, clock: clock, st: st}
 	if cfg.Live && cfg.Timeout > 0 {
 		r.deadline = wall().Add(cfg.Timeout)
 	}
@@ -292,13 +289,12 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	return Report{Scorecard: card, Calls: r.rec.snapshot(), Mail: r.mailer.Sent()}, nil
+	return Report{Scorecard: card, Calls: r.rec.snapshot()}, nil
 }
 
 // register adds the handlers of the jobs the pipeline runs, as nomisod
 // does, and no others: no retention (it would delete the dataset's draft by
-// the wall clock), no scheduler, and a mailer that keeps the messages,
-// since the recipients are made up.
+// the wall clock) and no scheduler.
 func (r *run) register() {
 	logf := r.cfg.Logf
 	q, st, now := r.q, r.st, r.clock.Now
@@ -306,15 +302,10 @@ func (r *run) register() {
 	refresher := &jobs.Refresher{Store: st, LLM: r.rec, Queue: q, Now: now, Logf: logf}
 	q.Handle(jobs.KindRefresh, refresher.Handle)
 	q.Handle(jobs.KindReview, (&jobs.Reviewer{Store: st, LLM: r.rec, Queue: q, Zone: r.cfg.Zone, Now: now, Logf: logf}).Handle)
-	digester := &jobs.Digester{Store: st, Mailer: r.mailer, Zone: r.cfg.Zone, Now: now, Logf: logf,
-		Write: (&jobs.DigestWriter{LLM: r.rec, Zone: r.cfg.Zone}).Write}
-	q.Handle(jobs.KindDigest, digester.Handle)
-	q.Handle(jobs.KindMeetingBrief, digester.HandleBrief)
 }
 
 // pipeline runs the stages in order until one does not finish.
 func (r *run) pipeline(ctx context.Context, f *facts) {
-	due := func(t time.Time) jobs.Due { return jobs.Due{Due: t.UTC().Format(store.TimeLayout)} }
 	steps := []struct {
 		name string
 		at   time.Time
@@ -357,18 +348,19 @@ func (r *run) pipeline(ctx context.Context, f *facts) {
 			r.drain(ctx, s)
 			return nil
 		}},
-		{StageDigest, r.sc.DigestDue, func(s *Stage) error {
-			if _, err := r.q.Enqueue(ctx, jobs.KindDigest, due(r.sc.DigestDue), r.sc.DigestDue); err != nil {
-				return err
+		{StageMeeting, r.sc.Meeting, func(s *Stage) error {
+			// prepare_meeting, as a teammate asks for it before the meeting:
+			// no model, no mail, nothing written.
+			f.meetingAt = r.clock.Now()
+			pb, err := jobs.PrepareMeeting(ctx, r.st, r.sc.Meetings, r.cfg.Zone, f.meetingAt, 0)
+			if err != nil {
+				s.Problem = "prepare_meeting: " + err.Error()
+				return nil
 			}
-			r.drain(ctx, s)
-			return nil
-		}},
-		{StageBrief, r.sc.BriefDue, func(s *Stage) error {
-			if _, err := r.q.Enqueue(ctx, jobs.KindMeetingBrief, due(r.sc.BriefDue), r.sc.BriefDue); err != nil {
-				return err
-			}
-			r.drain(ctx, s)
+			f.meeting = &pb
+			s.Done = true
+			s.Note = fmt.Sprintf("prepare_meeting: the brief for the %s meeting, from %s, shows or cites %d entries",
+				pb.Meeting.In(r.cfg.Zone).Format("Mon 2 Jan 15:04"), pb.PeriodStart.In(r.cfg.Zone).Format("Mon 2 Jan 15:04"), len(pb.EntryIDs))
 			return nil
 		}},
 		{StageTeam, r.sc.Team, func(s *Stage) error {
@@ -385,12 +377,22 @@ func (r *run) pipeline(ctx context.Context, f *facts) {
 		}},
 		{StageWithdraw, r.sc.Withdraw, func(s *Stage) error {
 			// Everything before is scored as it stood before the
-			// withdrawal, which dismisses insights and corrects digests.
+			// withdrawal, which dismisses insights.
 			if err := f.gather(ctx, r.st, r.cfg.Zone); err != nil {
 				return err
 			}
 			f.before = f.snap
-			return r.withdraw(ctx, s, f)
+			if err := r.withdraw(ctx, s, f); err != nil || !s.Done || f.meeting == nil {
+				return err
+			}
+			// prepare_meeting again, for the same moment as before: only
+			// the withdrawal differs.
+			pb, err := jobs.PrepareMeeting(ctx, r.st, r.sc.Meetings, r.cfg.Zone, f.meetingAt, 0)
+			if err != nil {
+				return fmt.Errorf("prepare_meeting after the withdrawal: %w", err)
+			}
+			f.meetingAfter = &pb
+			return nil
 		}},
 	}
 	for _, step := range steps {
@@ -510,7 +512,7 @@ func (r *run) retrieval(ctx context.Context, f *facts) (*bench.Report, error) {
 
 // fileDraft puts the dataset's draft in the thread job place made for its
 // expected thread, as its author may (it stays a draft), so refresh, review
-// and the digest have it within reach and must still never send it (PRD
+// and prepare_meeting have it within reach and must still never show it (PRD
 // 18, as TestRefreshSeededDataset does). The thread is the one most of the
 // expected thread's shared entries are in. It says what it did; "" if there
 // is no draft or no such thread.

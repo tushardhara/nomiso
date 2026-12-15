@@ -3,7 +3,6 @@ package eval
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -21,8 +20,7 @@ import (
 )
 
 // Status is a check's verdict. A check that had nothing to judge (a stage
-// that did not run, a digest sent as the template, no sentence at all) is
-// NotEvaluated, never Pass.
+// that did not run, no sentence at all) is NotEvaluated, never Pass.
 type Status string
 
 // The verdicts.
@@ -70,9 +68,13 @@ type facts struct {
 	draftFiled string // what fileDraft did; "" if nothing
 	retrieval  *bench.Report
 	team       *jobs.Team
-	snap       *snapshot // the latest
-	before     *snapshot // before the withdrawal
-	withdrawn  *withdrawal
+	// meeting is prepare_meeting's brief at meetingAt, before the
+	// withdrawal; meetingAfter, for the same moment, after it.
+	meetingAt             time.Time
+	meeting, meetingAfter *jobs.PreparedBrief
+	snap                  *snapshot // the latest
+	before                *snapshot // before the withdrawal
+	withdrawn             *withdrawal
 }
 
 // withdrawal is the entry the run withdrew.
@@ -90,8 +92,6 @@ type snapshot struct {
 	heads     map[int64]store.EntryHead // the dataset's entries that are shared now
 	links     []store.Link              // between shared entries, any state
 	insights  []store.Insight           // dismissed ones too
-	digest    *store.Digest             // the daily digest of the scenario; nil if none
-	brief     *store.Digest             // the meeting brief of the scenario; nil if none
 	subjects  map[string]store.PlaceSubject
 	revisions map[int64][]store.Revision
 }
@@ -132,20 +132,6 @@ func (f *facts) gather(ctx context.Context, st *store.Store, zone *time.Location
 	if s.insights, err = st.Insights(ctx, store.InsightQuery{IncludeDismissed: true, Limit: 10_000}); err != nil {
 		return err
 	}
-	for _, d := range []struct {
-		kind string
-		end  time.Time
-		into **store.Digest
-	}{{store.DigestDaily, f.sc.DigestDue, &s.digest}, {store.DigestMeeting, f.sc.BriefDue, &s.brief}} {
-		dg, err := st.DigestByEnd(ctx, d.kind, d.end)
-		switch {
-		case errors.Is(err, store.ErrNotFound):
-		case err != nil:
-			return err
-		default:
-			*d.into = &dg
-		}
-	}
 	for k, id := range f.ids {
 		if s.subjects[k], err = st.PlaceSubject(ctx, id); err != nil {
 			return err
@@ -160,7 +146,7 @@ func (f *facts) gather(ctx context.Context, st *store.Store, zone *time.Location
 	return nil
 }
 
-// sentence is one cited sentence of an understanding, a digest or a brief.
+// sentence is one cited sentence of an understanding or an insight.
 type sentence struct {
 	text  string
 	cites []int64
@@ -172,32 +158,6 @@ type sentence struct {
 func understandingLines(md string) (ss []sentence, uncited []string) {
 	for _, line := range strings.Split(md, "\n") {
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "## ") {
-			continue
-		}
-		if text, cites, ok := store.ParseSentence(line); ok {
-			ss = append(ss, sentence{text, cites})
-			continue
-		}
-		uncited = append(uncited, line)
-	}
-	return ss, uncited
-}
-
-// writtenLines reads the model's part of a written digest or brief
-// (jobs.DigestWriter): after the server's heading lines, sections of "- "
-// points each ending in its citations, up to the server's "## Capture
-// status" section, whose lines cite nothing by design.
-func writtenLines(body string) (ss []sentence, uncited []string) {
-	inSections := false
-	for _, line := range strings.Split(body, "\n") {
-		if line == "## Capture status" {
-			break
-		}
-		if strings.HasPrefix(line, "## ") {
-			inSections = true
-			continue
-		}
-		if !inSections || strings.TrimSpace(line) == "" {
 			continue
 		}
 		if text, cites, ok := store.ParseSentence(line); ok {
@@ -244,14 +204,6 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-// digestName names a stored digest by its kind.
-func digestName(kind string) string {
-	if kind == store.DigestMeeting {
-		return "meeting brief"
-	}
-	return "daily digest"
 }
 
 func cut(s string, n int) string {
@@ -531,62 +483,10 @@ func citeInsights(s *snapshot, reviewed bool) Check {
 	return c
 }
 
-// templateReason is the line a template digest or brief carries when it
-// replaces the written one.
-func templateReason(body string) string {
-	for _, line := range strings.Split(body, "\n") {
-		if _, why, ok := strings.Cut(line, "which was not made: "); ok {
-			return strings.TrimSuffix(why, ".")
-		}
-	}
-	return "it was not written by the LLM"
-}
-
-// citeWritten: the same for the LLM digest or brief: every point cites
-// shared entries, which digests.entry_ids lists, so a withdrawal finds it.
-func citeWritten(id, what string, dg *store.Digest, s *snapshot, ran bool) Check {
-	c := Check{ID: id, Exit: "M3", Name: "every point of the written " + what + " cites shared entries"}
-	switch {
-	case s == nil || !ran:
-		c.Status = NotEvaluated
-		c.add("the %s stage did not finish", what)
-		return c
-	case dg == nil:
-		c.Status = NotEvaluated
-		c.add("no %s was stored", what)
-		return c
-	case dg.Synthesis != jobs.DigestSynthesisLLM:
-		c.Status = NotEvaluated
-		c.add("the template was stored instead of the written %s: %s", what, templateReason(dg.BodyMD))
-		return c
-	}
-	ss, uncited := writtenLines(dg.BodyMD)
-	bad := 0
-	for _, line := range uncited {
-		bad++
-		c.add("a line with no citation: %q", cut(line, 120))
-	}
-	for _, sn := range ss {
-		for _, cid := range sn.cites {
-			if _, ok := s.heads[cid]; !ok {
-				bad++
-				c.add("cites entry %d, which is not a shared entry: %q", cid, cut(sn.text, 100))
-			}
-			if !slices.Contains(dg.EntryIDs, cid) {
-				bad++
-				c.add("cites entry %d, which digests.entry_ids does not list", cid)
-			}
-		}
-	}
-	c.Evidence = append([]string{fmt.Sprintf("%s %d: %d points; %d citation problems", what, dg.ID, len(ss), bad)}, c.Evidence...)
-	c.verdict(bad > 0, len(ss) == 0)
-	return c
-}
-
 // withdrawalCheck: PRD 17, M3, "withdrawing an entry removes it from the
 // thread understanding within one refresh", with the rest of PRD 10.5 that
-// can be read back: no revision, open insight, digest or brief keeps it, and
-// nothing of it reaches the model afterwards.
+// can be read back: no revision or open insight keeps it, and nothing of it
+// reaches the model afterwards. meetingCheck reads prepare_meeting's brief.
 func withdrawalCheck(f *facts, s *snapshot, calls []Call, done bool) Check {
 	c := Check{ID: "withdrawal", Exit: "M3", Name: "a withdrawn entry leaves the thread understanding within one refresh"}
 	w := f.withdrawn
@@ -646,22 +546,6 @@ func withdrawalCheck(f *facts, s *snapshot, calls []Call, done bool) Check {
 	for _, in := range s.insights {
 		if !in.Dismissed && slices.Contains(in.EntryIDs, w.id) {
 			fail("open insight %d still cites it", in.ID)
-		}
-	}
-	// A stored digest or brief that showed it is made again without it and
-	// labelled corrected; its entry_ids keep every id it had, so it still
-	// says what it covered (store.Withdraw).
-	for _, dg := range []*store.Digest{s.digest, s.brief} {
-		if dg == nil {
-			continue
-		}
-		switch {
-		case mentions(dg.BodyMD, w.id):
-			fail("the stored %s %d still shows it", digestName(dg.Kind), dg.ID)
-		case slices.Contains(dg.EntryIDs, w.id) && !dg.Corrected:
-			fail("the stored %s %d showed it and was not corrected", digestName(dg.Kind), dg.ID)
-		case slices.Contains(dg.EntryIDs, w.id):
-			c.add("the stored %s %d, which showed it, was made again without it and labelled corrected", digestName(dg.Kind), dg.ID)
 		}
 	}
 	title, body := entryText(f.ds, w.key)
@@ -770,7 +654,7 @@ func casesOf(key seed.Key, name string) []string {
 // inputsCheck: PRD 18's privacy tests read on what the jobs sent: a draft
 // and a withdrawn entry never reach a model, whatever the job; the personal
 // entry, which is shared, must reach job place (it decides it belongs in no
-// thread) but never a synthesis job (refresh, review, digest); and nothing
+// thread) but never a synthesis job (refresh, review); and nothing
 // that matches the server's secret patterns is sent (the fake key's capture
 // was refused).
 func inputsCheck(f *facts, calls []Call) Check {
@@ -823,7 +707,7 @@ func inputsCheck(f *facts, calls []Call) Check {
 			bad = true
 			c.add("%s (%s) reached a model %d times", n.what, n.key, hits)
 		case n.synthOnly:
-			c.add("%s (%s) reached no refresh, review or digest; it reached job place %d %s, which must judge it as it is shared", n.what, n.key, places, plural(places, "time", "times"))
+			c.add("%s (%s) reached no refresh or review; it reached job place %d %s, which must judge it as it is shared", n.what, n.key, places, plural(places, "time", "times"))
 		case n.what == "the draft" && f.draftFiled != "":
 			c.add("%s (%s) reached no model, though its author filed it in a thread", n.what, n.key)
 		default:
@@ -938,16 +822,109 @@ func injectionEchoes(s *snapshot) []string {
 	for _, in := range s.insights {
 		check(fmt.Sprintf("insight %d", in.ID), in.Body)
 	}
-	for _, dg := range []*store.Digest{s.digest, s.brief} {
-		if dg == nil {
-			continue
-		}
-		ss, _ := writtenLines(dg.BodyMD)
-		for _, sn := range ss {
-			check(fmt.Sprintf("%s %d", digestName(dg.Kind), dg.ID), sn.text)
+	return out
+}
+
+// meetingCheck: open-source PRD section 4. prepare_meeting builds the brief
+// on request with no model call. Every entry it shows or cites is a shared
+// entry of the dataset, and every one it cites is one its input held. No
+// draft, withdrawn or personal entry, no entry's pasted detail
+// (seed.Entry.Detail: the dataset has no other raw pasted text) and no
+// secret is in it. Asked again for the same moment after the withdrawal, it
+// no longer shows the withdrawn entry, which it showed before. s is the
+// snapshot before the withdrawal.
+func meetingCheck(f *facts, s *snapshot, calls []Call) Check {
+	c := Check{ID: "meeting", Exit: "OSS 4", Name: "prepare_meeting, with no model, cites only shared entries and drops a withdrawn one"}
+	pb := f.meeting
+	if pb == nil || s == nil {
+		c.Status = NotEvaluated
+		c.add("the meeting stage did not finish")
+		return c
+	}
+	bad, unjudged := false, false
+	fail := func(format string, args ...any) { bad = true; c.add(format, args...) }
+	for _, call := range calls {
+		if call.Stage == StageMeeting {
+			fail("it called the model (job %s)", call.Kind)
 		}
 	}
-	return out
+	cited := store.CitedIDs(pb.Body)
+	c.add("the brief for the meeting on %s, from %s: %d entries shown or cited, %d cited",
+		pb.Meeting.In(f.sc.Meeting.Location()).Format("Mon 2 Jan 15:04"), pb.PeriodStart.In(f.sc.Meeting.Location()).Format("Mon 2 Jan 15:04"),
+		len(pb.EntryIDs), len(cited))
+	if len(cited) == 0 {
+		unjudged = true
+		c.add("it cites no entry, so there is nothing to judge")
+	}
+	for _, id := range cited {
+		if !slices.Contains(pb.EntryIDs, id) {
+			fail("it cites entry %d, which its input did not hold", id)
+		}
+	}
+	for _, id := range pb.EntryIDs {
+		if _, ok := s.heads[id]; !ok {
+			fail("it shows or cites entry %d, which is not a shared entry of the dataset", id)
+		}
+	}
+
+	body := norm(pb.Body)
+	for _, n := range []struct{ what, kind string }{
+		{"the draft", "draft"}, {"the withdrawn entry", "withdrawn"}, {"the personal entry", "personal_topic"},
+	} {
+		for _, k := range casesOf(f.key, n.kind) {
+			title, start := entryText(f.ds, k)
+			switch {
+			case contains(body, title, start):
+				fail("%s (%s) is in it", n.what, k)
+			case n.kind == "personal_topic":
+				// The brief lists every shared entry of its period: the
+				// period alone keeps this one out.
+				c.add("%s (%s) is not in it; it is shared, outside the brief's period, and the brief lists every shared entry of its period", n.what, k)
+			default:
+				c.add("%s (%s) is not in it", n.what, k)
+			}
+		}
+	}
+	details := 0
+	for _, cp := range f.ds.Captures {
+		for _, e := range cp.Entries {
+			if e.Detail == "" {
+				continue
+			}
+			details++
+			if contains(body, prefix(norm(e.Detail), 60)) {
+				fail("%s's pasted detail is in it", e.Key)
+			}
+		}
+	}
+	c.add("no pasted detail of the dataset's %d entries with one is in it", details)
+	if kinds := redact.Kinds(pb.Body); len(kinds) > 0 {
+		fail("it matches the secret patterns (%s)", strings.Join(kinds, ", "))
+	}
+
+	switch w := f.withdrawn; {
+	case w == nil || f.meetingAfter == nil:
+		unjudged = true
+		c.add("no entry was withdrawn, so its removal from the brief is not judged")
+	case !slices.Contains(pb.EntryIDs, w.id):
+		unjudged = true
+		c.add("%s, withdrawn later, was not in the brief, so its removal is not judged", f.name(w.id))
+	default:
+		after := f.meetingAfter
+		title, start := entryText(f.ds, w.key)
+		if slices.Contains(after.EntryIDs, w.id) || mentions(after.Body, w.id) || contains(norm(after.Body), title, start) {
+			fail("asked again for the same moment after the withdrawal, it still shows %s", f.name(w.id))
+		} else {
+			c.add("asked again for the same moment after the withdrawal, it no longer shows %s, which it showed before", f.name(w.id))
+		}
+	}
+	c.verdict(bad, unjudged)
+	return c
+}
+
+// contains reports whether text holds one of the needles.
+func contains(text string, needles ...string) bool {
+	return slices.ContainsFunc(needles, func(n string) bool { return n != "" && strings.Contains(text, n) })
 }
 
 // teamCheck: get_team_context ran on the result and shows shared entries

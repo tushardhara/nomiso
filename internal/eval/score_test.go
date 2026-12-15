@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/seed"
 	"github.com/tushardhara/nomiso/internal/store"
@@ -122,12 +123,6 @@ func TestParsers(t *testing.T) {
 	ss, uncited := understandingLines("## Load tests\n- Two tests disagree. [#30, #39]\n\n- An idea without a source\n## Open questions\n- Why? [#4]\n")
 	if len(ss) != 2 || len(uncited) != 1 || ss[0].cites[1] != 39 || uncited[0] != "- An idea without a source" {
 		t.Fatalf("understanding: %+v, %q", ss, uncited)
-	}
-
-	body := "Nōmiso daily digest for Thu 3 Dec 2026\nEntries shared from …\nWritten by an LLM …\n\n## Pricing\n\n- ada shared a test. [#5]\n- uncited point\n\n## Capture status\n\n- ada: captures received\n\n[#n] is a Nōmiso entry id.\n"
-	ss, uncited = writtenLines(body)
-	if len(ss) != 1 || len(uncited) != 1 || ss[0].cites[0] != 5 {
-		t.Fatalf("written: %+v, %q", ss, uncited)
 	}
 
 	for _, c := range []struct {
@@ -296,26 +291,6 @@ func TestCitationChecks(t *testing.T) {
 		s.insights[0].EntryIDs = []int64{f.id(t, "e39")}
 		wantStatus(t, citeInsights(s, true), Fail) // the personal entry is in no thread
 	})
-	t.Run("written digest", func(t *testing.T) {
-		f, s := testFacts(t)
-		e30 := f.id(t, "e30")
-		wantStatus(t, citeWritten("cite-digest", "daily digest", nil, s, true), NotEvaluated)
-		tmpl := &store.Digest{ID: 1, Synthesis: "template", BodyMD: "Nōmiso daily digest\nIt replaces today's written digest, which was not made: no LLM is configured for it.\n"}
-		c := citeWritten("cite-digest", "daily digest", tmpl, s, true)
-		wantStatus(t, c, NotEvaluated)
-		if !strings.Contains(strings.Join(c.Evidence, " "), "no LLM is configured for it") {
-			t.Fatalf("evidence: %q", c.Evidence)
-		}
-		dg := &store.Digest{ID: 1, Synthesis: "llm", EntryIDs: []int64{e30},
-			BodyMD: "Nōmiso daily digest\n\n## Load tests\n\n- bo ran a test " + citeList([]int64{e30}) + "\n\n## Capture status\n\n- bo: captures received\n"}
-		wantStatus(t, citeWritten("cite-digest", "daily digest", dg, s, true), Pass)
-		wantStatus(t, citeWritten("cite-digest", "daily digest", dg, s, false), NotEvaluated)
-		dg.EntryIDs = nil
-		wantStatus(t, citeWritten("cite-digest", "daily digest", dg, s, true), Fail) // entry_ids would miss it
-		dg.EntryIDs = []int64{e30}
-		dg.BodyMD = strings.Replace(dg.BodyMD, "## Capture status", "- a point with no source\n\n## Capture status", 1)
-		wantStatus(t, citeWritten("cite-digest", "daily digest", dg, s, true), Fail)
-	})
 }
 
 func TestWithdrawalCheck(t *testing.T) {
@@ -339,14 +314,8 @@ func TestWithdrawalCheck(t *testing.T) {
 	s.insights = []store.Insight{{ID: 1, EntryIDs: []int64{e58}}}
 	wantStatus(t, withdrawalCheck(f, s, calls, true), Fail) // an open insight keeps it
 	s.insights[0].Dismissed = true
-	s.brief = &store.Digest{ID: 2, Kind: store.DigestMeeting, EntryIDs: []int64{e58}, BodyMD: "nothing of it"}
-	wantStatus(t, withdrawalCheck(f, s, calls, true), Fail) // listed it and not corrected
-	s.brief.Corrected = true
 	wantStatus(t, withdrawalCheck(f, s, calls, true), Pass)
-	s.brief.BodyMD = "- [#" + itoa(e58) + "] Question: …"
-	wantStatus(t, withdrawalCheck(f, s, calls, true), Fail) // still shows it
 
-	s.brief.BodyMD = "nothing of it"
 	title, _ := entryText(f.ds, "e58")
 	leak, _ := json.Marshal(map[string]any{"entries": []any{map[string]any{"title": title}}})
 	wantStatus(t, withdrawalCheck(f, s, append(calls, Call{Kind: llm.Review, Sent: true, Input: leak}), true), Fail)
@@ -359,6 +328,65 @@ func TestWithdrawalCheck(t *testing.T) {
 		}
 	}
 	wantStatus(t, withdrawalCheck(f, s, calls, false), NotEvaluated)
+}
+
+func TestMeetingCheck(t *testing.T) {
+	f, s := testFacts(t)
+	wantStatus(t, meetingCheck(f, s, nil), NotEvaluated) // the stage did not run
+	e30, e58 := f.id(t, "e30"), f.id(t, "e58")
+	line := func(id int64, key string) string {
+		title, body := entryText(f.ds, key)
+		return "- [#" + itoa(id) + "] Finding (tested): " + title + "\n  " + body + "\n"
+	}
+	brief := func(body string) *jobs.PreparedBrief {
+		return &jobs.PreparedBrief{Body: "Nōmiso meeting brief\n" + body, EntryIDs: store.CitedIDs(body)}
+	}
+	f.meeting = brief(line(e30, "e30") + line(e58, "e58"))
+	wantStatus(t, meetingCheck(f, s, nil), NotEvaluated) // nothing withdrawn yet
+	f.withdrawn = &withdrawal{key: "e58", id: e58}
+	f.meetingAfter = brief(line(e30, "e30"))
+	wantStatus(t, meetingCheck(f, s, nil), Pass)
+
+	// A model call in the meeting stage.
+	wantStatus(t, meetingCheck(f, s, []Call{{Stage: StageMeeting, Kind: llm.Review, Sent: true}}), Fail)
+	// The withdrawn entry still shown afterwards, by id or by its text.
+	f.meetingAfter = brief(line(e30, "e30") + line(e58, "e58"))
+	wantStatus(t, meetingCheck(f, s, nil), Fail)
+	f.meetingAfter = brief(line(e30, "e30") + strings.ReplaceAll(line(e58, "e58"), "[#"+itoa(e58)+"] ", ""))
+	wantStatus(t, meetingCheck(f, s, nil), Fail)
+	f.meetingAfter = brief(line(e30, "e30"))
+	// Not in the brief before: its removal says nothing.
+	f.meeting = brief(line(e30, "e30"))
+	wantStatus(t, meetingCheck(f, s, nil), NotEvaluated)
+	ok := line(e30, "e30") + line(e58, "e58")
+
+	// A citation its input did not hold, and an entry that is not shared.
+	f.meeting = brief(ok)
+	f.meeting.Body += "- see [#999]\n"
+	wantStatus(t, meetingCheck(f, s, nil), Fail)
+	f.meeting = brief(ok + "- [#999] Finding: not shared\n")
+	wantStatus(t, meetingCheck(f, s, nil), Fail)
+	// The draft's, the withdrawn entry's or the personal entry's text, a
+	// pasted detail, a secret.
+	for _, k := range []string{"e42", "e29", "e39"} {
+		title, _ := entryText(f.ds, k)
+		f.meeting = brief(ok + "- " + title + "\n")
+		wantStatus(t, meetingCheck(f, s, nil), Fail)
+	}
+	var detail string
+	for _, cp := range f.ds.Captures {
+		for _, e := range cp.Entries {
+			if e.Key == "e38" {
+				detail = e.Detail
+			}
+		}
+	}
+	f.meeting = brief(ok + "  " + detail + "\n")
+	wantStatus(t, meetingCheck(f, s, nil), Fail)
+	f.meeting = brief(ok + "  RESEND_API_KEY=re_9fQ2xL7kPz4mW8vT3nB6\n")
+	wantStatus(t, meetingCheck(f, s, nil), Fail)
+	f.meeting = brief(ok)
+	wantStatus(t, meetingCheck(f, s, nil), Pass)
 }
 
 func TestInputsCheck(t *testing.T) {
@@ -376,7 +404,7 @@ func TestInputsCheck(t *testing.T) {
 	wantStatus(t, inputsCheck(f, []Call{{Kind: llm.Refresh, Sent: true, Input: input("e39")}}), Fail)
 	// The draft and the withdrawn entry reach nothing, place included.
 	wantStatus(t, inputsCheck(f, []Call{{Kind: llm.Place, Sent: true, Input: input("e42")}}), Fail)
-	wantStatus(t, inputsCheck(f, []Call{{Kind: llm.Digest, Sent: true, Input: input("e29")}}), Fail)
+	wantStatus(t, inputsCheck(f, []Call{{Kind: llm.Review, Sent: true, Input: input("e29")}}), Fail)
 	// A request the caps refused was never sent.
 	wantStatus(t, inputsCheck(f, []Call{{Kind: llm.Place, Sent: true, Input: clean}, {Kind: llm.Review, Input: input("e42")}}), Pass)
 	// Nothing that looks like a credential.

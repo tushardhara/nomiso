@@ -79,10 +79,10 @@ commands:
                           within a minute, through the LLM's token caps.
   eval                    the M2 and M3 exit checks, live (docs/M3-eval.md), on a fresh scratch
                           database loaded with seed -unplaced and nothing else: runs job place,
-                          refresh, review, the digest and the brief in this process on the
+                          refresh, review and prepare_meeting in this process on the
                           dataset's calendar with the configured models and caps, withdraws an
                           entry, and prints the scorecard. Needs ANTHROPIC_API_KEY and a model
-                          for place, refresh, review and digest; prints the budget and spends
+                          for place, refresh and review; prints the budget and spends
                           nothing without -yes; refuses when the caps could stop it part way.
                           Exit 0 only if every check passed. Never point a nomisod at that file.
   backup -out FILE        a consistent copy of the database, safe while nomisod runs (VACUUM INTO),

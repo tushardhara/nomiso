@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -89,15 +88,16 @@ func dumpHits(t *testing.T, st *store.Store, markers []string) map[string][]stri
 }
 
 // PRD 10.5 and 18 ("withdrawal propagates"): an entry cited in an
-// understanding, a revision, an insight, links, a pending digest and a
-// pending meeting brief, a successor in a superseded chain, and an entry
-// whose thread job place named after it are withdrawn by their author. After
-// the withdrawals and one run of the queue (job refresh on llm.Fake), no
-// column of any table holds a word of them, the dedupe tombstones being
-// salted hashes; the search index has none; another member's search,
-// get_thread view, insights and meeting brief never show them; and a retry
-// of the digest and the brief sends neither. Before the withdrawals every
-// word is found where it was planted, so the check is not vacuous.
+// understanding, a revision, an insight, links, a stored digest and a stored
+// meeting brief (kept from before nomiso stopped emailing them), a successor
+// in a superseded chain, and an entry whose thread job place named after it
+// are withdrawn by their author. After the withdrawals and one run of the
+// queue (job refresh on llm.Fake), no column of any table holds a word of
+// them, the dedupe tombstones being salted hashes; the search index has
+// none; the stored digest and brief are made again without them and
+// labelled corrected; another member's search, get_thread view, insights
+// and prepare_meeting never show them. Before the withdrawals every word is
+// found where it was planted, so the check is not vacuous.
 func TestWithdrawalLeavesNoText(t *testing.T) {
 	s := &scriptedRefresh{t: t, dir: t.TempDir()}
 	e := newRefreshEnv(t, s)
@@ -184,16 +184,18 @@ func TestWithdrawalLeavesNoText(t *testing.T) {
 		t.Fatalf("second refresh = %+v", rd)
 	}
 
-	// The digest and the brief are stored, then every send fails: both wait
-	// for a retry, holding the entries' words.
+	// A digest and a brief stored before the upgrade, holding the entries'
+	// words.
 	e.clock.Advance(time.Minute)
 	end := e.clock.Now()
-	down := &Digester{Store: e.st, Mailer: &mail.Fake{Err: errors.New("mail is down")}, Zone: zone, Now: e.clock.Now}
-	if _, err := down.Run(ctx, end); err == nil {
-		t.Fatal("the digest went out with mail down")
-	}
-	if _, err := down.RunBrief(ctx, end); err == nil {
-		t.Fatal("the brief went out with mail down")
+	var stored []int64
+	for _, kind := range []string{store.DigestDaily, store.DigestMeeting} {
+		dg, _, err := e.st.CreateDigest(ctx, store.NewDigest{Kind: kind, End: end, FirstPeriod: 24 * time.Hour, Synthesis: DigestSynthesis,
+			Render: func(in store.DigestInput) (string, error) { return renderTemplate(in, zone, ""), nil }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored = append(stored, dg.ID)
 	}
 	if _, err := e.st.DB.Exec(`DELETE FROM jobs WHERE kind = 'refresh'`); err != nil {
 		t.Fatal(err)
@@ -263,27 +265,14 @@ func TestWithdrawalLeavesNoText(t *testing.T) {
 		}
 	}
 
-	// A retry of the digest and the brief sends the corrected copies only,
-	// under keys of their own.
-	up := &mail.Fake{}
-	retry := &Digester{Store: e.st, Mailer: up, Zone: zone, Now: e.clock.Now}
-	if _, err := retry.Run(ctx, end); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := retry.RunBrief(ctx, end); err != nil {
-		t.Fatal(err)
-	}
-	if len(up.Sent()) != 4 {
-		t.Fatalf("%d messages on the retry, want 2 people x 2", len(up.Sent()))
-	}
-	for _, m := range up.Sent() {
-		for _, mk := range markers {
-			if strings.Contains(strings.ToLower(m.Subject+m.Text), needle(mk)) {
-				t.Fatalf("the retry sent %s: %s", mk, m.Text)
-			}
+	// The stored digest and brief are made again without them, labelled.
+	for _, id := range stored {
+		dg, err := e.st.DigestByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.Contains(m.IdempotencyKey, "/corrected-") || !strings.Contains(m.Text, CorrectedNote) {
-			t.Fatalf("retry message = %+v", m)
+		if !dg.Corrected || !strings.Contains(dg.BodyMD, CorrectedNote) {
+			t.Fatalf("stored %s digest after the withdrawals = %+v", dg.Kind, dg)
 		}
 	}
 
@@ -369,21 +358,4 @@ func fileHolds(t *testing.T, e *refreshEnv, marker string) bool {
 		held = held || bytes.Contains(bytes.ToLower(raw), []byte(needle(marker)))
 	}
 	return held
-}
-
-// The corrected copy's key differs from the first copy's, and from one
-// correction to the next, while an uncorrected copy keeps DigestKey.
-func TestDigestCopyKey(t *testing.T) {
-	dg := store.Digest{Kind: store.DigestDaily, PeriodEnd: "2026-12-09T14:30:00.000Z", BodyMD: "one"}
-	base := DigestKey(dg.Kind, dg.PeriodEnd, "ada@example.com")
-	if DigestCopyKey(dg, "ada@example.com") != base {
-		t.Fatal("an uncorrected copy changed key")
-	}
-	dg.Corrected = true
-	k1 := DigestCopyKey(dg, "ada@example.com")
-	dg.BodyMD = "two"
-	k2 := DigestCopyKey(dg, "ada@example.com")
-	if !strings.HasPrefix(k1, base+"/corrected-") || k1 == k2 || len(k2) > 256 {
-		t.Fatalf("keys %q %q", k1, k2)
-	}
 }

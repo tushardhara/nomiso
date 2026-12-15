@@ -20,18 +20,17 @@ import (
 
 // The end-to-end eval (PR 24) offline: the M2 dataset loaded unplaced,
 // then the whole pipeline through the real queue on the dataset's calendar
-// (eval.Scenario): place every entry, refresh every thread, review, the
-// daily digest, the meeting brief, get_team_context, and the withdrawal of
-// an entry an understanding cites followed by its refresh; then the
+// (eval.Scenario): place every entry, refresh every thread, review,
+// prepare_meeting's brief (no model), get_team_context, and the withdrawal
+// of an entry an understanding cites followed by its refresh; then the
 // scorecard, read mechanically from the database and from what the jobs
 // sent.
 //
 // What it proves and what it does not: no model answers here. Job place
 // replays TestPlaceSeededDataset's recordings (testdata/recordings/place,
 // written from the answer key with four misses on purpose: the eval's
-// place inputs are the same, so they match). Refresh, review, the digest
-// and the brief replay recordings written for this run's inputs by
-// jobs.EvalOracle from the answer key (testdata/eval-recordings: the
+// place inputs are the same, so they match). Refresh and review replay
+// recordings written for this run's inputs by jobs.EvalOracle from the answer key (testdata/eval-recordings: the
 // threads differ from the other harnesses', so their inputs do too). So a
 // pass shows that the stages run in order through the queue and the caps,
 // that each stage's output feeds the next, and that every check can be
@@ -51,7 +50,7 @@ const (
 
 // evalAnswers names what answers in the offline eval, for the scorecard.
 const evalAnswers = "recordings written from the answer key (job place: TestPlaceSeededDataset's, with four misses on purpose; " +
-	"refresh, review, digest and brief: jobs.EvalOracle's)"
+	"refresh and review: jobs.EvalOracle's)"
 
 // layered replays from the first recordings directory that has the input.
 type layered []llm.LLM
@@ -158,16 +157,15 @@ func TestEvalSeededDataset(t *testing.T) {
 	evidence("superseded", "state the older one alone")
 	evidence("withdrawal", "withdrew e58")
 	evidence("withdrawal", "1 refresh call for its thread afterwards")
-	evidence("withdrawal", "made again without it")
 	evidence("model-inputs", "reached job place")
 	evidence("model-inputs", "though its author filed it in a thread")
-	evidence("cite-digest", "daily digest")
-	evidence("cite-brief", "meeting brief")
+	evidence("meeting", "no longer shows e58")
+	evidence("meeting", "the draft (e42) is not in it")
 
 	// The calls: one place call per shared entry, one refresh per thread
 	// (the oracle's ninth thread included) and one after the withdrawal,
-	// one review, the digest and the brief. All sent, none refused.
-	want := map[llm.JobKind]int{llm.Place: 58, llm.Refresh: 10, llm.Review: 1, llm.Digest: 2}
+	// one review; none for the brief. All sent, none refused.
+	want := map[llm.JobKind]int{llm.Place: 58, llm.Refresh: 10, llm.Review: 1}
 	// Each call's input fits the live budget's allowance for its kind
 	// (eval.PerCallInput), so the budget admin eval prints stays a ceiling.
 	got := map[llm.JobKind]int{}
@@ -190,7 +188,7 @@ func TestEvalSeededDataset(t *testing.T) {
 	}
 	// Every recording of the eval's own was used, so none is stale; job
 	// place used the place harness's and wrote none here.
-	for _, k := range []llm.JobKind{llm.Refresh, llm.Review, llm.Digest} {
+	for _, k := range []llm.JobKind{llm.Refresh, llm.Review} {
 		files, _ := filepath.Glob(filepath.Join(evalRecordings, string(k), "*.json"))
 		if len(files) != got[k] {
 			t.Errorf("%d %s recordings in %s, %d calls: run with -update after changing what the job sends", len(files), k, evalRecordings, got[k])
@@ -200,16 +198,8 @@ func TestEvalSeededDataset(t *testing.T) {
 		t.Errorf("%d place recordings in %s: place replays the place harness's", len(files), evalRecordings)
 	}
 
-	// The digest and the brief were emailed to the three made-up authors
-	// only, through the eval's mailer; the brief that cited e58 went out
-	// before the withdrawal corrected the stored copy.
-	if len(rep.Mail) != 6 {
-		t.Errorf("%d messages, want the digest and the brief to 3 people", len(rep.Mail))
-	}
-	for _, m := range rep.Mail {
-		if !strings.HasSuffix(m.To, "@example.com") {
-			t.Errorf("mail to %s", m.To)
-		}
+	if len(got) != len(want) {
+		t.Errorf("calls by kind = %v, want %v", got, want)
 	}
 
 	// The run leaves nothing queued, and the database is refused for a
@@ -259,7 +249,7 @@ func TestEvalStopsAtTheCap(t *testing.T) {
 	for id, want := range map[string]eval.Status{
 		"placement": eval.NotEvaluated, "contradiction": eval.NotEvaluated, "duplicate": eval.NotEvaluated,
 		"superseded": eval.NotEvaluated, "cite-understandings": eval.NotEvaluated, "cite-insights": eval.NotEvaluated,
-		"cite-digest": eval.NotEvaluated, "cite-brief": eval.NotEvaluated, "withdrawal": eval.NotEvaluated,
+		"meeting": eval.NotEvaluated, "withdrawal": eval.NotEvaluated,
 		"team-context": eval.NotEvaluated, "pipeline": eval.Fail,
 		// What it sent is still checked, and the decisions are as loaded.
 		"model-inputs": eval.Pass, "decisions": eval.Pass,
@@ -277,8 +267,8 @@ func TestEvalStopsAtTheCap(t *testing.T) {
 			}
 		}
 	}
-	if refused != place.Refused || len(rep.Mail) != 0 {
-		t.Fatalf("%d refused calls, stage says %d; %d messages", refused, place.Refused, len(rep.Mail))
+	if refused != place.Refused {
+		t.Fatalf("%d refused calls, stage says %d", refused, place.Refused)
 	}
 }
 
