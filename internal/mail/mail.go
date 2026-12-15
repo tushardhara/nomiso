@@ -1,5 +1,6 @@
-// Package mail sends email: sign-in messages now, the digest later.
-// Callers use the Mailer interface; tests use Fake; the server uses Resend.
+// Package mail sends email: sign-in messages, and soon invitations.
+// Callers use the Mailer interface; tests use Fake; the server uses SMTP or
+// Resend, Dir in development, or Disabled (docs/mail.md).
 package mail
 
 import (
@@ -26,10 +27,18 @@ type Mailer interface {
 }
 
 // ErrNotConfigured is returned by Disabled.
-var ErrNotConfigured = errors.New("mail: no mailer configured (set RESEND_API_KEY and NOMISO_MAIL_FROM)")
+var ErrNotConfigured = errors.New("mail: no mailer configured (set NOMISO_MAIL_PROVIDER; docs/mail.md)")
 
-// Disabled refuses every send. The server uses it when no Resend key is set
-// and the development fake was not asked for explicitly.
+// Secret is a credential: it prints as [redacted], so a mailer or a
+// configuration printed with %v or %+v does not show it.
+type Secret string
+
+func (Secret) String() string   { return "[redacted]" }
+func (Secret) GoString() string { return `"[redacted]"` }
+
+// Disabled refuses every send. The server uses it for
+// NOMISO_MAIL_PROVIDER=disabled, and when nothing is configured: no sign-in
+// code reaches anyone, so nobody can sign in.
 type Disabled struct{}
 
 // Send always fails with ErrNotConfigured.
