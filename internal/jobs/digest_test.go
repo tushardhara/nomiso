@@ -257,8 +257,12 @@ func TestDigestScheduleIs2000IndiaTime(t *testing.T) {
 func TestDigestContentAndRecipients(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	p := addPeople(e, "ada", "bo", "cy", "dee", "eve")
+	p := addPeople(e, "ada", "bo", "cy", "dee", "eve", "fay")
 	if _, err := e.st.DisablePerson(ctx, "dee"); err != nil {
+		t.Fatal(err)
+	}
+	// fay is invited and has not signed in: no digest, no capture line.
+	if _, err := e.st.DB.ExecContext(ctx, `UPDATE people SET invite_expires = '2027-01-01T00:00:00.000Z' WHERE name = 'fay'`); err != nil {
 		t.Fatal(err)
 	}
 	end, start := e1, day(-1)
@@ -328,7 +332,7 @@ func TestDigestContentAndRecipients(t *testing.T) {
 		}
 	}
 
-	// One message per enabled person, none to dee; each with its own key.
+	// One message per enabled person, none to dee or fay; each with its own key.
 	sent := fake.Sent()
 	if got := recipients(sent); !slices.Equal(got, []string{"ada@example.com", "bo@example.com", "cy@example.com", "eve@example.com"}) {
 		t.Fatalf("sent to %v", got)

@@ -163,10 +163,11 @@ The full runbooks:
 - [docs/DEPLOY.md](docs/DEPLOY.md): install behind Caddy and Cloudflare, step by step.
 - [docs/BACKUP.md](docs/BACKUP.md): backups, health checks and how to restore.
 
-Add a teammate (there is no sign-up page):
+Add the first admin (there is no sign-up page), then invite the team from `/admin`:
 ```sh
-docker compose exec nomisod nomisod admin person add <name> <email>
+docker compose exec nomisod nomisod admin bootstrap <name> <email>
 ```
+[docs/admin.md](docs/admin.md) covers invitations, roles and disabling people.
 
 ## Develop
 

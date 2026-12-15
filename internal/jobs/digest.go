@@ -266,7 +266,7 @@ func (d *Digester) run(ctx context.Context, spec digestSpec, end time.Time) (Dig
 	var errs []error
 	recipients := 0
 	for _, p := range people {
-		if p.Disabled {
+		if !p.Member() { // disabled, or invited and not signed in yet
 			continue
 		}
 		recipients++

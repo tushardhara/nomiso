@@ -581,15 +581,15 @@ func scanDigestEntries(rows *sql.Rows) ([]DigestEntry, error) {
 	return out, rows.Err()
 }
 
-// captureStatus reads each enabled person's last capture per source before
-// end. It reads only the source and the time: never source_ref or raw_text.
+// captureStatus reads each member's (Person.Member) last capture per source
+// before end. It reads only the source and the time: never source_ref or raw_text.
 // Captures with consent 'none' (things an assistant saved unasked, which
 // become drafts) are not counted: the digest goes to everyone, and their
 // time would tell the team a draft exists (PRD 10.1).
 func captureStatus(ctx context.Context, tx queryer, end time.Time) ([]CaptureStatus, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT p.name, c.source, MAX(c.created)
 		FROM people p LEFT JOIN captures c ON c.person_id = p.id AND c.created < ? AND c.consent != 'none'
-		WHERE p.disabled = 0
+		WHERE p.disabled = 0 AND p.invite_expires IS NULL
 		GROUP BY p.id, c.source
 		ORDER BY p.name, c.source`, fmtTime(end))
 	if err != nil {

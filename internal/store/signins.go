@@ -292,12 +292,12 @@ type Credential struct {
 }
 
 const credentialCols = `c.id, c.kind, COALESCE(c.client_id, ''), c.scope, COALESCE(c.resource, ''), COALESCE(c.expires, ''),
-	p.id, p.name, p.email, p.disabled, COALESCE(p.last_seen, ''), p.created`
+	p.id, p.name, p.email, p.disabled, COALESCE(p.last_seen, ''), p.created, p.is_admin`
 
 func scanCredential(row *sql.Row) (Credential, error) {
 	var c Credential
 	err := row.Scan(&c.ID, &c.Kind, &c.ClientID, &c.Scope, &c.Resource, &c.Expires,
-		&c.Person.ID, &c.Person.Name, &c.Person.Email, &c.Person.Disabled, &c.Person.LastSeen, &c.Person.Created)
+		&c.Person.ID, &c.Person.Name, &c.Person.Email, &c.Person.Disabled, &c.Person.LastSeen, &c.Person.Created, &c.Person.Admin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Credential{}, ErrNotFound
 	}

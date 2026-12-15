@@ -27,7 +27,7 @@ func TestPersonLifecycle(t *testing.T) {
 		t.Fatalf("duplicate add: code=%d err=%q", code, errOut)
 	}
 	code, out, _ := run(t, db, "person", "list")
-	if code != 0 || !strings.Contains(out, "ada") || !strings.Contains(out, "enabled") || !strings.Contains(out, "never") {
+	if code != 0 || !strings.Contains(out, "ada") || !strings.Contains(out, "member  active") || !strings.Contains(out, "never") {
 		t.Fatalf("list: code=%d out=%q", code, out)
 	}
 	if code, out, _ := run(t, db, "person", "disable", "ada"); code != 0 || !strings.Contains(out, "revoked 0") {
@@ -44,6 +44,37 @@ func TestPersonLifecycle(t *testing.T) {
 	}
 }
 
+func TestBootstrapAndAdmins(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "nomiso.db")
+	if code, out, errOut := run(t, db, "bootstrap", "ada", "ada@example.com"); code != 0 ||
+		!strings.Contains(out, "added ada <ada@example.com> as the first admin") || !strings.Contains(out, "/signin") {
+		t.Fatalf("bootstrap: code=%d out=%q err=%q", code, out, errOut)
+	}
+	if code, _, errOut := run(t, db, "bootstrap", "eve", "eve@example.com"); code != 1 || !strings.Contains(errOut, "already has an admin") {
+		t.Fatalf("second bootstrap: code=%d err=%q", code, errOut)
+	}
+	if code, _, errOut := run(t, db, "person", "unadmin", "ada"); code != 1 || !strings.Contains(errOut, "last admin") {
+		t.Fatalf("unadmin the last admin: code=%d err=%q", code, errOut)
+	}
+	if code, _, errOut := run(t, db, "person", "disable", "ada"); code != 1 || !strings.Contains(errOut, "last admin") {
+		t.Fatalf("disable the last admin: code=%d err=%q", code, errOut)
+	}
+	run(t, db, "person", "add", "bo", "bo@example.com")
+	if code, out, _ := run(t, db, "person", "admin", "bo"); code != 0 || out != "bo is an admin\n" {
+		t.Fatalf("admin bo: code=%d out=%q", code, out)
+	}
+	if code, out, _ := run(t, db, "person", "unadmin", "ada"); code != 0 || out != "ada is no longer an admin\n" {
+		t.Fatalf("unadmin ada: code=%d out=%q", code, out)
+	}
+	if code, _, errOut := run(t, db, "person", "admin", "nobody"); code != 1 || !strings.Contains(errOut, "no such person") {
+		t.Fatalf("admin unknown: code=%d err=%q", code, errOut)
+	}
+	_, out, _ := run(t, db, "person", "list")
+	if !strings.Contains(out, "ada   ada@example.com  member  active") || !strings.Contains(out, "bo    bo@example.com   admin   active") {
+		t.Fatalf("list: %q", out)
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "nomiso.db")
 	for _, args := range [][]string{
@@ -53,6 +84,8 @@ func TestUsageErrors(t *testing.T) {
 		{"person", "remove", "ada"},
 		{"people", "list"},
 		{"person", "list", "extra"},
+		{"person", "admin"},
+		{"bootstrap", "ada"},
 		{"seed", "extra"},
 		{"seed", "-bogus"},
 		{"place"},
