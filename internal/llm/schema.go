@@ -40,6 +40,8 @@ import (
 type Schema struct {
 	full *jsonschema.Resolved
 	wire json.RawMessage
+	// strict says the wire schema meets OpenAI's strict mode (strictOK).
+	strict bool
 }
 
 // NewSchema parses and resolves a JSON schema. Every object schema gets
@@ -78,7 +80,45 @@ func NewSchema(raw []byte) (*Schema, error) {
 	if err != nil {
 		return nil, fmt.Errorf("llm: schema: %w", err)
 	}
-	return &Schema{full: resolved, wire: wire}, nil
+	return &Schema{full: resolved, wire: wire, strict: strictOK(w)}, nil
+}
+
+// strictOK reports whether a wire schema meets OpenAI's strict structured
+// outputs (https://developers.openai.com/api/docs/guides/structured-outputs,
+// "Supported schemas", checked 15 Dec 2026): the root is an object, not
+// anyOf; every object lists all its properties in "required" and has
+// "additionalProperties": false (closeObjects sees to that); and none of
+// allOf, not, dependentRequired, dependentSchemas, if, then, else and
+// patternProperties is used. The wire schema already lacks the string,
+// number and array limits fine-tuned models refuse. The size limits (5000
+// properties, 10 levels, 1000 enum values) are not checked: the job schemas
+// are far inside them, and going over is a 400, not a wrong answer.
+func strictOK(root map[string]any) bool {
+	if _, ok := root["anyOf"]; ok || !isObjectSchema(root) {
+		return false
+	}
+	ok := true
+	_ = walkSchema(root, func(m map[string]any) error {
+		for _, k := range []string{"allOf", "not", "dependentRequired", "dependentSchemas", "if", "then", "else", "patternProperties"} {
+			if _, has := m[k]; has {
+				ok = false
+			}
+		}
+		props, _ := m["properties"].(map[string]any)
+		required := map[any]bool{}
+		if list, isList := m["required"].([]any); isList {
+			for _, r := range list {
+				required[r] = true
+			}
+		}
+		for p := range props {
+			if !required[p] {
+				ok = false
+			}
+		}
+		return nil
+	})
+	return ok
 }
 
 // MustSchema is NewSchema for schemas written into the code; it panics on a
