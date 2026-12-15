@@ -473,6 +473,46 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 	if q.Limit <= 0 {
 		return nil, errors.New("store: search: limit must be positive")
 	}
+	where, args, err := q.filters()
+	if err != nil {
+		return nil, err
+	}
+	var query string
+	if match := FTSQuery(q.Text); match != "" {
+		// bm25 uses FTS5's index statistics (how many entries hold a word,
+		// their average length), which count every indexed entry, drafts
+		// included: the order of results could hint that a word is in
+		// someone's draft. Accepted (PRD 10.1, decided 10 Dec 2026): nothing
+		// is private within the team, and ask mode, the default, keeps no
+		// drafts.
+		query = `SELECT ` + hitCols + `, snippet(entries_fts, -1, '[', ']', '…', 12)
+			FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid JOIN people p ON p.id = e.author_id
+				LEFT JOIN threads t ON t.id = e.thread_id
+			WHERE entries_fts MATCH ? AND ` + strings.Join(where, " AND ") + `
+			ORDER BY bm25(entries_fts, 4.0, 1.0, 0.5) * (1.0 + 0.3 * (e.evidence = 'tested')
+				+ 0.3 * (e.confirmed_by IS NOT NULL) + 0.2 * (COALESCE(e.shared_at, e.created) >= ?)), e.id DESC
+			LIMIT ?`
+		args = append([]any{match}, args...)
+		args = append(args, fmtTime(q.RecentFrom), q.Limit)
+	} else {
+		query = `SELECT ` + hitCols + `, ''
+			FROM entries e JOIN people p ON p.id = e.author_id LEFT JOIN threads t ON t.id = e.thread_id
+			WHERE ` + strings.Join(where, " AND ") + `
+			ORDER BY COALESCE(e.shared_at, e.created) DESC, e.id DESC
+			LIMIT ?`
+		args = append(args, q.Limit)
+	}
+	return s.hits(ctx, query, args)
+}
+
+// hitCols are the columns scanned into a Hit, before its snippet.
+const hitCols = `e.id, p.name, e.kind, e.evidence, e.status, e.title, e.body, COALESCE(e.detail, ''),
+		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved, COALESCE(e.thread_id, 0), COALESCE(t.title, ''),
+		COALESCE(e.superseded_by, 0)`
+
+// filters returns q's conditions on entries e (visibleTo first) and their
+// arguments, for Search and SearchHybrid alike.
+func (q SearchQuery) filters() ([]string, []any, error) {
 	where := []string{visibleTo}
 	args := []any{q.ReaderID}
 	if q.Kind != "" {
@@ -490,38 +530,15 @@ func (s *Store) Search(ctx context.Context, q SearchQuery) ([]Hit, error) {
 	if q.Only != "" {
 		f, ok := onlyFilters[q.Only]
 		if !ok {
-			return nil, fmt.Errorf("store: search: unknown filter %q", q.Only)
+			return nil, nil, fmt.Errorf("store: search: unknown filter %q", q.Only)
 		}
 		where = append(where, f)
 	}
-	cols := `e.id, p.name, e.kind, e.evidence, e.status, e.title, e.body, COALESCE(e.detail, ''),
-		COALESCE(e.shared_at, e.created), e.confirmed_by IS NOT NULL, e.resolved, COALESCE(e.thread_id, 0), COALESCE(t.title, ''),
-		COALESCE(e.superseded_by, 0)`
-	var query string
-	if match := FTSQuery(q.Text); match != "" {
-		// bm25 uses FTS5's index statistics (how many entries hold a word,
-		// their average length), which count every indexed entry, drafts
-		// included: the order of results could hint that a word is in
-		// someone's draft. Accepted (PRD 10.1, decided 10 Dec 2026): nothing
-		// is private within the team, and ask mode, the default, keeps no
-		// drafts.
-		query = `SELECT ` + cols + `, snippet(entries_fts, -1, '[', ']', '…', 12)
-			FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid JOIN people p ON p.id = e.author_id
-				LEFT JOIN threads t ON t.id = e.thread_id
-			WHERE entries_fts MATCH ? AND ` + strings.Join(where, " AND ") + `
-			ORDER BY bm25(entries_fts, 4.0, 1.0, 0.5) * (1.0 + 0.3 * (e.evidence = 'tested')
-				+ 0.3 * (e.confirmed_by IS NOT NULL) + 0.2 * (COALESCE(e.shared_at, e.created) >= ?)), e.id DESC
-			LIMIT ?`
-		args = append([]any{match}, args...)
-		args = append(args, fmtTime(q.RecentFrom), q.Limit)
-	} else {
-		query = `SELECT ` + cols + `, ''
-			FROM entries e JOIN people p ON p.id = e.author_id LEFT JOIN threads t ON t.id = e.thread_id
-			WHERE ` + strings.Join(where, " AND ") + `
-			ORDER BY COALESCE(e.shared_at, e.created) DESC, e.id DESC
-			LIMIT ?`
-		args = append(args, q.Limit)
-	}
+	return where, args, nil
+}
+
+// hits runs a query selecting hitCols and a snippet.
+func (s *Store) hits(ctx context.Context, query string, args []any) ([]Hit, error) {
 	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: search: %w", err)

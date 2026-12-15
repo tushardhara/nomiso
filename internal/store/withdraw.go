@@ -16,6 +16,8 @@ import (
 // (steps 2 to 4), so that once it commits no text of the entry is left in the
 // database but its dedupe tombstone, a salted hash (section 8):
 //
+//   - its embedding, if any, is deleted (migration 0014), so hybrid search
+//     and job place cannot find it by meaning;
 //   - links to or from it are dismissed and lose their note, which a model or
 //     a person wrote about it (step 2);
 //   - insights citing it are dismissed and their body is replaced, since the
@@ -143,6 +145,11 @@ func (s *Store) Withdraw(ctx context.Context, personID, entryID int64, via strin
 			if _, err := tx.ExecContext(ctx, `UPDATE entries SET status = 'withdrawn', title = '', body = '', detail = NULL
 				WHERE id = ?`, entryID); err != nil {
 				return err
+			}
+			// Its vector (migration 0014) goes in the same transaction: no
+			// search or placement may find it by meaning either.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM entry_embeddings WHERE entry_id = ?`, entryID); err != nil {
+				return fmt.Errorf("embedding: %w", err)
 			}
 			// A shared entry's thread read it (step 3); a draft never
 			// reached a refresh, but anything else of it is cleaned the same.
