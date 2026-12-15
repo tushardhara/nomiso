@@ -1,5 +1,6 @@
 // Coordinates are pixels in island.webp, with the dome at the origin.
 import * as T from "three";
+import { flight } from "./flight.js";
 
 const sky = document.querySelector(".sky");
 const canvas = document.createElement("canvas");
@@ -159,3 +160,5 @@ function start() {
   }).observe(sky);
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(sky);
 }
+
+if (context) flight();

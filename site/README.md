@@ -2,6 +2,12 @@
 
 Open `index.html` directly. All assets are local. The demo uses fictional findings and makes no network requests. The lab and Dr. Vegapunk illustrations are generated fan art. The satellites are original 3D models made from primitives. The Claude, OpenAI and GitHub marks come from Simple Icons. License files for Outfit and Three.js are beside the assets.
 
+## Flight
+
+Choose a lab or use Take off for the guided route. Move the pointer or use arrow keys while a flight control has focus to bank. Sync all three sample findings to explore the network. Select portraits to revisit evidence or choose Form brain to gather the particles. With reduced motion, travel is instant. Without WebGL 2 the illustrated field guide and its sync demo remain available.
+
+The generated sky and crew panels are still illustrations. The flight uses [perspective projection](https://threejs.org/docs/pages/PerspectiveCamera.html), geometry built in `islands.js`, and a water shader. `flight.js` handles the guided route. `memory.js` uses [Points](https://threejs.org/docs/pages/Points.html) with a [custom shader](https://threejs.org/docs/pages/ShaderMaterial.html) to transform paths into folded hemispheres. The anatomy is stylized.
+
 ## Development
 
 Edit `orbit.js` for the 3D layer. The checked-in bundle lets a static host or a local file run without installing packages. From the repository root, use a temporary directory to rebuild and test with installed Chrome.

@@ -13,6 +13,28 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+<section id="flight" hidden aria-label="Explore Nōmiso by air">
+  <div class="hud">
+    <a href="#flight" class="brand"><img src="assets/mark.svg" alt="">Nōmiso</a>
+    <a class="guide" href="#top">Field guide ↓</a>
+    <button id="still" aria-label="Pause flight">Ⅱ</button>
+  </div>
+  <div id="stops">
+    <button data-person="0">Mira</button>
+    <button data-person="1">Tomás</button>
+    <button data-person="2">Kenji</button>
+  </div>
+  <div class="brief">
+    <div aria-live="polite">
+      <small id="chapter"></small>
+      <h2 id="goal"></h2>
+      <p id="clue"></p>
+    </div>
+    <button class="btn launch" id="go"></button>
+  </div>
+  <button id="morph" hidden>Form brain ✦</button>
+  <button id="return" hidden>↶ Map</button>
+</section>
 <header id="top">
   <a class="brand" href="#top"><img src="assets/mark.svg" alt="">Nōmiso</a>
   <nav aria-label="Sections">

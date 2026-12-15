@@ -1,5 +1,7 @@
 # Nōmiso landing page
 
+Open with a guided flight between three labs. Carry the crew colors into the interactive particle network. Keep the field guide usable on its own.
+
 The island laboratory is a fan tribute to the shared brain in *One Piece*. Keep the science-fiction illustration and the scientist portrait as stills. The Three.js layer supplies the moving satellites and signals. Preserve the dome alignment, the sample flow without WebGL and the reduced motion setting.
 
 Use Outfit, navy ink (#13253d), cream paper (#fffaf0), coral lettering (#ff637c) with a dark outline and yellow (#ffda68) actions. Use the notebook treatment for citations, research examples and implementation status. Keep setup links and sample labels explicit.
