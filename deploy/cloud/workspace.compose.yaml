@@ -22,8 +22,8 @@ services:
       NOMISO_PUBLIC_URL: https://${NOMISO_WS_ID}.${NOMISO_CLOUD_DOMAIN:?}
       NOMISO_PROFILE: default
       NOMISO_ORG_NAME: ${NOMISO_WS_ORG:?}
-      # Read by nomisod once the model-provider change is merged (it then
-      # refuses a custom model endpoint); no effect before that.
+      # nomisod then refuses a custom model or embedding endpoint
+      # (docs/configuration.md).
       NOMISO_HOSTED: "1"
       NOMISO_MAX_PEOPLE: "5"
       # All model jobs together, tokens a day; nomisod's own default is

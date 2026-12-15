@@ -82,8 +82,8 @@ type Config struct {
 	// ClientIPHeader is the header a trusted local reverse proxy writes the
 	// client address to; "" uses the TCP peer.
 	ClientIPHeader string
-	// MaxPeople caps the enabled people, invitations included (the hosted
-	// cloud sets 5, docs/cloud.md); 0 is no limit.
+	// MaxPeople caps the enabled people, invitations included (the cloud
+	// kit sets 5, docs/cloud.md); 0 is no limit.
 	MaxPeople int
 	Mail      Mail
 }

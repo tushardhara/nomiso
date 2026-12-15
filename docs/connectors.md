@@ -27,7 +27,7 @@ After you add it, connect it. A Nōmiso page opens: enter your email, then the n
 claude mcp add --transport http nomiso https://<server>/mcp
 ```
 
-Then type `/mcp` in Claude Code to sign in. Source: [Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp). Not yet tested against nomisod: Claude Code as an MCP client. Its sign-in redirect is a loopback address, which nomisod allows. To capture Claude Code sessions automatically, use the `nomiso` CLI below instead of, or as well as, the connector.
+Then type `/mcp` in Claude Code to sign in. Source: [Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp). No run of Claude Code as an MCP client against nomisod is recorded in this repository. To capture Claude Code sessions automatically, use the `nomiso` CLI below instead of, or as well as, the connector.
 
 ## ChatGPT
 
@@ -40,7 +40,7 @@ Add Nōmiso as a **custom MCP server** with the URL `https://<server>/mcp` and O
 
 ## Codex
 
-Add the server as described in [Model Context Protocol](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) (the old `developers.openai.com/codex/mcp` link redirects there), then sign in with `codex mcp login <server-name>`. Not yet tested against nomisod.
+Add the server as described in [Model Context Protocol](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) (the old `developers.openai.com/codex/mcp` link redirects there), then sign in with `codex mcp login <server-name>`. No run of this against nomisod is recorded in this repository.
 
 ## The `nomiso` CLI (Claude Code and Codex sessions)
 

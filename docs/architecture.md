@@ -86,7 +86,7 @@ What leaves the server, and when:
 
 Backups are the exception: a backup is a copy of the whole database, drafts included. A backup taken before a withdrawal still holds the withdrawn text until that backup expires ([backup-restore.md](backup-restore.md)).
 
-With no provider configured, nothing goes to a model at all. With Ollama on the same machine and no Litestream, nothing leaves the machine but mail.
+With no provider configured, nothing goes to a model at all. With Ollama on the same machine and no Litestream, no entry text leaves the machine.
 
 The About page (`/about`) shows the original product's version of this table, which a test holds to the historic PRD (section 10.4). Where the two differ, this page follows the code.
 

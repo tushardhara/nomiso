@@ -84,7 +84,7 @@ var (
 )
 
 // SetMaxPeople caps the enabled people, invitations not yet used included,
-// at n (NOMISO_MAX_PEOPLE; the hosted cloud sets 5). 0 is no limit. Set it
+// at n (NOMISO_MAX_PEOPLE; the cloud kit sets 5). 0 is no limit. Set it
 // once, before the store is used.
 func (s *Store) SetMaxPeople(n int) { s.maxPeople = n }
 
