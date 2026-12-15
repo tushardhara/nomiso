@@ -66,6 +66,7 @@ func main() {
 		log.Fatal(err)
 	}
 	team := cfg.Zone
+	st.SetMaxPeople(cfg.MaxPeople)
 	// A withdrawal renders a stored digest or brief that listed the entry
 	// again, as the template (PRD 10.5 step 4).
 	st.SetDigestRender(jobs.CorrectedDigestRender(team))

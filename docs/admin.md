@@ -45,13 +45,22 @@ Admins see an **Admin** link in the page header. `/admin` shows:
    from the server's environment (`NOMISO_ORG_NAME`, `NOMISO_ORG_CONTEXT`,
    `NOMISO_PROFILE`, `NOMISO_TIMEZONE`, `NOMISO_PUBLIC_URL`,
    `NOMISO_CAPTURE_MODE`). Change them there and restart nomisod. The page
-   shows no secrets.
+   shows no secrets. It also counts the enabled people against
+   `NOMISO_MAX_PEOPLE`, if set (see "Limit of people" below).
 2. **People**: each person's role (admin or member), status, and when they
    were last seen, with buttons to invite again, disable or enable, and make
    or stop being an admin.
 3. **Invite a teammate**: a short name and an email address.
 
 Anyone who is not an admin gets "404 page not found" at `/admin`.
+
+## Limit of people
+
+`NOMISO_MAX_PEOPLE` (empty: no limit; the hosted cloud sets 5, see
+[cloud.md](cloud.md)) caps the people enabled at once, invitations not yet
+used included. `bootstrap`, `person add`, an invitation at `/admin` and
+enabling someone again are refused at the limit with a message saying so.
+Disabling someone, an unused invitation too, frees a place.
 
 ## Invitations
 

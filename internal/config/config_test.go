@@ -22,7 +22,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatalf("Load() = %v, %v", warn, err)
 	}
 	if c.PublicURL != DefaultPublicURL || c.Org.Profile != "default" || c.Org.Team() != "your team" || c.ProfileFrom != "default" ||
-		c.Zone != time.UTC || c.CaptureMode != "ask" || len(c.Meetings) != 0 || c.ClientIPHeader != "" {
+		c.Zone != time.UTC || c.CaptureMode != "ask" || len(c.Meetings) != 0 || c.ClientIPHeader != "" || c.MaxPeople != 0 {
 		t.Fatalf("defaults = %+v", c)
 	}
 	if d := c.Describe(); !strings.Contains(d, "profile default (from default)") || !strings.Contains(d, "time zone UTC") {
@@ -89,6 +89,9 @@ func TestInvalid(t *testing.T) {
 		{env(EnvOrgContext, strings.Repeat("x", 501)), EnvOrgContext},
 		{env(EnvCaptureMode, "always"), EnvCaptureMode},
 		{env(EnvMeetings, "mon 10am"), EnvMeetings},
+		{env(EnvMaxPeople, "0"), EnvMaxPeople},
+		{env(EnvMaxPeople, "-1"), EnvMaxPeople},
+		{env(EnvMaxPeople, "five"), EnvMaxPeople},
 	} {
 		if _, _, err := Load(c.getenv, ""); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("want an error naming %s, got %v", c.want, err)
@@ -109,5 +112,12 @@ func TestPublicURL(t *testing.T) {
 	}
 	if _, _, err = Load(env(EnvVersion, "1"), ""); err != nil {
 		t.Fatalf("version 1: %v", err)
+	}
+}
+
+func TestMaxPeople(t *testing.T) {
+	c, _, err := Load(env(EnvMaxPeople, " 5 "), "")
+	if err != nil || c.MaxPeople != 5 {
+		t.Fatalf("MaxPeople = %d, %v", c.MaxPeople, err)
 	}
 }
