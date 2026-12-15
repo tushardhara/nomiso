@@ -36,7 +36,7 @@ The [orthographic camera](https://threejs.org/docs/pages/OrthographicCamera.html
 
 ## Assets
 
-- Made for this project and covered by the repository's license: `mark.svg`, `shared-brain.svg`, the 3D models in `islands.js` and `satellites.js`, `flight.webp`, which `scripts/flight-sprites.cjs` renders from those models, and the hero and records room stills `island.webp` and `records.webp`, which `scripts/stills.cjs` draws from the mark and the lab models.
+- Original to this project: `mark.svg`, `shared-brain.svg`, the 3D models in `islands.js` and `satellites.js`, `flight.webp`, which `scripts/flight-sprites.cjs` renders from those models, and the hero and records room stills `island.webp` and `records.webp`. `scripts/stills.cjs` draws both stills around the brain from the mark, and renders the hero's three lab islands from `islands.js`.
 - AI-generated still illustrations: `crew.webp` (teammate portraits) and `sky.webp` (flight backdrop).
 - `logos/`: the Claude, OpenAI and GitHub marks come from Simple Icons. They are trademarks of their owners and appear only to name the tools Nōmiso works with. Nōmiso is not affiliated with or endorsed by them.
 - `outfit.woff2`: the Outfit typeface, under the SIL Open Font License 1.1 in `outfit-LICENSE.txt`.

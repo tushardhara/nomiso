@@ -52,7 +52,6 @@
   <!-- The brain, drawn from the Nōmiso mark. -->
   <path d="M291 236Q294 260 285 276H315Q306 260 309 236Z" fill="#f59197" stroke="#13253d" stroke-width="3" stroke-linejoin="round"/>
   <g transform="translate(222 111) scale(3)" fill="#ff8298" stroke="#152338" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M25 9Q24 3 18 2M25 9Q27 1 36 3Q34 10 25 9" fill="#80cf97"/>
     <path d="M26 13Q17 6 12 15Q5 15 5 24C-3 33 7 42 14 39Q19 47 26 41Q35 47 39 38C51 38 52 26 46 22Q45 14 39 15Q35 6 26 13Z"/>
     <path fill="none" d="M26 13V41M12 15Q10 21 14 22M5 24Q11 23 10 29M14 39Q12 31 20 31M20 21Q23 25 18 27M39 15Q40 22 34 21M46 22Q40 22 41 28M39 38Q40 32 34 32M33 26Q29 29 32 34"/>
   </g>

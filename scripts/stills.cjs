@@ -55,7 +55,7 @@ const source = buildSync({
         p.roundRect(x, y, w, h, r);
         return p;
       };
-      // The brain from mark.svg at k times its size, centred on (x, y),
+      // The brain lobes from mark.svg at k times their size, centred on (x, y),
       // with a stem down to `foot`.
       function brain(x, y, k, foot) {
         const top = y + 14 * k,
@@ -69,16 +69,12 @@ const source = buildSync({
         ctx.scale(k, k);
         ctx.lineWidth = 0.55;
         ctx.strokeStyle = ink;
-        const leaf = new Path2D("M25 9Q24 3 18 2M25 9Q27 1 36 3Q34 10 25 9");
         const lobes = new Path2D(
           "M26 13Q17 6 12 15Q5 15 5 24C-3 33 7 42 14 39Q19 47 26 41Q35 47 39 38C51 38 52 26 46 22Q45 14 39 15Q35 6 26 13Z",
         );
         const folds = new Path2D(
           "M26 13V41M12 15Q10 21 14 22M5 24Q11 23 10 29M14 39Q12 31 20 31M20 21Q23 25 18 27M39 15Q40 22 34 21M46 22Q40 22 41 28M39 38Q40 32 34 32M33 26Q29 29 32 34",
         );
-        ctx.fillStyle = "#80cf97";
-        ctx.fill(leaf);
-        ctx.stroke(leaf);
         ctx.fillStyle = "#ff8298";
         ctx.fill(lobes);
         // Toon shading inside the outline: a lit crown and a shaded underside.
