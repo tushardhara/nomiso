@@ -60,6 +60,7 @@ type fakeSMTP struct {
 	implicit bool   // TLS from the first byte
 	noTLS    bool   // do not offer STARTTLS
 	password string // AUTH accepts user "nomiso" with this; a wrong one gets a 535 quoting it
+	reject   bool   // refuse every message with a 554 quoting its body
 
 	mu  sync.Mutex
 	got seen
@@ -166,6 +167,10 @@ func (f *fakeSMTP) serve(c net.Conn) {
 			b, err := io.ReadAll(r.DotReader())
 			if err != nil {
 				return
+			}
+			if f.reject {
+				say("554 5.7.1 rejected, suspicious link: " + strings.ReplaceAll(string(b), "\n", " "))
+				continue
 			}
 			f.mu.Lock()
 			f.got.data = string(b)
@@ -329,6 +334,13 @@ func TestSMTPNoneOnlyLoopback(t *testing.T) {
 			t.Errorf("%q: err = %v", host, err)
 		}
 	}
+	// AUTH without TLS: net/smtp sends it only to these three names.
+	for host, ok := range map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "127.0.0.2": false} {
+		s := &SMTP{Host: host, Username: "nomiso", Password: "pw", TLS: SMTPNone, From: "signin@example.com"}
+		if err := s.Check(); (err == nil) != ok {
+			t.Errorf("AUTH over none to %s: %v", host, err)
+		}
+	}
 	for _, mode := range []string{"", "tls", "STARTTLS"} {
 		if err := (&SMTP{Host: "127.0.0.1", TLS: mode, From: "signin@example.com"}).Check(); err == nil {
 			t.Errorf("TLS %q accepted", mode)
@@ -380,6 +392,21 @@ func TestSMTPPasswordNotInErrors(t *testing.T) {
 	for _, v := range []string{"%v", "%+v", "%#v"} {
 		if strings.Contains(fmt.Sprintf(v, c), "s3cret-pw") {
 			t.Fatalf("%s of the mailer shows the password", v)
+		}
+	}
+}
+
+// A refused message reports the reply code, not the server's text, which
+// here quotes the body with its code and link.
+func TestSMTPRefusedMessageHidesBody(t *testing.T) {
+	f := newFakeSMTP(t, &fakeSMTP{password: "s3cret-pw", reject: true})
+	err := f.client(SMTPStartTLS).Send(context.Background(), Message{To: "ada@example.com", Subject: "s", Text: body})
+	if err == nil || !strings.Contains(err.Error(), "554") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, leak := range []string{"123456", "abc_DEF-123", "suspicious"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Fatalf("error %q contains %q", err, leak)
 		}
 	}
 }

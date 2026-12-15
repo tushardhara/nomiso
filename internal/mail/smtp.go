@@ -44,8 +44,8 @@ const SMTPTimeout = 30 * time.Second
 //     NewClient is literally "localhost", "127.0.0.1" or "::1"; otherwise
 //     Auth fails without sending them ("unencrypted connection"). It also
 //     fails when that name differs from PlainAuth's host, so both get Host.
-//     So with TLS none, AUTH works only to those three names, even though
-//     none is allowed for any loopback address.
+//     So Check allows TLS none with AUTH only to those three names, though
+//     none without AUTH is allowed for any loopback address.
 //   - StartTLS works only when the server offers STARTTLS. Unlike
 //     smtp.SendMail, which uses STARTTLS only when offered, starttls here
 //     fails when it is not: credentials and codes never go out in clear.
@@ -54,8 +54,9 @@ const SMTPTimeout = 30 * time.Second
 //   - The package takes no context: the deadline and cancellation are put on
 //     the connection here. Hello defaults to "localhost".
 //
-// Errors never carry the body or the password; a failed AUTH reports only
-// the server's reply code.
+// Errors never carry the body or the password: a refused AUTH or a refused
+// message reports only the server's reply code, since its text may quote
+// what was sent (a content filter quoting the sign-in link, say).
 type SMTP struct {
 	Host     string
 	Port     int
@@ -75,6 +76,9 @@ func (s *SMTP) Check() error {
 	case SMTPNone:
 		if !loopback(s.Host) {
 			return fmt.Errorf("mail: smtp: TLS %q is allowed only for a server on this machine (localhost or a loopback address), not %q", s.TLS, s.Host)
+		}
+		if s.Username != "" && s.Host != "localhost" && s.Host != "127.0.0.1" && s.Host != "::1" {
+			return fmt.Errorf("mail: smtp: AUTH without TLS goes only to localhost, 127.0.0.1 or ::1 (net/smtp), not %q", s.Host)
 		}
 	default:
 		return fmt.Errorf("mail: smtp: TLS %q: want %s, %s or %s", s.TLS, SMTPStartTLS, SMTPImplicit, SMTPNone)
@@ -162,12 +166,7 @@ func (s *SMTP) deliver(conn net.Conn, tlsConf *tls.Config, from, to string, msg 
 	}
 	if s.Username != "" {
 		if err := c.Auth(smtp.PlainAuth("", s.Username, string(s.Password), s.Host)); err != nil {
-			// The reply code only: a server's text could quote what was sent.
-			var te *textproto.Error
-			if errors.As(err, &te) {
-				return fmt.Errorf("mail: smtp: AUTH refused with code %d", te.Code)
-			}
-			return fmt.Errorf("mail: smtp: AUTH: %w", err)
+			return codeOnly("AUTH", err)
 		}
 	}
 	if err := c.Mail(from); err != nil {
@@ -184,11 +183,20 @@ func (s *SMTP) deliver(conn net.Conn, tlsConf *tls.Config, from, to string, msg 
 		return fmt.Errorf("mail: smtp: DATA: %w", err)
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("mail: smtp: DATA: %w", err)
+		return codeOnly("message", err)
 	}
 	// Accepted. A failed QUIT must not make the caller send it again.
 	_ = c.Quit()
 	return nil
+}
+
+// codeOnly reports a server's refusal by its reply code alone.
+func codeOnly(what string, err error) error {
+	var te *textproto.Error
+	if errors.As(err, &te) {
+		return fmt.Errorf("mail: smtp: %s refused with code %d", what, te.Code)
+	}
+	return fmt.Errorf("mail: smtp: %s: %w", what, err)
 }
 
 // message is the RFC 5322 message: the minimal headers and a quoted-printable

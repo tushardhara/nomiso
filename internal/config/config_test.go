@@ -109,6 +109,7 @@ func TestInvalid(t *testing.T) {
 		{smtp(EnvSMTPTLS, "STARTTLS"), EnvSMTPTLS},
 		{smtp(EnvSMTPTLS, "none"), EnvSMTPTLS}, // smtp.example.com is not this machine
 		{smtp(EnvSMTPTLS, "none", EnvSMTPHost, "192.0.2.25"), EnvSMTPTLS},
+		{smtp(EnvSMTPTLS, "none", EnvSMTPHost, "127.0.0.2"), EnvSMTPTLS}, // AUTH without TLS: net/smtp refuses
 		{smtp(EnvSMTPPassword, ""), EnvSMTPPassword},
 		{smtp(EnvSMTPUsername, ""), EnvSMTPUsername},
 	} {
