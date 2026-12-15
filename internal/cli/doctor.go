@@ -122,7 +122,7 @@ const loginFix = "nomiso login --server https://your-nomiso-server"
 func (d *doctor) checkSignIn(ctx context.Context) {
 	creds := d.env.Creds
 	if creds == nil {
-		st, err := chooseStore(d.env.Getenv)
+		st, err := chooseStore(d.env.Getenv, d.env.GOOS)
 		if err != nil {
 			d.add("FAIL", "", "Cannot open the credential store: %v", err)
 			return
@@ -366,9 +366,8 @@ func (d *doctor) checkSummariser(ctx context.Context) {
 		d.add("FAIL", "install Claude Code, or set summarizer_cmd in "+d.paths.configFile(),
 			"The summariser %q is not found on this terminal's PATH.", name)
 	}
-	if d.env.GOOS != "darwin" {
-		d.add("warn", "run nomiso flush every 15 minutes from cron or a systemd timer",
-			"No launchd on %s: nothing runs nomiso flush on a schedule unless you set one up.", d.env.GOOS)
+	if d.env.GOOS == "linux" {
+		d.checkSystemd(ctx, name)
 		return
 	}
 	plist, err := plistPath(d.env.Getenv)
@@ -394,18 +393,61 @@ func (d *doctor) checkSummariser(ctx context.Context) {
 	default:
 		d.add("ok", "", "The launchd job %s is loaded (%s).", scheduleLabel, plist)
 	}
+	d.checkJob("launchd job", name, program, jobEnv)
+}
+
+// checkSystemd is checkSummariser's schedule check on Linux: the systemd
+// user timer that schedule install writes.
+func (d *doctor) checkSystemd(ctx context.Context, name string) {
+	dir, err := systemdUserDir(d.env.Getenv)
+	if err != nil {
+		d.add("FAIL", "", "Cannot find the systemd timer: %v", err)
+		return
+	}
+	service := filepath.Join(dir, systemdService)
+	program, jobEnv, err := readUnit(service)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, _, err := d.env.Systemctl(ctx, "is-enabled", systemdTimer); err != nil {
+			// No systemctl at all: cron is the way, and doctor cannot see cron.
+			d.add("warn", "run nomiso flush every 15 minutes from cron; nomiso schedule install prints the crontab line",
+				"No systemctl here (%v): nomiso cannot tell whether anything runs nomiso flush on a schedule.", err)
+			return
+		}
+		d.add("FAIL", "nomiso schedule install", "No systemd timer: nothing runs nomiso flush on a schedule, so captures are never uploaded.")
+		return
+	}
+	if err != nil {
+		d.add("FAIL", "nomiso schedule install", "The systemd service %s cannot be read: %v", service, err)
+		return
+	}
+	_, enabled, err1 := d.env.Systemctl(ctx, "is-enabled", systemdTimer)
+	_, active, err2 := d.env.Systemctl(ctx, "is-active", systemdTimer)
+	switch {
+	case err1 != nil || err2 != nil:
+		d.add("warn", "systemctl --user status "+systemdTimer, "Cannot ask systemd whether the timer is on: %v", errors.Join(err1, err2))
+	case enabled != 0 || active != 0:
+		d.add("FAIL", "nomiso schedule install", "The systemd timer %s is written but not enabled and active, so it does not run.", systemdTimer)
+	default:
+		d.add("ok", "", "The systemd timer %s is enabled and active (%s).", systemdTimer, filepath.Join(dir, systemdTimer))
+	}
+	d.checkJob("systemd service", name, program, jobEnv)
+}
+
+// checkJob checks what a scheduled job runs, and that its PATH finds the
+// summariser.
+func (d *doctor) checkJob(kind, name string, program []string, jobEnv map[string]string) {
 	if len(program) == 0 || !isExecutable(program[0]) {
 		bin := ""
 		if len(program) > 0 {
 			bin = program[0]
 		}
-		d.add("FAIL", "nomiso schedule install", "The launchd job runs %q, which is missing or not executable.", bin)
+		d.add("FAIL", "nomiso schedule install", "The %s runs %q, which is missing or not executable.", kind, bin)
 	}
 	if p, ok := lookPathIn(name, jobEnv["PATH"]); ok {
-		d.add("ok", "", "The launchd job's PATH finds the summariser (%s).", p)
+		d.add("ok", "", "The %s's PATH finds the summariser (%s).", kind, p)
 	} else {
 		d.add("FAIL", "nomiso schedule install, from a terminal where `command -v "+name+"` finds it",
-			"The launchd job's PATH does not find the summariser %q, so flush cannot summarise.", name)
+			"The %s's PATH does not find the summariser %q, so flush cannot summarise.", kind, name)
 	}
 }
 
