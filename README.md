@@ -15,7 +15,7 @@ The landing page is in [`site/`](site/). Open `site/index.html` in a browser to 
 
 ### Why the name
 
-脳みそ is everyday Japanese for brains. The name is a fan's nod to the Nomi Nomi no Mi, the Brain-Brain Fruit in *One Piece*: one oversized brain that a scientist and all his satellites read from and write to. Nōmiso does the same for three founders and their AI tools. It's a tribute only. Nōmiso isn't affiliated with *One Piece* or its creators.
+脳みそ is everyday Japanese for brains. We pictured one brain that a whole team shares: each person researches on their own, and what they learn comes back to the same place for everyone else. Nōmiso is that brain for three founders and their AI tools.
 
 ## How it works
 
