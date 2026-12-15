@@ -1,0 +1,56 @@
+# One Nōmiso cloud workspace (docs/cloud.md). Do not run this file by hand:
+# deploy/cloud/workspace.sh runs it as Compose project nomiso-ws-<id> and
+# sets every ${...} below from the server-side workspace id and the
+# operator's settings. Each workspace gets its own container, named volume
+# and bridge network; nothing is shared between workspaces but the image,
+# the reverse proxy and the operator's shared env file.
+services:
+  nomisod:
+    image: ${NOMISO_CLOUD_IMAGE:?}
+    # The proxy routes <id>.<domain> to this name. Every workspace's service
+    # is called nomisod, so the proxy must never use that alias.
+    container_name: nomiso-ws-${NOMISO_WS_ID:?}
+    restart: unless-stopped
+    # Shared by every workspace, mode 0600, never printed: the mail settings
+    # (RESEND_API_KEY, NOMISO_MAIL_FROM) and, if the operator pays for one, a
+    # model key and model names. environment below wins over it, so it cannot
+    # change a workspace's URL, limits or proxy header.
+    env_file:
+      - path: ${NOMISO_CLOUD_SHARED_ENV:?}
+        required: true
+    environment:
+      NOMISO_PUBLIC_URL: https://${NOMISO_WS_ID}.${NOMISO_CLOUD_DOMAIN:?}
+      NOMISO_PROFILE: default
+      NOMISO_ORG_NAME: ${NOMISO_WS_ORG:?}
+      # Read by nomisod once the model-provider change is merged (it then
+      # refuses a custom model endpoint); no effect before that.
+      NOMISO_HOSTED: "1"
+      NOMISO_MAX_PEOPLE: "5"
+      # All model jobs together, tokens a day; nomisod's own default is
+      # 300000. This is a planning number, not an approved budget.
+      NOMISO_LLM_DAILY_TOKENS: ${NOMISO_CLOUD_LLM_DAILY_TOKENS:-100000}
+      # Written by the proxy route (workspace.sh), overwriting anything the
+      # client sent; nomisod trusts it only from a private peer.
+      NOMISO_CLIENT_IP_HEADER: Nomiso-Client-IP
+    # No ports: only the proxy, attached to this project's network, reaches
+    # :8080. No bind mounts: the database and dev mailbox live in the volume.
+    volumes:
+      - data:/data
+    user: "10101:10101"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # As compose.yaml at the repo root: nomisod drains for up to 10 s.
+    stop_grace_period: 30s
+volumes:
+  data:

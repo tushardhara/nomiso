@@ -241,3 +241,58 @@ func auditLog(t *testing.T, s *Store) []any {
 	}
 	return out
 }
+
+// NOMISO_MAX_PEOPLE: bootstrap, the shell and invitations stop at the
+// limit; disabled people do not count, and enabling someone again cannot
+// get round it.
+func TestMaxPeople(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openClocked(t)
+	s.SetMaxPeople(3)
+	boss, err := s.Bootstrap(ctx, "boss", "boss@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddPerson(ctx, "ada", "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Invite(ctx, boss.ID, "bo", "bo@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Invite(ctx, boss.ID, "cy", "cy@example.com"); !errors.Is(err, ErrTooManyPeople) {
+		t.Fatalf("invite over the limit: %v, want ErrTooManyPeople", err)
+	}
+	if _, err := s.AddPerson(ctx, "cy", "cy@example.com"); !errors.Is(err, ErrTooManyPeople) {
+		t.Fatalf("person add over the limit: %v, want ErrTooManyPeople", err)
+	}
+	if _, err := s.PersonByName(ctx, "cy"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("refused person was added: %v", err)
+	}
+	// Disabling the pending invitation frees its place.
+	if _, err := s.DisablePersonBy(ctx, boss.ID, "bo"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Invite(ctx, boss.ID, "cy", "cy@example.com"); err != nil {
+		t.Fatalf("invite after a disable: %v", err)
+	}
+	if err := s.EnablePersonBy(ctx, boss.ID, "bo"); !errors.Is(err, ErrTooManyPeople) {
+		t.Fatalf("enable over the limit: %v, want ErrTooManyPeople", err)
+	}
+	if err := s.EnablePerson(ctx, "ada"); err != nil {
+		t.Fatalf("enabling someone already enabled takes no place: %v", err)
+	}
+
+	// No limit, and a limit on a fresh database stops bootstrap too.
+	s.SetMaxPeople(0)
+	if err := s.EnablePerson(ctx, "bo"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ := openClocked(t)
+	fresh.SetMaxPeople(1)
+	if _, err := fresh.AddPerson(ctx, "ada", "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fresh.Bootstrap(ctx, "boss", "boss@example.com"); !errors.Is(err, ErrTooManyPeople) {
+		t.Fatalf("bootstrap over the limit: %v, want ErrTooManyPeople", err)
+	}
+}
