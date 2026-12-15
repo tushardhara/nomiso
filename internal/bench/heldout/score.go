@@ -382,7 +382,7 @@ func (r Results) Write(w io.Writer, t Thresholds, withTimes bool) {
 	fmt.Fprintf(w, "Embedding, whole run (all six teams): %d entries embedded by job embed, %d vectors deleted by withdrawal, %d calls, %d input tokens reported.\n",
 		r.Entries, r.Withdrew, r.Calls, r.Tokens)
 	if withTimes {
-		fmt.Fprintf(w, "Latency per query, whole run: embed p50 %s p95 %s", ms(percentile(r.Embed, 0.5)), ms(percentile(r.Embed, 0.95)))
+		fmt.Fprintf(w, "Latency per query: embedding the query p50 %s p95 %s (all %d questions of the run)", ms(percentile(r.Embed, 0.5)), ms(percentile(r.Embed, 0.95)), len(r.Embed))
 		for _, m := range Modes {
 			var ds []time.Duration
 			for _, q := range r.mode(m) {
@@ -390,7 +390,7 @@ func (r Results) Write(w io.Writer, t Thresholds, withTimes bool) {
 			}
 			fmt.Fprintf(w, "; %s search p50 %s p95 %s", m, ms(percentile(ds, 0.5)), ms(percentile(ds, 0.95)))
 		}
-		fmt.Fprintln(w, ".")
+		fmt.Fprintf(w, " (the %d questions above).\n", len(r.mode(FTS)))
 	}
 }
 

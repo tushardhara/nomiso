@@ -1,6 +1,6 @@
 # Hybrid retrieval benchmark (M5)
 
-Run on 15 Dec 2026. Embeddings from `nomic-embed-text` (v1.5, 768 dimensions) through a local Ollama 0.5.11 on an Apple M3 Pro, plus an offline hashing embedder that has no notion of meaning. No paid API was called. Every text is fictional.
+Run on 15 Dec 2026. Embeddings from `nomic-embed-text:latest` (Ollama id 0a109f422b47; `ollama show`: nomic-bert, 137M parameters, F16, 768 dimensions, context length 2048) through a local Ollama 0.5.11 on an Apple M3 Pro, plus an offline hashing embedder that has no notion of meaning. No paid API was called. Every text is fictional.
 
 **Result.** On the held-out teams, hybrid search finds a right entry in the top 5 for 42 of 48 questions (88%), against 36 of 48 (75%) for FTS5 alone. The gain is concentrated in questions worded differently from the notes: 12 of 17 against 5 of 17. On the M2 questions, hybrid meets the PRD section 12 rule that FTS5 fails: 25 of 25 against 19 of 25. Placement candidates did not clearly improve: the right thread ranks first for 66 of 84 held-out placements with hybrid, against 64 of 84 with FTS5. On the pairs of threads that share vocabulary, hybrid did worse: 13 of 20 against 17 of 20. No rule that places entries without a model reached 90% precision on the held-out teams.
 
@@ -134,6 +134,8 @@ Before tuning, with k 60 and equal weights, hybrid scored 23/25 PASS@5 and 12/25
 
 Paired top-1 against fts: vector got 15 better and 7 worse (p = 0.134); hybrid got 9 better and 7 worse (p = 0.804).
 
+This per-team table was added to the report after the held-out results had been seen. It is descriptive and was not planned in advance.
+
 | team | fts | vector | hybrid | collision pair: fts | vector | hybrid |
 |---|---|---|---|---|---|---|
 | copperleaf | 16/21 | 19/21 | 16/21 | 4/4 | 3/4 | 3/4 |
@@ -183,7 +185,7 @@ On the M2 questions, the hashing embedder made paraphrase PASS@5 worse: 16/25 fo
 
 - **Embedding volume.** The held-out run embedded 552 texts in 90 calls: 324 entries by job `embed`, 156 placement texts again for scoring, and 72 questions. Ollama reported 32,141 input tokens, about 58 per text. For entries of this length, that is roughly 60,000 tokens to embed 1,000 entries once, plus one short embedding per search. Through Ollama that costs no money. Check a paid provider's per-token price on its pricing page before enabling it; no price is assumed here.
 - **Embedding tokens are not in `llm_usage`.** They do not count against the LLM daily cap. Job `embed` logs counts only.
-- **Latency, in process, model warm, 72 questions.**
+- **Latency, in process, model warm.** Query embedding is measured over all 72 questions, dev and held-out. Search is measured over the 48 held-out questions.
 
   | step | p50 | p95 |
   |---|---|---|
@@ -193,7 +195,7 @@ On the M2 questions, the hashing embedder made paraphrase PASS@5 worse: 16/25 fo
   | hybrid search | 1.1 ms | 1.6 ms |
 
   The first call after Ollama loads the model took 13.6 s, which is why the embed timeout is 60 s and the search embed timeout is 3 s. A cold model makes the first searches fall back to FTS5.
-- **Exact scan, by size.** The benchmark is `BenchmarkVectorScan`, run as `go test ./internal/store -run '^$' -bench VectorScan -benchtime 20x` on an Apple M3 Pro, with random 768-dimension vectors, through SQLite. Times are the median of 3 runs, per query.
+- **Exact scan, by size.** The benchmark is `BenchmarkVectorScan`, run as `go test ./internal/store -run '^$' -bench VectorScan -benchtime 20x` on an Apple M3 Pro, with random 768-dimension vectors, through SQLite. Times are the median of 3 runs, per query. The query is a search with no filter. `EXPLAIN QUERY PLAN` shows the same plan, with no sort step, for the placement scan (`NearestThreads`) and for author, kind and thread filters: the `(model, version, dim)` index, then the entry by primary key. Those filtered variants were not timed.
 
   | entries | vector scan | hybrid search |
   |---|---|---|
@@ -207,9 +209,9 @@ On the M2 questions, the hashing embedder made paraphrase PASS@5 worse: 16/25 fo
 
 - **Small samples.** There are 48 held-out questions and 104 placements, and the intervals above are wide. A 5-point difference is within noise.
 - **The data was written by language models.** Six subagents wrote the six teams from one brief, the same way for dev and held-out. A model-written paraphrase may be closer to an embedding model's notion of meaning than a founder's wording would be. Tidepool is the only team with non-English text.
-- **One model, one machine.** nomic-embed-text through Ollama 0.5.11 on an Apple M3 Pro. Other models need their own dev calibration and a new frozen entry before held-out scoring.
+- **One model, one machine.** nomic-embed-text through Ollama 0.5.11. The Ollama library lists `latest` beside `v1.5`, but the version of id 0a109f422b47 was not confirmed against a published digest. The model card cited is v1.5's on an Apple M3 Pro. Other models need their own dev calibration and a new frozen entry before held-out scoring.
 - **No task prefix,** against the model card's instruction (see Tuning).
-- **Truncation.** Ollama's nomic-embed-text tags list a 2K context window, and the adapter sends `truncate: true`, so a long entry is embedded from its beginning only. The dataset entries are short.
+- **Truncation.** Ollama's nomic-embed-text tags list a 2K context window (`ollama show`: context length 2048), and the adapter sends `truncate: true`, so a long entry is embedded from its beginning only. The dataset entries are short.
 - **No similarity floor.** The vector side always returns the nearest 50, so hybrid always mixes in some unrelated results for a query with no good answer. Fusion ranks them low, but they appear.
 - **Final placement was not measured.** The placement numbers rank candidates; they are not the model's final decision. LLM placement, and hybrid placement with a model, were not run (no paid calls). The PRD's ≥ 85% final-placement target and its cost comparison against the LLM baseline are not evaluated.
 - **OpenAI-compatible adapter** is tested against `httptest` only, never live.
