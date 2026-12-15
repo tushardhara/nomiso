@@ -24,7 +24,7 @@ Items under [After merge](#after-merge) remain open and are tracked here.
   - Four of the five AI-generated illustrations. Two of them, `island.webp` and `records.webp`, are One Piece fan art by the site's own description.
   - The three product logos.
   - Private vulnerability reporting, which is off.
-- **No build outputs or media are tracked.** `bin/` is in `.gitignore` and has never been committed.
+- **No Go binaries or video files are tracked.** `bin/` is in `.gitignore` and has never been committed. The only checked-in build output is `site/assets/orbit.min.js` (section 3).
 
 ## 1. Contributors
 
@@ -34,7 +34,7 @@ These are the distinct names from `git log --format='%an%n%cn%n%(trailers:key=Co
 |---|---|---|---|
 | Tushar Dhara | author | 248 | The owner. Sole human author. |
 | Tushar Dhara | committer | 213 | |
-| GitHub | committer | 35 | Merge commits made with GitHub's web merge button. No content. |
+| GitHub | committer | 35 | Commits made with GitHub's web merge button. All 35 are merge commits; none adds content of its own. |
 | Claude | author and committer | 3 | An AI coding tool (Anthropic). The skeleton and two M0 documents on 9 Dec 2026. |
 | Claude Opus 5.5 | `Co-Authored-By` trailer | 206 | An AI coding tool (Anthropic), working at the owner's direction. |
 | Claude Fable 5.2 | `Co-Authored-By` trailer | 3 | An AI coding tool (Anthropic), working at the owner's direction. |
@@ -138,9 +138,9 @@ Every binary also links the Go standard library, which is BSD-3-Clause.
 | `outfit.woff2` | Outfit typeface | Outfitio/Outfit-Fonts | OFL-1.1, no Reserved Font Name | OK. The font stays under the OFL, not Apache-2.0. Listed in `NOTICE`. |
 | `outfit-LICENSE.txt` | Outfit license | Outfitio/Outfit-Fonts | OFL-1.1 | OK |
 | `mark.svg` | The Nōmiso brain mark, hand-written SVG paths | Added in `e7ba328` with the first landing page | Assumed to be the project's own | **Owner to confirm** that it was drawn for this project and does not copy an existing mark. |
-| `logos/claude.svg` | Claude logo | Simple Icons, per `site/README.md` | Trademark of Anthropic, not licensed under Apache-2.0 | **Owner action**, see [After merge](#after-merge), item 2. Listed in `NOTICE`. |
-| `logos/github.svg` | GitHub logo | Simple Icons | Trademark of GitHub, not licensed under Apache-2.0 | **Owner action**, as above. Listed in `NOTICE`. |
-| `logos/openai.svg` | OpenAI logo | Simple Icons. That project removed the OpenAI icon in v16 (simple-icons PR #13944, merged 29 Nov 2025) "assuming no permissions are sought/obtained". | Trademark of OpenAI, not licensed under Apache-2.0 | **Owner action**: replace it or check OpenAI's brand terms. Listed in `NOTICE`. |
+| `logos/claude.svg` | Claude logo | Simple Icons according to `site/README.md`. Not verified: its markup (48 px size, no `<title>`) differs from `github.svg`. | Trademark of Anthropic, not licensed under Apache-2.0 | **Owner action**, see [After merge](#after-merge), item 2. Listed in `NOTICE`. |
+| `logos/github.svg` | GitHub logo | Simple Icons according to `site/README.md`. Its markup matches Simple Icons' format. | Trademark of GitHub, not licensed under Apache-2.0 | **Owner action**, as above. Listed in `NOTICE`. |
+| `logos/openai.svg` | OpenAI logo | Simple Icons according to `site/README.md`. Not verified: Simple Icons removed its OpenAI icon in PR #13944, merged 29 Nov 2025, before this file was added. | Trademark of OpenAI, not licensed under Apache-2.0 | **Owner action**: confirm where it came from, then replace it or check OpenAI's brand terms. Listed in `NOTICE`. |
 | `flight.webp` | Sprite atlas of the islands, aircraft and satellites | Rendered by `scripts/flight-sprites.cjs` from this repository's own three.js models | Apache-2.0 | OK |
 | `sky.webp` | Sky and clouds | AI-generated | Unclear: depends on the generator's terms | **Owner to confirm** which generator made it and that its terms allow redistribution. |
 | `crew.webp` | Three manga-style portraits of the fictional teammates | AI-generated | As above | **Owner to confirm**: which generator, and that the portraits are not modelled on real people or existing characters. |
@@ -156,7 +156,7 @@ Every binary also links the Go standard library, which is BSD-3-Clause.
 |---|---|
 | `bin/` | Not tracked: it is in `.gitignore`, and `git log --all -- 'bin/*'` is empty. No built binaries or videos have ever been committed. No action. |
 | `m0-results/` | Markdown, two CSV files and a `.gitkeep`. Dummy data only. No binaries or media. |
-| `internal/*/testdata/` | Fictional chats, golden files and seeded data. `internal/jobs/testdata/eval-recordings/` holds model outputs recorded from the Claude API on fictional input. They fall under the same AI-output question as section 1. |
+| `internal/*/testdata/` | Fictional chats, golden files and seeded data. The files in `internal/jobs/testdata/eval-recordings/` are written from the seeded dataset's answer key, with placeholder model names such as `test-model-digest` (see `docs/M3-eval.md`). They are not output from a live model. |
 | `internal/oauth/token_test.go` | Uses the PKCE test vector from RFC 7636, appendix B. That is a published test vector, so it is fine to use. |
 | `internal/mcpserver`, `internal/oauth` | "Ported from the M0 stub" means the project's own `m0/` code, not third-party code. |
 | `docs/` | Short quotations from vendor documentation (Claude API, Litestream, MCP specification and others), each with its source URL, used for reference. Low risk. |
@@ -193,7 +193,7 @@ Naming a product to say that Nōmiso works with it is ordinary practice. The ris
 ### Before merge
 
 1. **Ownership.** Confirm that you are the only human author and that no employment, client or company agreement claims rights in this work.
-2. **AI-assisted output.** Confirm that the terms of the AI tools used let you own and license their output: the code, the recorded model outputs and the generated illustrations.
+2. **AI-assisted output.** Confirm that the terms of the AI tools used let you own and license their output: the code and the generated illustrations.
 3. **Fan-art illustrations.** Decide what happens to `island.webp` and `records.webp`. `site/README.md` describes them as One Piece fan art, which raises the same question as `scientist.webp`. The choices:
    - replace them with original artwork;
    - remove them;
