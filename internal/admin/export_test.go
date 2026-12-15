@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tushardhara/nomiso/internal/entrycheck"
 	"github.com/tushardhara/nomiso/internal/seed"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -198,7 +199,12 @@ func firstDiff(a, b string) string {
 	return "lengths differ"
 }
 
-// No key in the export names a credential or its hash.
+// guardKeys are the withdrawal guard's fields (store.ExportEntry): salted
+// hashes of an entry's kind and title, not credentials.
+var guardKeys = []string{"dedupe_salt", "dedupe_hash", "dedupe_hash_corrected"}
+
+// No key in the export names a credential or its hash; the withdrawal
+// guard's fields are allowed by exact name.
 func assertNoCredentialKeys(t *testing.T, raw []byte) {
 	t.Helper()
 	var v any
@@ -210,6 +216,9 @@ func assertNoCredentialKeys(t *testing.T, raw []byte) {
 		switch v := v.(type) {
 		case map[string]any:
 			for k, c := range v {
+				if slices.Contains(guardKeys, k) {
+					continue
+				}
 				for _, bad := range []string{"token", "hash", "secret", "code", "password", "session", "salt", "idempotency"} {
 					if strings.Contains(strings.ToLower(k), bad) {
 						t.Errorf("export key %s.%s", path, k)
@@ -243,7 +252,6 @@ func TestExportCoversEveryColumn(t *testing.T) {
 	excludedTables := []string{"signins", "credentials", "oauth_clients", "oauth_codes", "digests", "jobs", "llm_usage", "audit", "schema_migrations"}
 	excludedColumns := map[string][]string{
 		"captures": {"idempotency_key", "raw_text", "result"},
-		"entries":  {"dedupe_salt", "dedupe_hash", "dedupe_hash_corrected"},
 		"threads":  {"refresh_seen"},
 	}
 	renamed := map[string]string{"entries.author_id": "author", "captures.person_id": "author"}
@@ -294,5 +302,91 @@ func TestExportCoversEveryColumn(t *testing.T) {
 			}
 		}
 		cols.Close()
+	}
+}
+
+// A withdrawn entry stays withdrawn after export and import: a later sync
+// from the same chat, through SaveCapture with the conversation key and
+// entrycheck.DedupeKey as sync_research calls it, gets the same answer on
+// the imported database as on the original. The chat's entries cover a
+// shared entry withdrawn, one corrected and then withdrawn (both wordings),
+// a draft its author deleted, and one still shared.
+func TestWithdrawnStaysWithdrawnAfterImport(t *testing.T) {
+	ctx := context.Background()
+	src, _, _ := teamDB(t)
+	entry := func(kind, title string) store.NewEntry {
+		return store.NewEntry{Kind: kind, Evidence: "observation", Title: title, Body: title + ", in detail."}
+	}
+	sync := func(s *store.Store, key string, share bool, es ...store.NewEntry) []store.SavedEntry {
+		t.Helper()
+		consent := store.ConsentExplicit
+		if !share {
+			consent = store.ConsentNone
+		}
+		res, err := s.SaveCapture(ctx, store.NewCapture{PersonID: 1, Via: "mcp", Source: "claude-chat", Consent: consent,
+			Share: share, IdempotencyKey: key, ConversationKey: "chat-guard", Entries: es, DedupeKey: entrycheck.DedupeKey})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Entries
+	}
+	s, err := store.Open(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := sync(s, "first", true, entry("finding", "Shared then withdrawn"), entry("hypothesis", "Corrected then withdrawn"),
+		entry("finding", "Still shared"))
+	drafted := sync(s, "second", false, entry("question", "Drafted then deleted"))
+	corrected := "The corrected wording"
+	if _, err := s.CorrectEntry(ctx, store.Correction{PersonID: 1, EntryID: saved[1].ID, Via: "mcp", Title: &corrected}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{saved[0].ID, saved[1].ID, drafted[0].ID} {
+		if _, err := s.Withdraw(ctx, 1, id, "mcp"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+
+	dir := t.TempDir()
+	out, dst := filepath.Join(dir, "team.json"), filepath.Join(dir, "dst.db")
+	if code, _, errOut := run(t, src, "export", "-out", out); code != 0 {
+		t.Fatal(errOut)
+	}
+	_, raw := readExport(t, out)
+	for _, text := range []string{"Shared then withdrawn", "Corrected then withdrawn", corrected, "Drafted then deleted"} {
+		if bytes.Contains(raw, []byte(text)) {
+			t.Fatalf("the export holds withdrawn text %q", text)
+		}
+	}
+	assertNoCredentialKeys(t, raw)
+	if code, _, errOut := run(t, dst, "import", "-in", out); code != 0 {
+		t.Fatal(errOut)
+	}
+
+	later := []store.NewEntry{entry("finding", "Shared then withdrawn"), entry("hypothesis", "Corrected then withdrawn"),
+		entry("hypothesis", corrected), entry("question", "Drafted then deleted"), entry("finding", "Still shared"),
+		entry("finding", "New in the old chat")}
+	resync := func(db string) []store.SavedEntry {
+		s, err := store.Open(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		return sync(s, "later", true, later...)
+	}
+	want, got := resync(src), resync(dst)
+	wantIDs := []int64{saved[0].ID, saved[1].ID, saved[1].ID, drafted[0].ID, saved[2].ID}
+	for i, id := range wantIDs {
+		status := store.StatusWithdrawn
+		if i == 4 {
+			status = store.StatusShared
+		}
+		if want[i] != got[i] || !got[i].Duplicate || got[i].ID != id || got[i].Status != status {
+			t.Errorf("entry %d (%s): original %+v, imported %+v", i, later[i].Title, want[i], got[i])
+		}
+	}
+	if w, g := want[5], got[5]; w.Duplicate || g.Duplicate || w.Status != g.Status || w.Title != g.Title {
+		t.Errorf("new entry: original %+v, imported %+v", w, g)
 	}
 }

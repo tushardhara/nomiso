@@ -7,7 +7,7 @@ Nōmiso exports data as JSON, in two scopes:
 | `team` | `nomisod admin export -out FILE.json` (server shell) | everything the team can see: people, shared entries, withdrawn entries as text-free tombstones, threads, thread history, links, insights, install settings | `nomisod admin import -in FILE.json [-db TARGET]`, into a new or empty database only |
 | `personal` | a signed-in person, from My page: `/me/export.json` (and `/me/export.md` to read) | that person's own entries, **drafts included**, with their captures and threads | not importable |
 
-A team export is portable data. It is not a complete copy of the server. For a complete copy (sign-in state, digests, audit log, usage, job queue and the withdrawal guard below), use a backup: [backup-restore.md](backup-restore.md).
+A team export is portable data. It is not a complete copy of the server. For a complete copy (sign-in state, digests, audit log, usage and job queue), use a backup: [backup-restore.md](backup-restore.md).
 
 **Both files hold personal data**: names, email addresses and research text. Store and send them like the database itself. `nomisod admin export` creates its file with mode 0600 and never overwrites one; the personal export is a browser download, saved wherever the browser saves it.
 
@@ -55,14 +55,14 @@ One per sync, paste or hook chunk that has at least one exported entry.
 | `id` | kept on import |
 | `author` | person name |
 | `source` | `claude-chat`, `chatgpt`, `claude-code`, `codex`, `web-paste` or `cli` |
-| `source_ref` | chat title, or repository and session; `null` once no live entry of the capture is left |
+| `source_ref` | chat title, or repository and session; `null` once no live entry of the capture is left, and `null` for a capture the team never saw (its only exported entries are drafts its author deleted) |
 | `consent` | `explicit`, `standing` or `none` |
-| `conversation_key` | the assistant's id for the chat, or `null` |
+| `conversation_key` | the assistant's opaque id for the chat, or `null`; with `author` it tells which earlier entries a later sync from that chat is checked against |
 | `created` | time |
 
 ### `entries`
 
-Shared entries, and withdrawn entries that had been shared. **No drafts**, and no entry deleted while still a draft.
+Shared entries, and every withdrawn entry as a tombstone, including a draft its author deleted (so that its withdrawal guard moves with it). **No live drafts.**
 
 | Field | |
 |---|---|
@@ -77,9 +77,18 @@ Shared entries, and withdrawn entries that had been shared. **No drafts**, and n
 | `resolved` | a question marked resolved |
 | `superseded_by` | id of the entry that replaced it, or `null`; a replacement that is not in the export (a draft) is `null` |
 | `thread_id` | or `null` |
-| `created`, `shared_at`, `placed_at` | times; `placed_at` is when job place decided where the entry belongs, `null` if not yet |
+| `created`, `shared_at`, `placed_at` | times; `placed_at` is when job place decided where the entry belongs, `null` if not yet; `shared_at` is `null` for a draft its author deleted |
+| `dedupe_salt`, `dedupe_hash`, `dedupe_hash_corrected` | the withdrawal guard, base64, or `null` for an entry saved without a conversation key: see below |
 
 A withdrawn entry is a tombstone: its id, author, kind, evidence, times and thread stay, so citations of it still resolve to "withdrawn"; its text is gone, in the database and in the file.
+
+#### The withdrawal guard
+
+When an assistant saves an entry with a conversation key (`sync_research`), the server stores a 16-byte random salt (`dedupe_salt`) and SHA-256 of that salt followed by the entry's dedupe key, its kind and normalised title (`dedupe_hash`; `internal/entrycheck.DedupeKey`). After a correction that changes the kind or title, `dedupe_hash_corrected` holds the same for the new wording. Withdrawal blanks the text but keeps these, so when the assistant sends its cumulative findings from the same chat again, a withdrawn entry matches its hash and is never saved again ("withdrawn stays withdrawn"; migrations 0006 and 0009).
+
+They are exported, and import writes them back unchanged with the captures' `author` and `conversation_key`, so the guard works the same after an import: `TestWithdrawnStaysWithdrawnAfterImport` (`internal/admin/export_test.go`) sends the same chat's entries again to the original and to the imported database and gets the same answer from both. Without them, a sync from an old chat would save a withdrawn entry again, and a draft its author deleted could come back, shared.
+
+They are not credentials and sign nobody in. They reveal nothing that is not already in the export: for a live entry the kind and title are in the file in plain text; for a withdrawn one, the salt is random and unique to the row, so the hash can only confirm a guess of the exact kind and title, one row at a time, which anyone holding the database (or a backup) can do too.
 
 ### `threads`
 
@@ -114,7 +123,7 @@ Insights that cite only exported entries: `id`, `kind` (`overlap`, `conflict`, `
 }
 ```
 
-Fields are those of the team export. `status` can also be `draft`. The Markdown download (`/me/export.md`) lists the same entries by status for reading.
+Fields are those of the team export. `status` can also be `draft`. The withdrawal guard fields are always `null`: a personal export is not imported. The Markdown download (`/me/export.md`) lists the same entries by status for reading.
 
 ## Left out
 
@@ -127,9 +136,8 @@ Fields are those of the team export. `status` can also be `draft`. The Markdown 
 | `jobs` | the background queue. After an import, `nomisod` queues job place for shared entries not yet placed at its next start, and stale threads are refreshed by the nightly run |
 | `llm_usage`, `audit` | operational records (cost, who did what), kept 180 days; kept by a backup |
 | `schema_migrations` | the importing binary's own |
-| `captures.idempotency_key` | the retry key of a request; for an assistant's sync it is a hash of the request's text, so it could confirm a guess about a withdrawn entry. Import gives each capture `import:<id>`, which no client sends |
+| `captures.idempotency_key` | the retry key of a request; for an assistant's sync it is an unsalted hash of the whole request's text, and the withdrawal guard does not need it. Import gives each capture `import:<id>`, which no client sends, so a request from before the export sent again is not answered from its earlier result; with a conversation key, the guard still deduplicates its entries |
 | `captures.raw_text` | a pasted chat, deleted after extraction or within 24 hours |
 | `captures.result` | ids a repeated request answers with; tied to the idempotency key |
-| `entries.dedupe_salt`, `dedupe_hash`, `dedupe_hash_corrected` | the salted hash behind "withdrawn stays withdrawn" (an assistant's later sync from the same chat cannot save a withdrawn entry again). **After an import, a sync from a chat that predates the export can save a withdrawn entry again as a new entry.** The author withdraws it again. A backup keeps the guard |
 | `threads.refresh_seen` | digests of the entries the last refresh read; job refresh rebuilds it at its next run of the thread |
-| drafts, and links and insights that touch one | a draft is only its author's (open-source PRD section 3: drafts never reach other people's search, AI jobs or export). The author's personal export holds them |
+| live drafts, and links and insights that touch a draft | a draft is only its author's (open-source PRD section 3: drafts never reach other people's search, AI jobs or export). The author's personal export holds them. A live draft is not guarded like a withdrawn entry: after an import, a sync from its chat can save it again |

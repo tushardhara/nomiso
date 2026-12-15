@@ -93,6 +93,15 @@ type ExportEntry struct {
 	Created      string  `json:"created"`
 	SharedAt     *string `json:"shared_at"`
 	PlacedAt     *string `json:"placed_at"`
+	// The withdrawal guard of an entry saved under a conversation key
+	// (migrations 0006 and 0009): a random per-row salt and SHA-256 of it
+	// followed by the entry's dedupe key (kind and normalised title), first
+	// and corrected wording. It is what keeps a later sync from the same
+	// chat from saving a withdrawn entry again. Not a credential; null in a
+	// personal export and for entries saved without a conversation key.
+	DedupeSalt          []byte `json:"dedupe_salt"`
+	DedupeHash          []byte `json:"dedupe_hash"`
+	DedupeHashCorrected []byte `json:"dedupe_hash_corrected"`
 }
 
 type ExportThread struct {
@@ -142,9 +151,15 @@ type ExportSetting struct {
 	SetAt string `json:"set_at"`
 }
 
-// teamVisible is the entries (aliased e) the team export holds: shared
-// ones, and withdrawn ones that had been shared, as text-free tombstones.
-// Drafts, and drafts deleted by their author, were only ever the author's.
+// teamExported is the entries (aliased e) the team export holds: shared
+// ones, and every withdrawn one as a text-free tombstone, a draft its author
+// deleted included, so that its withdrawal guard moves with it. Live drafts
+// are only their author's and stay out.
+const teamExported = `(e.status IN ('shared', 'withdrawn'))`
+
+// teamVisible is the entries the team has seen: shared ones, and withdrawn
+// ones that had been shared. Links, insights, supersessions and chat titles
+// go into the team export only through these.
 const teamVisible = `(e.status = 'shared' OR (e.status = 'withdrawn' AND e.shared_at IS NOT NULL))`
 
 // entryCols blanks a withdrawn entry's text once more, whatever is stored.
@@ -152,7 +167,7 @@ const entryCols = `e.id, e.capture_id, a.name, e.kind, e.evidence,
 	CASE WHEN e.status = 'withdrawn' THEN '' ELSE e.title END,
 	CASE WHEN e.status = 'withdrawn' THEN '' ELSE e.body END,
 	CASE WHEN e.status = 'withdrawn' THEN NULL ELSE e.detail END,
-	e.status, cb.name, e.resolved, %s, e.thread_id, e.created, e.shared_at, e.placed_at
+	e.status, cb.name, e.resolved, %s, e.thread_id, e.created, e.shared_at, e.placed_at, %s
 	FROM entries e JOIN people a ON a.id = e.author_id LEFT JOIN people cb ON cb.id = e.confirmed_by`
 
 // ExportTeam reads the team export in one read transaction, so it is
@@ -170,15 +185,18 @@ func (s *Store) ExportTeam(ctx context.Context) (Export, error) {
 			}); err != nil {
 			return fmt.Errorf("people: %w", err)
 		}
-		if x.Captures, err = queryAll(ctx, tx, captureQuery(`EXISTS (SELECT 1 FROM entries e WHERE e.capture_id = c.id AND `+teamVisible+`)`),
+		// A capture with no entry the team has seen keeps its conversation
+		// key (the guard needs it) but not its chat title.
+		sourceRef := `CASE WHEN EXISTS (SELECT 1 FROM entries e WHERE e.capture_id = c.id AND ` + teamVisible + `) THEN c.source_ref END`
+		if x.Captures, err = queryAll(ctx, tx, captureQuery(sourceRef, `EXISTS (SELECT 1 FROM entries e WHERE e.capture_id = c.id AND `+teamExported+`)`),
 			scanCapture); err != nil {
 			return fmt.Errorf("captures: %w", err)
 		}
 		// A supersession by an entry the export leaves out (a draft) is not
 		// one the team sees (team.go's teamCurrent), so it goes as none.
 		superseded := `(SELECT s.id FROM entries s WHERE s.id = e.superseded_by AND ` + strings.ReplaceAll(teamVisible, "e.", "s.") + `)`
-		if x.Entries, err = queryAll(ctx, tx, `SELECT `+fmt.Sprintf(entryCols, superseded)+`
-			WHERE `+teamVisible+` ORDER BY e.id`, scanEntry); err != nil {
+		if x.Entries, err = queryAll(ctx, tx, `SELECT `+fmt.Sprintf(entryCols, superseded, dedupeCols)+`
+			WHERE `+teamExported+` ORDER BY e.id`, scanEntry); err != nil {
 			return fmt.Errorf("entries: %w", err)
 		}
 		if x.Threads, err = queryAll(ctx, tx, threadQuery("1"), scanExportThread); err != nil {
@@ -235,11 +253,11 @@ func (s *Store) ExportPersonal(ctx context.Context, personID int64) (PersonalExp
 			return fmt.Errorf("person: %w", err)
 		}
 		id := strconv.FormatInt(personID, 10)
-		if x.Captures, err = queryAll(ctx, tx, captureQuery(`c.person_id = `+id+` AND EXISTS (SELECT 1 FROM entries e WHERE e.capture_id = c.id AND e.author_id = `+id+`)`),
+		if x.Captures, err = queryAll(ctx, tx, captureQuery("c.source_ref", `c.person_id = `+id+` AND EXISTS (SELECT 1 FROM entries e WHERE e.capture_id = c.id AND e.author_id = `+id+`)`),
 			scanCapture); err != nil {
 			return fmt.Errorf("captures: %w", err)
 		}
-		if x.Entries, err = queryAll(ctx, tx, `SELECT `+fmt.Sprintf(entryCols, "e.superseded_by")+`
+		if x.Entries, err = queryAll(ctx, tx, `SELECT `+fmt.Sprintf(entryCols, "e.superseded_by", "NULL, NULL, NULL")+`
 			WHERE e.author_id = `+id+` ORDER BY e.id`, scanEntry); err != nil {
 			return fmt.Errorf("entries: %w", err)
 		}
@@ -261,9 +279,11 @@ func (s *Store) ExportPersonal(ctx context.Context, personID int64) (PersonalExp
 // ImportTeam loads a team export into an empty database, in one
 // transaction, keeping every id, time, author, status and withdrawal. The
 // FTS5 triggers index the entries as they go in; a withdrawn entry has no
-// text, so nothing of it is searchable. No credential is in the file, so
-// everyone signs in again. The counts are checked against the file before
-// the commit.
+// text, so nothing of it is searchable. The withdrawal guards and the
+// captures' person and conversation key go in unchanged, so a later sync
+// from an old chat is deduplicated as it was before the export. No
+// credential is in the file, so everyone signs in again. The counts are
+// checked against the file before the commit.
 func (s *Store) ImportTeam(ctx context.Context, x Export) (Counts, error) {
 	switch {
 	case x.Format != ExportFormat:
@@ -341,9 +361,10 @@ func (s *Store) ImportTeam(ctx context.Context, x Export) (Counts, error) {
 				confirmed = &id
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO entries (id, capture_id, author_id, kind, evidence, title, body, detail, status,
-				confirmed_by, resolved, superseded_by, thread_id, created, shared_at, placed_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.ID, e.CaptureID, author, e.Kind, e.Evidence, e.Title, e.Body,
-				e.Detail, e.Status, confirmed, e.Resolved, e.SupersededBy, e.ThreadID, e.Created, e.SharedAt, e.PlacedAt); err != nil {
+				confirmed_by, resolved, superseded_by, thread_id, created, shared_at, placed_at, dedupe_salt, dedupe_hash, dedupe_hash_corrected)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, e.ID, e.CaptureID, author, e.Kind, e.Evidence, e.Title, e.Body,
+				e.Detail, e.Status, confirmed, e.Resolved, e.SupersededBy, e.ThreadID, e.Created, e.SharedAt, e.PlacedAt,
+				nilIfEmpty(e.DedupeSalt), nilIfEmpty(e.DedupeHash), nilIfEmpty(e.DedupeHashCorrected)); err != nil {
 				return fmt.Errorf("entry %d: %w", e.ID, err)
 			}
 		}
@@ -405,6 +426,18 @@ func (s *Store) ImportTeam(ctx context.Context, x Export) (Counts, error) {
 	return got, nil
 }
 
+// dedupeCols is the withdrawal guard, as the team export reads it.
+const dedupeCols = `e.dedupe_salt, e.dedupe_hash, e.dedupe_hash_corrected`
+
+// nilIfEmpty binds an absent guard as NULL, never as an empty blob, which
+// the columns' length checks would refuse.
+func nilIfEmpty(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
+}
+
 func nonNil(ids []int64) []int64 {
 	if ids == nil {
 		return []int64{}
@@ -452,8 +485,8 @@ func queryAll[T any](ctx context.Context, tx *sql.Tx, q string, scan func(scanne
 	return out, rows.Err()
 }
 
-func captureQuery(where string) string {
-	return `SELECT c.id, p.name, c.source, c.source_ref, c.consent, c.conversation_key, c.created
+func captureQuery(sourceRef, where string) string {
+	return `SELECT c.id, p.name, c.source, ` + sourceRef + `, c.consent, c.conversation_key, c.created
 		FROM captures c JOIN people p ON p.id = c.person_id WHERE ` + where + ` ORDER BY c.id`
 }
 
@@ -463,7 +496,8 @@ func scanCapture(sc scanner, c *ExportCapture) error {
 
 func scanEntry(sc scanner, e *ExportEntry) error {
 	return sc.Scan(&e.ID, &e.CaptureID, &e.Author, &e.Kind, &e.Evidence, &e.Title, &e.Body, &e.Detail, &e.Status,
-		&e.ConfirmedBy, &e.Resolved, &e.SupersededBy, &e.ThreadID, &e.Created, &e.SharedAt, &e.PlacedAt)
+		&e.ConfirmedBy, &e.Resolved, &e.SupersededBy, &e.ThreadID, &e.Created, &e.SharedAt, &e.PlacedAt,
+		&e.DedupeSalt, &e.DedupeHash, &e.DedupeHashCorrected)
 }
 
 func threadQuery(where string) string {
