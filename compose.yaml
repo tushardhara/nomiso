@@ -1,0 +1,45 @@
+# Nōmiso, standalone: one container, one named volume, reachable only from
+# this machine at http://localhost:8080 (docs/quickstart.md).
+#
+#   cp env.example .env     # optional; every setting has a default
+#   docker compose up -d
+#
+# With no keys set, nothing leaves the machine: email (sign-in codes, the
+# digest) is written to /data/mail inside the volume, and no LLM is called.
+#
+# The image: NOMISO_VERSION in .env picks a release (1.2.3 for tag v1.2.3).
+# Compose pulls it and builds this checkout only if the pull fails;
+# `docker compose up -d --build` always builds this checkout. Needs Docker
+# Compose 2.24 or newer (env_file "required").
+#
+# The live install behind Caddy is a different kit: deploy/nomisod.
+services:
+  nomisod:
+    image: ghcr.io/tushardhara/nomiso:${NOMISO_VERSION:-latest}
+    build:
+      context: .
+      args:
+        VERSION: ${NOMISO_VERSION:-0.0.0-dev}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # The development mailbox. Used only while RESEND_API_KEY and
+      # NOMISO_MAIL_FROM are unset; with both set, Resend sends instead.
+      NOMISO_DEV_MAILDIR: /data/mail
+    ports:
+      - "127.0.0.1:8080:8080"
+    # The database, its -wal and -shm files, and the dev mailbox.
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # nomisod allows 10 s for open requests, then waits for queued email and
+    # the job worker; Docker's default is 10 s before SIGKILL.
+    stop_grace_period: 30s
+volumes:
+  data:
