@@ -233,3 +233,28 @@ func dot(a, b []float32) float32 {
 	}
 	return s
 }
+
+// Disabled, or a provider with retrieval fts, gives nomisod no embedder, so
+// nothing reaches the endpoint, even one that is set.
+func TestDisabledSendsNothing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("request to the embedding endpoint: %s", r.URL.Path)
+	}))
+	defer srv.Close()
+	for _, m := range []map[string]string{
+		{EnvURL: srv.URL},
+		{EnvProvider: "disabled", EnvURL: srv.URL},
+		{EnvProvider: "ollama", EnvModel: "m", EnvURL: srv.URL, EnvRetrieval: "fts"},
+	} {
+		c, err := Load(env(m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Hybrid() {
+			t.Fatalf("%v: hybrid", m)
+		}
+		if !strings.Contains(c.Describe(), "FTS5 only") {
+			t.Fatal(c.Describe())
+		}
+	}
+}
