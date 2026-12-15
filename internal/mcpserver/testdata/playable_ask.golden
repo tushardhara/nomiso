@@ -174,7 +174,7 @@
         "readOnlyHint": false,
         "title": "Withdraw a Nōmiso entry"
       },
-      "description": "Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. Its title and text are removed, it no longer appears in search, and the team's thread summaries, links, insights and stored digests drop it; the id stays, so earlier references show it as withdrawn. Entries by other people cannot be withdrawn. If the entry was in a digest already emailed, the result says so: emails cannot be recalled, and you should ask the user whether to send the team a one-line correction notice; only if they say yes, call delete_entry again with send_correction_notice true.",
+      "description": "Withdraw one of the signed-in user's own Nōmiso entries, by id, when the user asks to delete or withdraw it. Its title and text are removed, it no longer appears in search, and the team's thread summaries, links, insights and stored digests drop it; the id stays, so earlier references show it as withdrawn. Entries by other people cannot be withdrawn. If the entry was in a digest emailed before Nōmiso stopped sending email, the result says so: emails cannot be recalled.",
       "inputSchema": {
         "properties": {
           "entry_id": {
@@ -182,7 +182,7 @@
             "type": "integer"
           },
           "send_correction_notice": {
-            "description": "true only if the user asked to email the team a one-line correction notice, offered when the entry was in a digest already emailed",
+            "description": "ignored: correction notices are no longer emailed",
             "type": "boolean"
           }
         },
@@ -955,8 +955,14 @@
         "readOnlyHint": true,
         "title": "Prepare the Nōmiso meeting brief"
       },
-      "description": "Prepare for the Playable team's meeting: the brief of what the team shared since the previous meeting, with progress by person, decisions needed, contradictions and duplicate work, replaced findings, blocked threads and open questions, every point citing entries like [#412]. Use it when the user asks to prepare for, or catch up before or during, a team meeting. It takes no arguments. Around a meeting it returns the brief emailed before it; otherwise a plain list built now, which you should summarise for the user, keeping the [#n] ids. search_brain and get_thread show any entry in full. The brief holds shared entries only.",
+      "description": "Prepare for the Playable team's meeting: the brief of what the team shared since the previous meeting, with progress by person, decisions needed, contradictions and duplicate work, replaced findings, blocked threads and open questions, every point citing entries like [#412]. Use it when the user asks to prepare for, or catch up before or during, a team meeting. days: optional, cover that many days back instead (at most 31). It returns a plain list built now, which you should summarise for the user, keeping the [#n] ids. search_brain and get_thread show any entry in full. The brief holds shared entries only.",
       "inputSchema": {
+        "properties": {
+          "days": {
+            "description": "optional: cover this many days back from now (1 to 31) instead of the period since the previous meeting",
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "name": "prepare_meeting",
@@ -987,11 +993,23 @@
           "period_start": {
             "type": "string"
           },
+          "since": {
+            "type": "string"
+          },
           "source": {
             "type": "string"
           },
           "synthesis": {
             "type": "string"
+          },
+          "truncated": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -1000,6 +1018,7 @@
           "synthesis",
           "period_start",
           "period_end",
+          "since",
           "entry_ids",
           "note"
         ],

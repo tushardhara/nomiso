@@ -41,12 +41,12 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 
 <h2>What is sent where</h2>
 <table><tr><th>Data</th><th>Goes to</th></tr>
-<tr><td>Coding-session transcript (redacted)</td><td>The model provider used by summarizer_cmd on that Mac. Not to the Nōmiso server</td></tr><tr><td>Pasted chat text</td><td>The Nōmiso server, then the Claude API for extraction. Deleted from the server after extraction or after 24 hours</td></tr><tr><td>Shared entries</td><td>The Claude API during place, refresh, review and digest jobs</td></tr><tr><td>Drafts</td><td>Stored on the server. Not sent to any LLM</td></tr><tr><td>Digests and briefs</td><td>Resend, which delivers them by email</td></tr><tr><td>Sign-in emails (address, link and code)</td><td>Resend</td></tr><tr><td>The whole database, drafts included</td><td>Cloudflare R2, as the Litestream backup (section 11.5)</td></tr></table>
+<tr><td>Coding-session transcript (redacted)</td><td>The model provider used by summarizer_cmd on that Mac. Not to the Nōmiso server</td></tr><tr><td>Pasted chat text</td><td>The Nōmiso server, then the Claude API for extraction. Deleted from the server after extraction or after 24 hours</td></tr><tr><td>Shared entries</td><td>The Claude API during place, refresh and review jobs</td></tr><tr><td>Drafts</td><td>Stored on the server. Not sent to any LLM</td></tr><tr><td>Sign-in emails (address, link and code)</td><td>Resend</td></tr><tr><td>The whole database, drafts included</td><td>Cloudflare R2, as the Litestream backup (section 11.5)</td></tr></table>
 
 <h2>How long it is kept</h2>
 <p>Entries: until withdrawn. Pasted chat text: deleted as soon as extraction is done, and never kept more than 24 hours. Drafts: 14 days. Audit and language-model usage records: 180 days. Backups: 30 days.</p>
 
 <h2>Withdrawing</h2>
 <p>You can withdraw any of your own entries from My page, or ask the assistant to delete it. Withdrawing removes its title and text and takes it out of search; its number stays, so older references show it as withdrawn. At the same time it is dropped from everything made from it: the research threads' summaries and their earlier versions, links, the nightly review's observations, and the stored copies of digests and meeting briefs. Nobody can withdraw or change someone else's entries.</p>
-<p>Digest and brief emails already sent cannot be recalled. If a withdrawn entry was in one, you can send the team a one-line correction notice, which names the entry's number and the digest's date and nothing of its text. Copies of the database in backups are kept for 30 days, and text already sent to the language model provider for a summary is not recalled either.</p>
+<p>Digest and brief emails sent before Nōmiso stopped sending email cannot be recalled. Copies of the database in backups are kept for 30 days, and text already sent to the language model provider for a summary is not recalled either.</p>
 </main></body></html>

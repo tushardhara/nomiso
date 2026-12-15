@@ -36,6 +36,10 @@ const (
 // server checks that every cited id exists and is shared).
 var errDigestCitations = errors.New("digest: the written text failed the citation check")
 
+// shortcut: nomisod no longer runs it (docs/PRD-oss.md section 4); only
+// `nomisod admin eval` does, on a scratch database with a fake mailer.
+// Remove it once the eval scores prepare_meeting instead.
+//
 // DigestWriter writes the daily digest and the meeting brief with the LLM
 // (PRD 14), for Digester.Write. Both use job kind digest, so one model,
 // NOMISO_LLM_MODEL_DIGEST, writes them: which model that is, the small or

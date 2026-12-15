@@ -332,7 +332,7 @@ func TestWithdrawalLeavesNoText(t *testing.T) {
 		t.Fatal(err)
 	}
 	look("insights", ins)
-	pb, err := PrepareMeeting(ctx, e.st, nil, zone, e.clock.Now())
+	pb, err := PrepareMeeting(ctx, e.st, nil, zone, e.clock.Now(), MaxBriefDays)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,70 +369,6 @@ func fileHolds(t *testing.T, e *refreshEnv, marker string) bool {
 		held = held || bytes.Contains(bytes.ToLower(raw), []byte(needle(marker)))
 	}
 	return held
-}
-
-// PRD 10.5 step 5: an entry in a digest already emailed. Withdrawal corrects
-// the stored copy but the email is out; the author asks for the notice, and
-// job correction sends every enabled person one line, once, holding the
-// entry's id and the digest's date and nothing of its text.
-func TestCorrectionNotice(t *testing.T) {
-	e := newRefreshEnv(t, mustNotCall{t})
-	ctx := context.Background()
-	zone, err := time.LoadLocation(TeamZone)
-	if err != nil {
-		t.Fatal(err)
-	}
-	x := e.add(e.ada, true, "finding", "tested", "Zanthoquill result", "Zanthoquill body.", e.th.ID)
-	e.clock.Advance(time.Minute)
-	sent := &mail.Fake{}
-	d := &Digester{Store: e.st, Mailer: sent, Zone: zone, Now: e.clock.Now}
-	end := e.clock.Now()
-	res, err := d.Run(ctx, end)
-	if err != nil || res.Digest.DeliveredAt == "" {
-		t.Fatalf("digest = %+v, %v", res, err)
-	}
-	wd, err := e.st.Withdraw(ctx, e.ada.ID, x, "web")
-	if err != nil || len(wd.EmailedDigests) != 1 || wd.EmailedDigests[0].ID != res.Digest.ID {
-		t.Fatalf("withdrawal = %+v, %v", wd, err)
-	}
-	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = ?`, KindCorrection); n != 0 {
-		t.Fatal("a notice was queued without the author asking")
-	}
-	if _, err := e.st.RequestCorrectionNotice(ctx, e.ada.ID, x, "web"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.st.DB.Exec(`DELETE FROM jobs WHERE kind = 'refresh'`); err != nil {
-		t.Fatal(err)
-	}
-	notices := &mail.Fake{}
-	e.q.Handle(KindCorrection, (&Corrector{Store: e.st, Mailer: notices, Zone: zone}).Handle)
-	if !e.runOnce() || e.runOnce() {
-		t.Fatal("want one correction job")
-	}
-	got := notices.Sent()
-	if len(got) != 2 {
-		t.Fatalf("%d notices, want one per person", len(got))
-	}
-	wantText := fmt.Sprintf("Entry #%d, in %s, was withdrawn by its author: please disregard it.\n", x,
-		DigestName(wd.EmailedDigests[0], zone))
-	for _, m := range got {
-		if m.Text != wantText || strings.Count(m.Text, "\n") != 1 || strings.Contains(strings.ToLower(m.Text+m.Subject), "zanthoquill") ||
-			!strings.HasPrefix(m.IdempotencyKey, fmt.Sprintf("nomiso-correction/%d/", x)) {
-			t.Fatalf("notice = %+v", m)
-		}
-	}
-	// Asking again queues nothing.
-	if cn, err := e.st.RequestCorrectionNotice(ctx, e.ada.ID, x, "mcp"); err != nil || cn.Queued {
-		t.Fatalf("second request = %+v, %v", cn, err)
-	}
-	// The stored copy was corrected, and is not sent again: it was delivered.
-	stored, err := e.st.DigestByID(ctx, res.Digest.ID)
-	if err != nil || !stored.Corrected || strings.Contains(stored.BodyMD, "Zanthoquill") {
-		t.Fatalf("stored digest = %+v, %v", stored, err)
-	}
-	if again, err := d.Run(ctx, end); err != nil || again.Sent != 0 || len(sent.Sent()) != 2 {
-		t.Fatalf("delivered digest sent again: %+v, %v", again, err)
-	}
 }
 
 // The corrected copy's key differs from the first copy's, and from one
