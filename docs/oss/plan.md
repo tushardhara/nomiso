@@ -42,6 +42,8 @@ Merge them in this order. Each later PR already has the earlier ones it conflict
 | 15 | #52 | M6 | `oss/m6-cloud` | Supervised cloud kit: one isolated nomisod per workspace, `NOMISO_MAX_PEOPLE`, isolation tests | #51 |
 | 16 | #53 | M7 | `oss/docs` | README, configuration, architecture, connectors, deployment; `examples/playable`; M0-era documents archived | #52 |
 
+**Use "Create a merge commit"** for every one of these PRs. Each later branch carries the earlier PRs' commits with their conflicts already settled; a squash or rebase merge gives those commits new identities, and the settled conflicts come back.
+
 Migrations must reach a database in number order: the runner skips any version at or below the highest one applied, so 0013 (#44) must be applied before 0014 (#50).
 
 ## Needs the owner
