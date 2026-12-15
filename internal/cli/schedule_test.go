@@ -125,9 +125,9 @@ func TestScheduleWarnsAndRefuses(t *testing.T) {
 			t.Errorf("%q: exit %d", args, code)
 		}
 	}
-	h.goos = "linux"
-	if code := h.nomiso("schedule", "install"); code != 1 || !strings.Contains(h.stderr.String(), "cron") {
-		t.Fatalf("linux: exit %d %s", code, h.stderr)
+	h.goos = "windows"
+	if code := h.nomiso("schedule", "install"); code != 1 || !strings.Contains(h.stderr.String(), "windows is not supported") {
+		t.Fatalf("windows: exit %d %s", code, h.stderr)
 	}
 }
 
