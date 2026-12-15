@@ -267,39 +267,44 @@ func chooseMailer() mail.Mailer {
 	return mail.Disabled{}
 }
 
-// chooseLLM picks how LLM jobs reach a model (PRD 7.3):
-//   - ANTHROPIC_API_KEY set: the Claude API, with the model for each job kind
-//     from NOMISO_LLM_MODEL_<KIND>; a kind without one fails when called;
-//   - else NOMISO_DEV_LLM_REPLAY set: replay recorded outputs from that
-//     directory (development only; an input with no recording fails);
-//   - else nothing is sent, and every LLM job fails.
+// chooseLLM picks how LLM jobs reach a model (PRD 7.3; docs/models.md) from
+// NOMISO_LLM_PROVIDER:
+//   - unset: as before there were providers: ANTHROPIC_API_KEY set, the
+//     Claude API; else NOMISO_DEV_LLM_REPLAY set, replay recorded outputs
+//     from that directory (development only); else nothing is sent;
+//   - anthropic or openai: that API (openai: or NOMISO_LLM_BASE_URL);
+//   - replay: recorded outputs, as above;
+//   - disabled: nothing is sent, whatever keys are set.
 //
-// Usage of every call goes to llm_usage. The key is never logged.
+// The model for each job kind comes from NOMISO_LLM_MODEL_<KIND>; a kind
+// without one is off and sends nothing. Settings that do not check out give
+// Disabled here, and capLLM, which reads the same settings, stops start-up
+// with the error. Usage of every call goes to llm_usage. No key is logged.
 func chooseLLM(getenv func(string) string, usage llm.UsageRecorder, logf func(string, ...any)) llm.LLM {
-	cfg := llm.ConfigFromEnv(getenv)
-	if cfg.APIKey != "" {
-		c, err := llm.NewClaude(cfg, usage, "nomisod/"+version.Version)
-		if err == nil {
-			logf("llm: Claude API configured; %s", cfg.Describe())
-			return c
-		}
+	setup, err := llm.SetupFromEnv(getenv)
+	if err != nil {
+		return llm.Disabled{Reason: "the LLM settings are not valid"}
+	}
+	l, err := setup.New(usage, "nomisod/"+version.Version)
+	if err != nil {
 		logf("llm: %v; LLM jobs will fail", err)
-		return llm.Disabled{}
+		return llm.Disabled{Reason: err.Error()}
 	}
-	if dir := getenv(llm.EnvDevReplay); dir != "" {
-		logf("llm: development mode, replaying recorded outputs from %s; nothing is sent to a model", dir)
-		return &llm.Fake{Dir: dir, Usage: usage}
-	}
-	logf("llm: %s not set; nothing is sent to a model and LLM jobs will fail", llm.EnvAPIKey)
-	return llm.Disabled{}
+	logf("llm: %s", setup.Describe())
+	return l
 }
 
 // capLLM puts the token caps (PRD 7.3 and 15) in front of inner, counted per
-// day in zone from llm_usage, and logs them with the priced models. With
-// nothing set the daily cap is llm.DefaultDailyTokens, never unlimited; a
-// value that does not parse stops start-up, so a typo never turns a cap off.
+// day in zone from llm_usage, and logs them with the priced models, then
+// which job kinds are on. With nothing set the daily cap is
+// llm.DefaultDailyTokens, never unlimited; a value that does not parse stops
+// start-up, so a typo never turns a cap off. So does a provider setting that
+// does not check out (chooseLLM).
 func capLLM(getenv func(string) string, inner llm.LLM, usage llm.UsageCounter, zone *time.Location,
 	logf func(string, ...any)) (*llm.Capped, error) {
+	if _, err := llm.SetupFromEnv(getenv); err != nil {
+		return nil, err
+	}
 	caps, err := llm.CapsFromEnv(getenv, zone)
 	if err != nil {
 		return nil, err
@@ -312,5 +317,7 @@ func capLLM(getenv func(string) string, inner llm.LLM, usage llm.UsageCounter, z
 	for _, w := range caps.Warnings() {
 		logf("llm: warning: %s", w)
 	}
-	return &llm.Capped{Next: inner, Caps: caps, Usage: usage}, nil
+	capped := &llm.Capped{Next: inner, Caps: caps, Usage: usage}
+	logf("llm: %s", llm.DescribeCapabilities(capped.Capabilities()))
+	return capped, nil
 }
