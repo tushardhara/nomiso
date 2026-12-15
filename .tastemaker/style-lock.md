@@ -6,6 +6,20 @@ The island laboratory shows one brain that the whole team shares. Keep the islan
 
 Use Outfit, navy ink (#13253d), cream paper (#fffaf0), coral lettering (#ff637c) with a dark outline and yellow (#ffda68) actions. Use the notebook treatment for citations, research examples and implementation status. Keep setup links and sample labels explicit.
 
+## App pages (nomisod, internal/ui)
+
+The signed-in pages, sign-in and the OAuth error page share one stylesheet, `internal/ui/assets/app.css`, served at `/assets/` with the Outfit font and the mark (`site/assets/mark.svg`, copied byte for byte). The pages run no script, so motion is CSS state change only: button lift and press, nav hover, disclosure chevron. All of it is off under reduced motion. There are no entrance animations, because people open these pages many times a day.
+
+- App bar: navy ink with a coral rule underneath. The mark and name link to My page. The current page's link is a yellow pill (`aria-current="page"`). On a phone the links become a sideways strip with a faded right edge.
+- Cards: white sheet, 1.5px ink line, 16px radius, hard offset shadow `3px 4px 0 ink`. Proposals and unconfirmed links use a dashed rose line and a pink shadow; dashed means not confirmed.
+- Kind tags carry a tint per kind: finding #cdeed6, hypothesis #e6dcff, experiment #cfe8ff, decision #ffda68, question #ffd0da. The evidence tag is outlined in muted ink.
+- Buttons: white with an ink line and offset shadow. Yellow marks the main action of a form, rose with white text marks withdraw and delete.
+- A thread's current understanding sits on ruled notebook paper with a pink margin line.
+- Empty states sit in a dashed box with the mark; the small variant on Team has no mark.
+- Sign-in is a single card on sand, headed by the island illustration.
+
+Contrast, measured one pair at a time (`check_contrast.py`): ink on paper 14.84, on white 15.44, on yellow 11.39, on sand #f3ecdf 13.15, on each kind tint 11.2 to 12.4; muted #6b6457 on paper 5.63, on white 5.86, on sand 4.99; rose on white 6.44; white on rose 6.44; cream on navy 14.84; nav grey #b9c4d3 on navy 8.75; yellow on navy 11.39; coral on navy 5.39; ok #1f5c36 on #dff3e4 6.84; error #8f1f3d on #fde3e7 7.12. Coral on paper is 2.75, so coral never carries text on paper; it appears only as link underlines, rules and shadows.
+
 ## Archived direction from PR #33
 
 The original notes below describe the previous design. Its measurements apply to that version only.
