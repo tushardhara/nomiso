@@ -75,7 +75,7 @@ EOF
 # start_service CONFIG DB LOG: the server's start command, with nomisod on a
 # local port. Waits for /healthz.
 start_service() {
-	env -u RESEND_API_KEY -u NOMISO_MAIL_FROM -u NOMISO_DEV_MAILDIR -u NOMISO_BACKUP_HEARTBEAT_URL \
+	env -u NOMISO_MAIL_PROVIDER -u RESEND_API_KEY -u NOMISO_MAIL_FROM -u NOMISO_DEV_MAILDIR -u NOMISO_BACKUP_HEARTBEAT_URL \
 		litestream replicate -config "$1" -restore-if-db-not-exists \
 		-exec "\"$nomisod\" -listen 127.0.0.1:$port -db \"$2\"" >"$3" 2>&1 &
 	ls_pid=$!

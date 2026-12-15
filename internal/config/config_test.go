@@ -1,11 +1,14 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	_ "time/tzdata"
+
+	"github.com/tushardhara/nomiso/internal/mail"
 )
 
 func env(kv ...string) func(string) string {
@@ -22,7 +25,8 @@ func TestDefaults(t *testing.T) {
 		t.Fatalf("Load() = %v, %v", warn, err)
 	}
 	if c.PublicURL != DefaultPublicURL || c.Org.Profile != "default" || c.Org.Team() != "your team" || c.ProfileFrom != "default" ||
-		c.Zone != time.UTC || c.CaptureMode != "ask" || len(c.Meetings) != 0 || c.ClientIPHeader != "" {
+		c.Zone != time.UTC || c.CaptureMode != "ask" || len(c.Meetings) != 0 || c.ClientIPHeader != "" ||
+		c.Mail.Provider != MailDisabled || !c.Mail.Detected {
 		t.Fatalf("defaults = %+v", c)
 	}
 	if d := c.Describe(); !strings.Contains(d, "profile default (from default)") || !strings.Contains(d, "time zone UTC") {
@@ -89,6 +93,24 @@ func TestInvalid(t *testing.T) {
 		{env(EnvOrgContext, strings.Repeat("x", 501)), EnvOrgContext},
 		{env(EnvCaptureMode, "always"), EnvCaptureMode},
 		{env(EnvMeetings, "mon 10am"), EnvMeetings},
+		{env(EnvMailProvider, "sendgrid"), EnvMailProvider},
+		{env(EnvMailProvider, "SMTP"), EnvMailProvider},
+		{env(EnvMailProvider, "resend", EnvMailFrom, from), EnvResendAPIKey},
+		{env(EnvMailProvider, "resend", EnvResendAPIKey, "re_test"), EnvMailFrom},
+		{env(EnvMailProvider, "dev"), EnvDevMailDir},
+		{smtp(EnvSMTPHost, ""), EnvSMTPHost},
+		{smtp(EnvMailFrom, ""), EnvMailFrom},
+		{smtp(EnvMailFrom, "not an address"), EnvMailFrom},
+		{smtp(EnvMailFrom, "signin@example.com\nBcc: eve@example.com"), EnvMailFrom},
+		{smtp(EnvSMTPPort, "smtp"), EnvSMTPPort},
+		{smtp(EnvSMTPPort, "0"), EnvSMTPPort},
+		{smtp(EnvSMTPPort, "70000"), EnvSMTPPort},
+		{smtp(EnvSMTPTLS, "ssl"), EnvSMTPTLS},
+		{smtp(EnvSMTPTLS, "STARTTLS"), EnvSMTPTLS},
+		{smtp(EnvSMTPTLS, "none"), EnvSMTPTLS}, // smtp.example.com is not this machine
+		{smtp(EnvSMTPTLS, "none", EnvSMTPHost, "192.0.2.25"), EnvSMTPTLS},
+		{smtp(EnvSMTPPassword, ""), EnvSMTPPassword},
+		{smtp(EnvSMTPUsername, ""), EnvSMTPUsername},
 	} {
 		if _, _, err := Load(c.getenv, ""); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("want an error naming %s, got %v", c.want, err)
@@ -109,5 +131,95 @@ func TestPublicURL(t *testing.T) {
 	}
 	if _, _, err = Load(env(EnvVersion, "1"), ""); err != nil {
 		t.Fatalf("version 1: %v", err)
+	}
+}
+
+const from = "Nōmiso <signin@example.com>"
+
+// smtp is a complete SMTP configuration with kv applied over it.
+func smtp(kv ...string) func(string) string {
+	m := map[string]string{EnvMailProvider: "smtp", EnvSMTPHost: "smtp.example.com", EnvMailFrom: from,
+		EnvSMTPUsername: "nomiso", EnvSMTPPassword: "smtp-pw-4f1c"}
+	for i := 0; i+1 < len(kv); i += 2 {
+		m[kv[i]] = kv[i+1]
+	}
+	return func(k string) string { return m[k] }
+}
+
+// Each provider, and unset: chosen as before NOMISO_MAIL_PROVIDER existed,
+// so an installation with only RESEND_API_KEY and NOMISO_MAIL_FROM keeps
+// Resend.
+func TestMailProviders(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		getenv   func(string) string
+		provider string
+		detected bool
+		warn     string
+	}{
+		{"nothing", env(), MailDisabled, true, ""},
+		{"legacy resend", env(EnvResendAPIKey, "re_test", EnvMailFrom, from, EnvDevMailDir, "/tmp/mail"), MailResend, true, ""},
+		{"legacy key without sender", env(EnvResendAPIKey, "re_test", EnvDevMailDir, "/tmp/mail"), MailDev, true, ""},
+		{"legacy sender without key", env(EnvMailFrom, from), MailDisabled, true, ""},
+		{"legacy dev", env(EnvDevMailDir, "/tmp/mail"), MailDev, true, ""},
+		{"legacy never detects smtp", env(EnvSMTPHost, "smtp.example.com", EnvMailFrom, from), MailDisabled, true, EnvSMTPHost},
+		{"resend", env(EnvMailProvider, "resend", EnvResendAPIKey, "re_test", EnvMailFrom, from, EnvDevMailDir, "/tmp/mail"), MailResend, false, ""},
+		{"resend with smtp settings", env(EnvMailProvider, "resend", EnvResendAPIKey, "re_test", EnvMailFrom, from, EnvSMTPTLS, "implicit"), MailResend, false, EnvSMTPTLS},
+		{"dev", env(EnvMailProvider, "dev", EnvDevMailDir, "/tmp/mail"), MailDev, false, ""},
+		{"dev on a remote URL", env(EnvMailProvider, "dev", EnvDevMailDir, "/tmp/mail", EnvPublicURL, "https://nomiso.example.com"), MailDev, false, "development mode"},
+		{"disabled over resend", env(EnvMailProvider, "disabled", EnvResendAPIKey, "re_test", EnvMailFrom, from), MailDisabled, false, ""},
+		{"smtp", smtp(), MailSMTP, false, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, warn, err := Load(c.getenv, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Mail.Provider != c.provider || got.Mail.Detected != c.detected {
+				t.Fatalf("mail = %+v", got.Mail)
+			}
+			if c.warn == "" && len(warn) != 0 || c.warn != "" && (len(warn) != 1 || !strings.Contains(warn[0], c.warn)) {
+				t.Fatalf("warnings %q, want one with %q", warn, c.warn)
+			}
+		})
+	}
+}
+
+func TestSMTPSettings(t *testing.T) {
+	for _, c := range []struct {
+		getenv func(string) string
+		want   mail.SMTP
+	}{
+		{smtp(EnvSMTPUsername, "", EnvSMTPPassword, ""), mail.SMTP{Host: "smtp.example.com", Port: 587, TLS: mail.SMTPStartTLS, From: from}},
+		{smtp(EnvSMTPPort, "465", EnvSMTPTLS, "implicit"), mail.SMTP{Host: "smtp.example.com", Port: 465, Username: "nomiso", Password: "smtp-pw-4f1c", TLS: mail.SMTPImplicit, From: from}},
+		{smtp(EnvSMTPHost, "127.0.0.1", EnvSMTPPort, "1025", EnvSMTPTLS, "none", EnvSMTPUsername, "", EnvSMTPPassword, ""),
+			mail.SMTP{Host: "127.0.0.1", Port: 1025, TLS: mail.SMTPNone, From: from}},
+		{smtp(EnvSMTPHost, "localhost", EnvSMTPTLS, "none"), mail.SMTP{Host: "localhost", Port: 587, Username: "nomiso", Password: "smtp-pw-4f1c", TLS: mail.SMTPNone, From: from}},
+	} {
+		got, _, err := Load(c.getenv, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprintf("%#v", got.Mail.SMTP) != fmt.Sprintf("%#v", c.want) || got.Mail.SMTP.Password != c.want.Password {
+			t.Errorf("smtp = %#v, want %#v", got.Mail.SMTP, c.want)
+		}
+	}
+}
+
+// The mail secrets never print: not with the configuration, its description,
+// its warnings or its errors.
+func TestMailSecretsNeverPrint(t *testing.T) {
+	const key, pw = "re_test-7c1d", "smtp-pw-4f1c"
+	for _, getenv := range []func(string) string{
+		env(EnvResendAPIKey, key, EnvMailFrom, from, EnvSMTPPassword, pw),
+		smtp(EnvResendAPIKey, key),
+		smtp(EnvSMTPTLS, "none"),
+		smtp(EnvSMTPUsername, ""),
+	} {
+		c, warn, err := Load(getenv, "")
+		out := fmt.Sprintf("%v %+v %#v %s %q %v", c, c, c, c.Describe(), warn, err)
+		if strings.Contains(out, key) || strings.Contains(out, pw) {
+			t.Fatalf("a secret printed: %s", out)
+		}
 	}
 }

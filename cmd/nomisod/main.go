@@ -71,7 +71,7 @@ func main() {
 	st.SetDigestRender(jobs.CorrectedDigestRender(team))
 
 	// One mailer for sign-in mail and the digest.
-	mailer := chooseMailer()
+	mailer := chooseMailer(cfg.Mail, log.Printf)
 	signins := &signin.Handler{Store: st, Mailer: mailer, PublicURL: cfg.PublicURL, FormAction: oauth.RedirectSources}
 	clientIP := chooseClientIP(cfg.ClientIPHeader, log.Printf)
 	auth, err := oauth.New(oauth.Config{Store: st, PublicURL: cfg.PublicURL, SignIn: signins, ClientIP: clientIP})
@@ -248,22 +248,31 @@ func chooseClientIP(header string, logf func(string, ...any)) func(*http.Request
 	return oauth.RemoteIP
 }
 
-// chooseMailer picks how email (sign-in and digest) goes out:
-//   - RESEND_API_KEY and NOMISO_MAIL_FROM set: Resend;
-//   - else NOMISO_DEV_MAILDIR set: write each message to a file there
-//     (development only; codes never go to the log);
-//   - else nothing is sent: sign-in cannot complete, and each digest job
-//     retries and then fails.
-func chooseMailer() mail.Mailer {
-	key, from := os.Getenv("RESEND_API_KEY"), os.Getenv("NOMISO_MAIL_FROM")
-	if key != "" && from != "" {
-		return &mail.Resend{APIKey: mail.Secret(key), From: from, UserAgent: "nomisod/" + version.Version}
+// chooseMailer makes the mailer internal/config chose (docs/mail.md) and
+// says which at start-up, never with a secret. Disabled sends nothing, so no
+// sign-in can complete: the code is checked as always and reaches nobody.
+func chooseMailer(m config.Mail, logf func(string, ...any)) mail.Mailer {
+	how := ""
+	if m.Detected {
+		how = " (" + config.EnvMailProvider + " is not set; chosen from the other mail settings)"
 	}
-	if dir := os.Getenv("NOMISO_DEV_MAILDIR"); dir != "" {
-		log.Printf("mail: development mode, writing emails to %s", dir)
-		return &mail.Dir{Path: dir}
+	switch m.Provider {
+	case config.MailResend:
+		logf("mail: Resend%s", how)
+		return &mail.Resend{APIKey: m.ResendKey, From: m.From, UserAgent: "nomisod/" + version.Version}
+	case config.MailSMTP:
+		s := m.SMTP
+		auth := "no AUTH"
+		if s.Username != "" {
+			auth = "AUTH"
+		}
+		logf("mail: SMTP via %s:%d, TLS %s, %s%s", s.Host, s.Port, s.TLS, auth, how)
+		return &s
+	case config.MailDev:
+		logf("mail: development mode, writing emails to %s; never use this on a server%s", m.DevDir, how)
+		return &mail.Dir{Path: m.DevDir}
 	}
-	log.Printf("mail: RESEND_API_KEY and NOMISO_MAIL_FROM not set; sign-in emails and digests will not be sent")
+	logf("mail: disabled, no email is sent, so nobody can sign in%s", how)
 	return mail.Disabled{}
 }
 
