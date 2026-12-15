@@ -106,7 +106,7 @@ func main() {
 	}
 	// My page, the paste box, About and sign-out (PRD section 13).
 	pages := web.New(web.Config{Store: st, Sessions: signins, PublicURL: cfg.PublicURL, LLM: brain,
-		CaptureMode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Logf: log.Printf})
+		CaptureMode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Mailer: mailer, Logf: log.Printf})
 	queue := &jobs.Queue{Store: st}
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
 	// The daily digest and the meeting brief (PRD 14), written by the LLM
