@@ -64,6 +64,12 @@ type ExportPerson struct {
 	Disabled bool    `json:"disabled"`
 	LastSeen *string `json:"last_seen"`
 	Created  string  `json:"created"`
+	// IsAdmin and InviteExpires came with schema 13; an older export has
+	// neither, so its people import as members with no pending invitation.
+	IsAdmin bool `json:"is_admin"`
+	// InviteExpires is set while an invitation is unused. Kept, so an
+	// expired invitation does not become a member who can sign in.
+	InviteExpires *string `json:"invite_expires"`
 }
 
 type ExportCapture struct {
@@ -179,9 +185,9 @@ func (s *Store) ExportTeam(ctx context.Context) (Export, error) {
 		if x.SchemaVersion, err = schemaVersion(ctx, tx); err != nil {
 			return err
 		}
-		if x.People, err = queryAll(ctx, tx, `SELECT id, name, email, disabled, last_seen, created FROM people ORDER BY id`,
+		if x.People, err = queryAll(ctx, tx, `SELECT id, name, email, disabled, last_seen, created, is_admin, invite_expires FROM people ORDER BY id`,
 			func(sc scanner, p *ExportPerson) error {
-				return sc.Scan(&p.ID, &p.Name, &p.Email, &p.Disabled, &p.LastSeen, &p.Created)
+				return sc.Scan(&p.ID, &p.Name, &p.Email, &p.Disabled, &p.LastSeen, &p.Created, &p.IsAdmin, &p.InviteExpires)
 			}); err != nil {
 			return fmt.Errorf("people: %w", err)
 		}
@@ -244,8 +250,8 @@ func (s *Store) ExportPersonal(ctx context.Context, personID int64) (PersonalExp
 			return err
 		}
 		p := &x.Person
-		err = tx.QueryRowContext(ctx, `SELECT id, name, email, disabled, last_seen, created FROM people WHERE id = ?`, personID).
-			Scan(&p.ID, &p.Name, &p.Email, &p.Disabled, &p.LastSeen, &p.Created)
+		err = tx.QueryRowContext(ctx, `SELECT id, name, email, disabled, last_seen, created, is_admin, invite_expires FROM people WHERE id = ?`, personID).
+			Scan(&p.ID, &p.Name, &p.Email, &p.Disabled, &p.LastSeen, &p.Created, &p.IsAdmin, &p.InviteExpires)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -309,8 +315,8 @@ func (s *Store) ImportTeam(ctx context.Context, x Export) (Counts, error) {
 		}
 		people := map[string]int64{}
 		for _, p := range x.People {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO people (id, name, email, disabled, last_seen, created) VALUES (?, ?, ?, ?, ?, ?)`,
-				p.ID, p.Name, p.Email, p.Disabled, p.LastSeen, p.Created); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO people (id, name, email, disabled, last_seen, created, is_admin, invite_expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				p.ID, p.Name, p.Email, p.Disabled, p.LastSeen, p.Created, p.IsAdmin, p.InviteExpires); err != nil {
 				return fmt.Errorf("person %s: %w", p.Name, err)
 			}
 			people[p.Name] = p.ID

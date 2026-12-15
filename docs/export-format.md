@@ -43,6 +43,8 @@ The code is `internal/store/export.go`. `TestExportCoversEveryColumn` (`internal
 | `disabled` | `true` if `nomisod admin person disable` was run |
 | `last_seen` | time or `null` |
 | `created` | time |
+| `is_admin` | `true` for an admin (schema 13 on); missing in an older export, read as `false` |
+| `invite_expires` | time while an invitation is unused, else `null`. Kept so an expired invitation still cannot sign in after an import; missing in an older export, read as `null` |
 
 No credential of any kind: see [Left out](#left-out).
 
@@ -139,5 +141,6 @@ Fields are those of the team export. `status` can also be `draft`. The withdrawa
 | `captures.idempotency_key` | the retry key of a request; for an assistant's sync it is an unsalted hash of the whole request's text, and the withdrawal guard does not need it. Import gives each capture `import:<id>`, which no client sends, so a request from before the export sent again is not answered from its earlier result; with a conversation key, the guard still deduplicates its entries |
 | `captures.raw_text` | a pasted chat, deleted after extraction or within 24 hours |
 | `captures.result` | ids a repeated request answers with; tied to the idempotency key |
+| `people.invited_by` | which admin sent the latest invitation; a record of who did what, like `audit`, kept by a backup |
 | `threads.refresh_seen` | digests of the entries the last refresh read; job refresh rebuilds it at its next run of the thread |
 | live drafts, and links and insights that touch a draft | a draft is only its author's (open-source PRD section 3: drafts never reach other people's search, AI jobs or export). The author's personal export holds them. A live draft is not guarded like a withdrawn entry: after an import, a sync from its chat can save it again |

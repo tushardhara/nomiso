@@ -253,6 +253,7 @@ func TestExportCoversEveryColumn(t *testing.T) {
 	excludedColumns := map[string][]string{
 		"captures": {"idempotency_key", "raw_text", "result"},
 		"threads":  {"refresh_seen"},
+		"people":   {"invited_by"},
 	}
 	renamed := map[string]string{"entries.author_id": "author", "captures.person_id": "author"}
 	ctx := context.Background()
@@ -388,5 +389,49 @@ func TestWithdrawnStaysWithdrawnAfterImport(t *testing.T) {
 	}
 	if w, g := want[5], got[5]; w.Duplicate || g.Duplicate || w.Status != g.Status || w.Title != g.Title {
 		t.Errorf("new entry: original %+v, imported %+v", w, g)
+	}
+}
+
+// An admin stays an admin and an unused invitation stays pending (with its
+// expiry) through export and import: dropping invite_expires would let an
+// expired invitation sign in as a member.
+func TestExportKeepsAdminsAndInvitations(t *testing.T) {
+	ctx := context.Background()
+	src := filepath.Join(t.TempDir(), "src.db")
+	s, err := store.Open(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := s.Bootstrap(ctx, "ada", "ada@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Invite(ctx, admin.ID, "bo", "bo@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	want := scalar[string](t, s, `SELECT invite_expires FROM people WHERE name = 'bo'`)
+	s.Close()
+
+	out := filepath.Join(t.TempDir(), "team.json")
+	if code, _, errOut := run(t, src, "export", "-out", out); code != 0 {
+		t.Fatal(errOut)
+	}
+	dst := filepath.Join(t.TempDir(), "dst.db")
+	if code, _, errOut := run(t, dst, "import", "-in", out); code != 0 {
+		t.Fatal(errOut)
+	}
+	d, err := store.Open(ctx, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if got := scalar[int](t, d, `SELECT is_admin FROM people WHERE name = 'ada'`); got != 1 {
+		t.Errorf("ada is_admin = %d after import", got)
+	}
+	if got := scalar[int](t, d, `SELECT is_admin FROM people WHERE name = 'bo'`); got != 0 {
+		t.Errorf("bo is_admin = %d after import", got)
+	}
+	if got := scalar[string](t, d, `SELECT COALESCE(invite_expires, '') FROM people WHERE name = 'bo'`); got != want {
+		t.Errorf("bo invite_expires = %q after import, want %q", got, want)
 	}
 }
