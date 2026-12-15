@@ -1,13 +1,21 @@
+<img src="site/assets/mark.svg" width="64" height="64" alt="Nōmiso mark: two brain hemispheres">
+
 # Nōmiso
 
-Nōmiso (脳みそ, "brains") is a shared research memory for a small team, three founders.
+What one of you learns in an AI chat, the whole team keeps.
 
-Everyone researches with AI: Claude, ChatGPT, Claude Code and Codex. Nōmiso keeps what each person found in one place, so the whole team can see:
+Nōmiso (脳みそ, "brains") is a shared research memory for a small team, three founders. Everyone researches with AI: Claude, ChatGPT, Claude Code and Codex. Nōmiso keeps what each person found in one place, so the whole team can see:
 - what everyone is working on;
 - what the team has learned, topic by topic;
 - where two people overlap or disagree.
 
 In this team nothing is private. What you share, every teammate can search.
+
+The landing page is in [`site/`](site/). Open `site/index.html` in a browser to see it.
+
+### Why the name
+
+脳みそ is everyday Japanese for brains. The name is a fan's nod to the Nomi Nomi no Mi, the Brain-Brain Fruit in *One Piece*: one oversized brain that a scientist and all his satellites read from and write to. Nōmiso does the same for three founders and their AI tools. It's a tribute only. Nōmiso isn't affiliated with *One Piece* or its creators.
 
 ## How it works
 
@@ -175,6 +183,7 @@ cmd/nomiso/         the CLI
 internal/           everything else: store, sign-in, OAuth, MCP tools, jobs, web pages
 deploy/nomisod/     Docker image, Compose file and Caddy block for the server
 deploy/litestream/  backup config
+site/               the landing page: static HTML, CSS and JS, no build step
 docs/               product spec, runbooks, test results
 m0/, m0-results/    the first feasibility milestone (old, not used by the server)
 ```
