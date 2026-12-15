@@ -77,7 +77,7 @@ Items 1 to 12 are in `docs/archive/M0-notes.md` under "PRD corrections", with so
 Found while building and testing:
 
 13. **Cloudflare quick tunnels do not support SSE.** Any dev or test setup behind a quick tunnel must use stateless JSON responses. The stub does. Production behind a real domain is not affected.
-14. **The PRD has no paste-route extraction prompt.** One is written in `docs/prompts/M0-extract.md` for M1 to reuse.
+14. **The PRD has no paste-route extraction prompt.** One is written in `docs/archive/prompts/M0-extract.md` for M1 to reuse.
 15. **"5 real chats" (PRD §17) conflicts with "no real research data in M0" (AGENTS.md).** The runbook uses the made-up chats from step 3 by default. Real chats are optional, and only counts are recorded.
 16. **Claude Code's transcript already held the final reply at `Stop`**, and the payload also carries `last_assistant_message`. PRD §11.2's design holds, and `last_assistant_message` gives a cheap fallback.
 

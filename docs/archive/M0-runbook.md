@@ -232,7 +232,7 @@ Then write `instructions added` in that row's notes and continue.
 
 1. Use 5 of your step-3 chats. These are made up, which matches the M0 rule of dummy data only.
    - Real work chats are optional. If you use one, record `chat_kind=real` and only the counts.
-2. For each chat, follow `docs/prompts/M0-extract.md`:
+2. For each chat, follow `docs/archive/prompts/M0-extract.md`:
    - Copy the whole chat.
    - Paste it into the prompt in a new chat with the connector turned off.
    - Score the output.
