@@ -14,6 +14,7 @@
 | [backup-restore.md](backup-restore.md) | The default backup: `nomisod admin backup` and `restore`, and the restore-failed marker |
 | [BACKUP.md](BACKUP.md) | Optional continuous backup with Litestream to R2, health checks and the restore drill |
 | [export-format.md](export-format.md) | Team and personal export, and import into another installation |
+| [cloud.md](cloud.md) | The supervised cloud kit: several teams' workspaces on one host, for internal validation only; no public sign-up |
 
 ## Use it
 

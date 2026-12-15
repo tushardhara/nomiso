@@ -289,10 +289,10 @@ nomiso doctor
   <div class="status-grid">
     <dl class="spec">
       <div><dt>Server</dt><dd>One Go program, <code>nomisod</code></dd></div>
-      <div><dt>Storage</dt><dd>One SQLite file, backed up continuously to Cloudflare R2</dd></div>
+      <div><dt>Storage</dt><dd>One SQLite file, with a built-in backup command; Litestream to R2 is optional</dd></div>
       <div><dt>Chat apps</dt><dd>An MCP connector for Claude and ChatGPT</dd></div>
       <div><dt>Coding tools</dt><dd>The <code>nomiso</code> CLI and hooks for Claude Code and Codex</dd></div>
-      <div><dt>Email</dt><dd>Sign-in codes only, sent with Resend</dd></div>
+      <div><dt>Email</dt><dd>Sign-in codes and invitations only, by SMTP or Resend</dd></div>
       <div><dt>Sharing</dt><dd>Nothing is private inside the team. Withdraw any entry and it leaves search, summaries and meeting briefs.</dd></div>
     </dl>
 
@@ -321,17 +321,17 @@ nomiso doctor
   <div class="run-grid">
     <div class="run-col">
       <p class="run-h">For the admin</p>
-      <p>A Docker Compose install behind Caddy and Cloudflare. It needs Docker, Resend for email, a Claude API key and an R2 bucket. There is no sign-up page; you add people.</p>
+      <p>A Docker Compose install. It needs Docker and, for real use, an https address and a mail sender. A model provider is optional. There is no sign-up page: you add yourself, then invite people.</p>
 <pre class="code"><code>docker compose exec nomisod \
-  nomisod admin person add mira mira@example.com</code></pre>
-      <a class="btn btn-primary" href="https://github.com/tushardhara/nomiso/blob/main/docs/DEPLOY.md">Read the deploy guide</a>
+  nomisod admin bootstrap mira mira@example.com</code></pre>
+      <a class="btn btn-primary" href="https://github.com/tushardhara/nomiso/blob/main/docs/quickstart.md">Read the quickstart</a>
     </div>
     <div class="run-col">
       <p class="run-h">For each teammate</p>
       <p>Sign in on the web page, add the connector in Claude or ChatGPT, and say yes in a chat. The coding-tools step is optional.</p>
 <pre class="code"><code>go install github.com/tushardhara/nomiso/cmd/nomiso@latest
 nomiso login --server https://nomiso.example.com</code></pre>
-      <a class="btn btn-quiet" href="https://github.com/tushardhara/nomiso#setup-guide">Open the setup guide</a>
+      <a class="btn btn-quiet" href="https://github.com/tushardhara/nomiso/blob/main/docs/connectors.md">Open the setup guide</a>
     </div>
   </div>
 </section>

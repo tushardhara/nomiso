@@ -56,7 +56,7 @@ Anyone who is not an admin gets "404 page not found" at `/admin`.
 
 ## Limit of people
 
-`NOMISO_MAX_PEOPLE` (empty: no limit; the hosted cloud sets 5, see
+`NOMISO_MAX_PEOPLE` (empty: no limit; the cloud kit sets 5, see
 [cloud.md](cloud.md)) caps the people enabled at once, invitations not yet
 used included. `bootstrap`, `person add`, an invitation at `/admin` and
 enabling someone again are refused at the limit with a message saying so.
