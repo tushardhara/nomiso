@@ -666,3 +666,81 @@ func TestBrowserPostWithNullOriginSignsIn(t *testing.T) {
 		t.Fatalf("mails sent = %d, want 1", n)
 	}
 }
+
+// An invitation works for one first sign-in within store.InviteTTL. After
+// that the sign-in, even with the right code, is refused with a message;
+// one already used stays used up.
+func TestInvitationSignIn(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	if err := e.st.SetAdmin(ctx, 0, "ada", true); err != nil {
+		t.Fatal(err)
+	}
+	ada, _ := e.st.PersonByName(ctx, "ada")
+	signIn := func(email string) (*browser, *httptest.ResponseRecorder) {
+		t.Helper()
+		b := e.browser()
+		b.start(email)
+		code, _ := e.lastMail()
+		if m, _ := e.mailer.Last(); m.To != email {
+			t.Fatalf("code sent to %q, want %q", m.To, email)
+		}
+		return b, b.do("POST", "/signin/code", url.Values{"code": {code}})
+	}
+	if _, err := e.st.Invite(ctx, ada.ID, "bo", "bo@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Invite(ctx, ada.ID, "cy", "cy@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	b, w := signIn("bo@example.com")
+	if w.Code != http.StatusSeeOther || b.cookies[SessionCookie] == "" {
+		t.Fatalf("invited sign-in: %d %s", w.Code, w.Body)
+	}
+	if bo, _ := e.st.PersonByName(ctx, "bo"); bo.InviteExpires != "" {
+		t.Fatalf("invitation not used up: %+v", bo)
+	}
+
+	e.advance(store.InviteTTL)
+	b, w = signIn("cy@example.com")
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "invitation to Nōmiso has expired") || b.cookies[SessionCookie] != "" {
+		t.Fatalf("expired invitation: %d %v %s", w.Code, b.cookies, w.Body)
+	}
+	if n := countWebSessions(t, e.st, "cy"); n != 0 {
+		t.Fatalf("expired invitee got %d sessions", n)
+	}
+	// bo's invitation was used, so its end does not matter.
+	if b, w = signIn("bo@example.com"); w.Code != http.StatusSeeOther {
+		t.Fatalf("bo after expiry: %d %s", w.Code, w.Body)
+	}
+	if _, err := e.st.Reinvite(ctx, ada.ID, "cy"); err != nil {
+		t.Fatal(err)
+	}
+	if b, w = signIn("cy@example.com"); w.Code != http.StatusSeeOther || b.cookies[SessionCookie] == "" {
+		t.Fatalf("after a new invitation: %d %s", w.Code, w.Body)
+	}
+}
+
+func countWebSessions(t *testing.T, st *store.Store, name string) int {
+	t.Helper()
+	var n int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM credentials c JOIN people p ON p.id = c.person_id WHERE p.name = ?`, name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// With nobody registered, the sign-in page says how to add the first admin.
+func TestFirstRunHint(t *testing.T) {
+	e := newEnv(t)
+	hint := "nomisod admin bootstrap NAME EMAIL"
+	if w := e.browser().do("GET", "/signin", nil); strings.Contains(w.Body.String(), hint) {
+		t.Fatal("hint shown with people registered")
+	}
+	if _, err := e.st.DB.Exec(`DELETE FROM people`); err != nil {
+		t.Fatal(err)
+	}
+	if w := e.browser().do("GET", "/signin", nil); w.Code != 200 || !strings.Contains(w.Body.String(), hint) {
+		t.Fatalf("no hint on an empty installation: %d %s", w.Code, w.Body)
+	}
+}

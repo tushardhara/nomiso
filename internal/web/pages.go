@@ -15,6 +15,7 @@ type base struct {
 	CSRF   string // for the sign-out form
 	Org    org.Org
 	Zone   string // the team's zone after a clock time, such as "UTC" (org.ZoneLabel)
+	Admin  bool   // shows the Admin link
 }
 
 var pages = template.Must(template.New("pages").Parse(`
@@ -41,7 +42,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 </style>
 </head><body>
 <header><strong>Nōmiso</strong>
-<nav>{{if .Person}}<a href="/">My page</a><a href="/team">Team</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
+<nav>{{if .Person}}<a href="/">My page</a><a href="/team">Team</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>{{if .Admin}}<a href="/admin">Admin</a>{{end}}
 <form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out ({{.Person}})</button></form>
 {{else}}<a href="/about">About</a><a href="/signin">Sign in</a>{{end}}</nav></header>
 <main>{{end}}
@@ -190,6 +191,45 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 <p>You can withdraw any of your own entries from My page, or ask the assistant to delete it. Withdrawing removes its title and text and takes it out of search; its number stays, so older references show it as withdrawn. At the same time it is dropped from everything made from it: the research threads' summaries and their earlier versions, links, the nightly review's observations, and the stored copies of digests and meeting briefs. Nobody can withdraw or change someone else's entries.</p>
 <p>Digest and brief emails sent before Nōmiso stopped sending email cannot be recalled. Copies of the database in backups are kept for 30 days, and text already sent to the language model provider for a summary is not recalled either.</p>
 {{template "foot"}}{{end}}
+
+{{define "admin"}}{{template "head" .}}
+<h1>Admin</h1>
+{{if .Msg}}<p class="{{if .Err}}err{{else}}ok{{end}}">{{.Msg}}</p>{{end}}
+<p class="note">Admins look after this installation: who can sign in, and its settings. Like everyone, an admin can change or withdraw only their own entries, and cannot see anyone's drafts.</p>
+
+<h2>1. Settings</h2>
+<table>
+<tr><th>Organization</th><td>{{if .Org.Name}}{{.Org.Name}}{{else}}not set: pages say "your team"{{end}}</td></tr>
+<tr><th>Work context</th><td>{{if .Org.Context}}{{.Org.Context}}{{else}}not set{{end}}</td></tr>
+<tr><th>Profile</th><td>{{.Org.Profile}}</td></tr>
+<tr><th>Time zone</th><td>{{.ZoneName}}</td></tr>
+<tr><th>Public URL</th><td>{{.PublicURL}}</td></tr>
+<tr><th>Capture mode</th><td>{{.Mode}}</td></tr>
+<tr><th>Email</th><td>{{if .MailOn}}configured{{else}}<span class="err">not configured: nobody can get a sign-in code or an invitation</span>{{end}}</td></tr>
+</table>
+<p class="note">Settings come from the server's environment. Change them there and restart nomisod (docs/admin.md).</p>
+
+<h2>2. People</h2>
+<table><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last seen</th><th></th></tr>
+{{range .People}}<tr><td>{{.Name}}{{if .You}} (you){{end}}</td><td>{{.Email}}</td><td>{{if .Admin}}admin{{else}}member{{end}}</td><td>{{.Status}}</td><td>{{.LastSeen}}</td><td>
+{{if or (eq .Status "invited") (eq .Status "expired")}}<form class="inline" method="post" action="/admin/people/{{.Name}}/reinvite"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Invite again</button></form> {{end}}
+{{if .Disabled}}<form class="inline" method="post" action="/admin/people/{{.Name}}/enable"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Enable</button></form>
+{{else if not .You}}<form class="inline" method="post" action="/admin/people/{{.Name}}/disable"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Disable</button></form>{{end}}
+{{if .Admin}}<form class="inline" method="post" action="/admin/people/{{.Name}}/unadmin"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Remove admin</button></form>
+{{else}}<form class="inline" method="post" action="/admin/people/{{.Name}}/admin"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="link">Make admin</button></form>{{end}}
+</td></tr>
+{{end}}</table>
+<p class="note">Disabling ends every session and token the person holds at once; their shared entries stay.</p>
+
+<h2>3. Invite a teammate</h2>
+<form method="post" action="/admin/invite"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label for="name">Short name, shown on their entries (a-z, 0-9 and -, starting with a letter)</label>
+<input type="text" id="name" name="name" required maxlength="32" autocomplete="off">
+<label for="email">Email address</label>
+<input type="text" id="email" name="email" inputmode="email" autocomplete="off" required>
+<button>Send invitation</button></form>
+<p class="note">The email names {{.Org.Team}} and links to the sign-in page; it holds no password or code. They sign in with a one-time code sent to that address. The invitation is for their first sign-in and ends after {{.InviteDays}} days.</p>
+{{template "foot"}}{{end}}
 `))
 
 func render(w http.ResponseWriter, status int, name string, data any) {
@@ -220,5 +260,5 @@ func (r request) base(title string) base {
 	if zone == nil {
 		zone = time.UTC
 	}
-	return base{Title: title, Person: r.person.Name, CSRF: r.csrf, Org: r.org, Zone: org.ZoneLabel(zone)}
+	return base{Title: title, Person: r.person.Name, CSRF: r.csrf, Org: r.org, Zone: org.ZoneLabel(zone), Admin: r.person.Admin}
 }

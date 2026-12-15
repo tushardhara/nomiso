@@ -106,7 +106,7 @@ func main() {
 	}
 	// My page, the paste box, About and sign-out (PRD section 13).
 	pages := web.New(web.Config{Store: st, Sessions: signins, PublicURL: cfg.PublicURL, LLM: brain,
-		CaptureMode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Logf: log.Printf})
+		CaptureMode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Mailer: mailer, Logf: log.Printf})
 	queue := &jobs.Queue{Store: st}
 	registerJobs(queue, st, brain, team, log.Printf)
 	if err := recoverQueue(context.Background(), st, queue, log.Printf); err != nil {
