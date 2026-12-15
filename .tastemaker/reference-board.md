@@ -12,4 +12,4 @@ Sourced 2026-12-15. Both pages were fetched as text only, so the visual notes ar
 - Our distinct facts: one Go binary and one SQLite file, nothing private inside the team, every summary sentence cites its findings, nightly contradiction and duplicate checks, evening digest and meeting brief.
 
 ## Cultural source
-- 脳みそ (brains) and the Brain-Brain Fruit in One Piece: one brain shared by many selves. Used as a text tribute only; visuals are original (reaction-diffusion folds, a two-hemisphere mark, a lab notebook).
+- 脳みそ (brains): one brain shared by a whole team. Visuals are original (reaction-diffusion folds, a two-hemisphere mark, a lab notebook).
