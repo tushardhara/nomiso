@@ -3,6 +3,51 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 
+// Load the very same route and aircraft transforms as the browser bundle.
+async function testRoutes() {
+  const { buildSync } = require("esbuild");
+  const { outputFiles } = buildSync({
+    stdin: {
+      contents:
+        'export * from "./site/route.js"; export {Vector3,Object3D} from "three";',
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    format: "esm",
+    write: false,
+    nodePaths: require.resolve.paths("three"),
+  });
+  const source = Buffer.from(outputFiles[0].contents).toString("base64");
+  const { Vector3, Object3D, flightPath, fly } = await import(
+    "data:text/javascript;base64," + source
+  );
+  const aircraft = new Object3D();
+  for (const x of [-23, 0, 12, 26]) {
+    const lab = new Vector3(x, 5, 9);
+    const home = new Vector3(0, 13, 34);
+    const routes = [
+      flightPath(home, lab, false),
+      flightPath(lab, new Vector3(-14, 5, 18), false),
+      flightPath(lab, home, true),
+    ];
+    for (const path of routes) {
+      for (let i = 1; i < 100; i++) {
+        const u = i / 100;
+        fly(aircraft, path, u, 0.4, -0.6);
+        const travel = path
+          .getPointAt(u + 0.001)
+          .sub(path.getPointAt(u - 0.001))
+          .normalize();
+        const nose = new Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
+        assert.ok(nose.dot(travel) > 0.99, "plane must face along its path");
+      }
+    }
+    const returning = routes[2];
+    assert.ok(returning.getTangentAt(0.5).z > 0);
+    assert.ok(returning.getTangentAt(1).z < -0.99);
+  }
+}
+
 async function test(browser) {
   const fallback = await browser.newPage();
   await fallback.addInitScript(() => {
@@ -53,6 +98,10 @@ async function test(browser) {
         "Play flight",
       );
     }
+    assert.equal(
+      await page.getAttribute(".motion", "aria-label"),
+      "Play animation",
+    );
     for (const id of [63, 41, 57]) {
       assert.match(await page.textContent("#goal"), new RegExp("#" + id));
       await page.click("#go");
@@ -73,10 +122,7 @@ async function test(browser) {
     );
     const motion = page.locator(".motion");
     await motion.waitFor();
-    assert.equal(
-      await motion.getAttribute("aria-label"),
-      reducedMotion === "reduce" ? "Play animation" : "Pause animation",
-    );
+    assert.equal(await motion.getAttribute("aria-label"), "Play animation");
     await motion.click();
     await motion.click();
     await page.click(".demo");
@@ -98,6 +144,7 @@ async function test(browser) {
 }
 
 (async () => {
+  await testRoutes();
   const browser = await chromium.launch({
     channel: "chrome",
     args: ["--enable-unsafe-swiftshader"],

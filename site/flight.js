@@ -1,3 +1,5 @@
+import { pod, colors, movePods, orbitTime } from "./satellites.js";
+import { flightPath, fly } from "./route.js";
 import { memory } from "./memory.js";
 import * as T from "three";
 import { aircraft, island, sea, v, horizon } from "./islands.js";
@@ -48,6 +50,18 @@ export function flight() {
   const labs = [0xfa3541, 0xffad09, 0x0079ec].map((c) => island(c));
   const { body, props } = aircraft();
   scene.add(horizon(), ocean, hub, ...labs, body);
+  const orbit = new T.Group();
+  const satellites = colors.map(pod);
+  orbit.position.y = 9;
+  orbit.rotation.z = 0.28;
+  orbit.add(...satellites);
+  const ring = new T.Mesh(
+    new T.TorusGeometry(3.87, 0.02, 6, 160),
+    new T.MeshBasicMaterial({ color: 0xffffff }),
+  );
+  ring.rotation.x = 1.28;
+  orbit.add(ring);
+  hub.add(orbit);
   const markers = [...root.querySelectorAll("#stops button")];
   const brief = $(".brief"),
     go = $("#go"),
@@ -71,10 +85,16 @@ export function flight() {
     steer = 0,
     altitude = 0,
     mobile = false;
-  const look = v(),
-    start = v(),
-    end = v(),
-    aim = v();
+  const look = v();
+  function dock(i) {
+    const eye = destination(i);
+    if (i === 3) return v(0, 19, -17);
+    const dist =
+      i === -1 ? 8 : Math.min(7, (eye.z - labs[i].position.z) * 0.42);
+    return eye.add(
+      v(0, i === -1 ? (mobile ? -1.3 : -2.24) : -dist * 0.35, -dist),
+    );
+  }
   camera.position.copy(home);
 
   function message(chapter, title, clue, action) {
@@ -89,7 +109,6 @@ export function flight() {
     back.hidden = at === -1;
     $("#stops").hidden = at !== -1 && at !== 3;
     root.classList.toggle("inside", at === 3);
-    go.disabled = false;
     markers.forEach((m, i) => {
       m.textContent = (saved.has(i) && at !== 3 ? "✓ " : "") + crew[i][0];
       m.classList.toggle("saved", saved.has(i));
@@ -150,10 +169,15 @@ export function flight() {
   }
   function travel(i) {
     if (paused || at === 3) return arrive(i);
-    start.copy(camera.position);
-    end.copy(destination(i));
-    aim.copy(look);
-    trip = { i, t: time };
+    const from = dock(at),
+      to = dock(i);
+    trip = {
+      i,
+      t: time,
+      curve: flightPath(from, to, i === -1),
+      startOffset: destination(at).sub(from),
+      endOffset: i === 3 ? v(0, 1, 8) : destination(i).sub(to),
+    };
     $("#stops").hidden = true;
     back.hidden = true;
     delete brief.dataset.person;
@@ -167,7 +191,6 @@ export function flight() {
       "Move left or right to bank the plane.",
       "Skip flight →",
     );
-    go.disabled = false;
   }
   markers.forEach(
     (m, i) =>
@@ -217,44 +240,49 @@ export function flight() {
       );
       return;
     }
-    let bank = 0,
-      fly = 1;
+    body.visible = at === -1 || !!trip;
+    const scale = mobile ? 0.26 : 0.48;
     if (trip) {
-      const u = Math.min(1, (time - trip.t) / 2.6);
-      // Pass through the glass before the camera intersects the brain mesh.
-      if (trip.i === 3) {
-        if (u >= 0.71) return arrive(3);
+      const { i, curve, startOffset, endOffset } = trip;
+      const u = Math.min(1, (time - trip.t) / (i === -1 ? 3.8 : 2.8));
+      if (u === 1) return arrive(i);
+      if (i === 3)
         root.style.setProperty(
           "--portal",
-          String(Math.max(0, (u - 0.56) / 0.15)),
+          String(Math.max(0, (u - 0.78) / 0.22)),
         );
-      }
-      if (u === 1) return arrive(trip.i);
-      fly = trip.i === -1 ? Math.min(1, u * 5) : Math.min(1, (1 - u) * 6);
-      const t = u * u * (3 - 2 * u),
-        arc = Math.sin(u * Math.PI);
-      camera.position.lerpVectors(start, end, t);
-      camera.position.y += arc * (mobile ? 4 : 7);
-      camera.position.x += arc * (steer * 3 + 2);
-      look.lerpVectors(aim, target(trip.i), t);
-      bank = arc * Math.sign(end.x - start.x) * 0.36;
+      const t = u * u * (3 - 2 * u);
+      const arc = Math.sin(t * Math.PI);
+      fly(body, curve, t, pan, lift);
+      const offset = startOffset.clone().lerp(endOffset, t);
+      offset.y += arc * 4;
+      camera.position.copy(body.position).add(offset);
+      // Keep the aircraft framed below the horizon as the camera cranes up.
+      const pitch = (index) => {
+        const d = target(index).sub(destination(index));
+        return Math.atan2(d.y, -d.z);
+      };
+      const angle = T.MathUtils.lerp(pitch(at), i === 3 ? 0 : pitch(i), t);
+      const follow = -Math.atan2(offset.y, offset.z) + (mobile ? 0.015 : 0.065);
+      camera.rotation.set(
+        T.MathUtils.lerp(angle, follow, Math.min(1, arc * 2.5)),
+        0,
+        0,
+      );
+      if (i === 3) body.scale.setScalar(scale);
+      else body.scale.setScalar(scale * Math.min(1, offset.z / 7));
+    } else {
+      camera.lookAt(look);
+      body.position.copy(dock(at));
+      body.position.y += Math.sin(time * 2.6) * 0.065;
+      body.rotation.set(
+        0.04 + lift * 0.13,
+        -pan * 0.16,
+        -pan * 0.48 + 0.045 * Math.sin(time * 1.7),
+      );
+      body.scale.setScalar(scale);
     }
-    camera.lookAt(look);
     camera.updateMatrixWorld();
-    body.visible = at === -1 || !!trip;
-    body.position
-      .set(
-        pan * 1.28,
-        (mobile ? -0.3 : -1.26) + lift * 0.65 + Math.sin(time * 2.6) * 0.065,
-        -8,
-      )
-      .applyQuaternion(camera.quaternion)
-      .add(camera.position);
-    body.quaternion.copy(camera.quaternion);
-    body.rotateX(0.24);
-    body.rotateY(-pan * 0.23 + 0.09 * Math.sin(time));
-    body.rotateZ(-pan * 0.4 - bank + 0.045 * Math.sin(time * 1.7));
-    body.scale.setScalar((mobile ? 0.26 : 0.48) * fly);
     props.forEach((p) => (p.rotation.z = time * 27));
     ocean.material.uniforms.t.value = time;
     if (at === -1 && !trip)
@@ -270,6 +298,7 @@ export function flight() {
             brief.offsetTop - 12,
           ) + "px";
       });
+    movePods(satellites, orbitTime(), 3.87, true);
     engine.render(scene, camera);
   }
   function frame(now) {
@@ -286,14 +315,11 @@ export function flight() {
     if (paused && trip) arrive(trip.i);
     else if (paused) draw();
   }
-  still.onclick = () => {
-    paused = !paused;
+  still.onclick = () => document.querySelector(".motion").click();
+  document.addEventListener("nomiso-motion", (e) => {
+    paused = e.detail;
     update();
-  };
-  preference.onchange = (e) => {
-    paused = e.matches;
-    update();
-  };
+  });
   canvas.onpointermove = (e) => {
     if (paused) return;
     steer = (2 * e.offsetX) / canvas.clientWidth - 1;

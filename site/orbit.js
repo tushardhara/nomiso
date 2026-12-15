@@ -1,3 +1,4 @@
+import {pod,colors,movePods,orbitTime,pauseOrbit} from "./satellites.js";
 // Coordinates are pixels in island.webp, with the dome at the origin.
 import * as T from "three";
 import { flight } from "./flight.js";
@@ -34,31 +35,9 @@ function start() {
     dot.position.set(radius * Math.cos(i * Math.PI / 21), radius * Math.sin(i * Math.PI / 21), 0);
   }
 
-  const sphere = new T.SphereGeometry(1, 32, 20);
-  const ink = new T.MeshBasicMaterial({ color: 0x14263e, side: T.BackSide });
-  function pod(color) {
-    const body = new T.Group();
-    function shell(x,y,z,w,h,d,tint) {
-      const part = new T.Mesh(sphere, new T.MeshStandardMaterial({color:tint, roughness:0.34}));
-      part.position.set(x,y,z);
-      part.scale.set(w,h,d);
-      const edge = new T.Mesh(sphere, ink);
-      edge.position.copy(part.position);
-      edge.scale.set(w+1.6,h+1.6,d+1.6);
-      body.add(part,edge);
-    }
-    shell(0,0,0,46,34,34,0xfff7da);
-    shell(0,-10,0,55,13,40,color);
-    shell(0,6,22,33,19,15,0x102940);
-    for (const x of [-11,11]) shell(x,6,37,3,7,2,0x65ffff);
-    shell(0,41,0,2,16,2,0x263a51);
-    shell(0,55,0,7,7,7,0xffbe16);
-    shell(0,-24,0,22,13,21,0x20375b);
-    shell(0,-33,0,15,6,12,0x6effff);
-    scene.add(body);
-    return body;
-  }
-  const pods = [0xff394b,0xffbf12,0x008ce4].map(pod);
+  const sphere = new T.SphereGeometry(1,32,20);
+  const pods=colors.map(pod);
+  scene.add(...pods);
   const sample = document.querySelector("#sample");
   const motion = document.querySelector(".motion");
   const preference = matchMedia("(prefers-reduced-motion: reduce)");
@@ -79,14 +58,9 @@ function start() {
   function draw() {
     orbit.rotation.set(1.28,0,0);
     orbit.rotateOnWorldAxis(new T.Vector3(0,0,1),0.28 + tilt);
-    orbit.rotation.z += time * 0.06;
-    orbit.updateMatrixWorld();
-    pods.forEach((body,i) => {
-      const a = time * 0.19 + 2.78 + i * 2*Math.PI/3;
-      body.position.set(radius*Math.cos(a),radius*Math.sin(a),0).applyMatrix4(orbit.matrixWorld);
-      body.rotation.set(-0.13,-0.55*Math.cos(a),0.23*Math.sin(a*2+time));
-      body.scale.setScalar(1 + body.position.z/1200);
-    });
+    const phase = orbitTime();
+    orbit.rotation.z += phase * 0.06;
+    movePods(pods,phase,radius,false,tilt);
     if (pulse) {
       const elapsed = time - pulse.start;
       // An arcing trail breaks into a starburst when the finding arrives.
@@ -129,8 +103,8 @@ function start() {
     renderer.setAnimationLoop(visible && !paused ? frame : null);
     draw();
   }
-  motion.onclick = () => { paused = !paused; update(); };
-  preference.onchange = e => { paused = e.matches; update(); };
+  motion.onclick = () => { paused = !paused; pauseOrbit(paused); update(); };
+  preference.onchange = e => { paused = e.matches; pauseOrbit(paused); update(); };
   function hit(e) {
     const rect = canvas.getBoundingClientRect();
     return pods.find(body => {

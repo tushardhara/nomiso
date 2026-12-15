@@ -11,6 +11,44 @@ const cream = 0xfff6df,
 let seed = 119;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
+// A two-tone shadow and fine navy contour carry the ink treatment of
+// the illustrated field guide across moving surfaces at any distance.
+const paint = new T.ShaderMaterial({
+  vertexColors: true,
+  vertexShader: `varying vec3 n,base; varying float depth;
+  void main(){
+    n=mat3(modelMatrix)*normal;
+    base=color;
+    vec4 eye=modelViewMatrix*vec4(position,1.);
+    depth=-eye.z;
+    gl_Position=projectionMatrix*eye;
+  }`,
+  fragmentShader: `varying vec3 n,base; varying float depth;
+  void main(){
+    vec3 N=normalize(n);
+    float sun=dot(N,normalize(vec3(-.55,.9,.38)));
+    float light=.3+.16*sun+.53*smoothstep(-.05,.025,sun)+.21*smoothstep(.56,.64,sun);
+    vec3 c=base*light+vec3(.012,.024,.081)*(1.-smoothstep(-.08,.05,sun));
+    c+=vec3(.15,.12,.083)*smoothstep(.94,1.,sun);
+    gl_FragColor=vec4(mix(c,vec3(.48,.84,1.),smoothstep(55.,134.,depth)),1.);
+    #include <colorspace_fragment>
+  }`,
+});
+const outline = new T.ShaderMaterial({
+  side: T.BackSide,
+  vertexShader: `varying float depth;
+  void main(){
+    vec4 eye=modelViewMatrix*vec4(position,1.);
+    depth=-eye.z;
+    eye.xyz+=normalize(normalMatrix*normal)*min(.065,.00146*depth);
+    gl_Position=projectionMatrix*eye;
+  }`,
+  fragmentShader: `varying float depth;
+  void main(){
+    gl_FragColor=vec4(mix(vec3(.08,.13,.24),vec3(.64,.9,1.),smoothstep(48.,122.,depth)),1.);
+  }`,
+});
+
 // Bake each rigid assembly into one draw call. Local dimensions are in metres.
 function assembly(build) {
   const parts = [];
@@ -41,15 +79,11 @@ function assembly(build) {
       0,
       0,
     );
-  build({ ball, box, can, pipe, part });
-  return new T.Mesh(
-    mergeGeometries(parts),
-    new T.MeshPhongMaterial({
-      vertexColors: true,
-      shininess: 35,
-      specular: 0x202029,
-    }),
-  );
+  build({ ball, box, can, pipe, part, parts });
+  const geo = mergeGeometries(parts);
+  const model = new T.Mesh(geo, paint);
+  model.add(new T.Mesh(geo, outline));
+  return model;
 }
 
 export function aircraft() {
@@ -129,7 +163,7 @@ export function aircraft() {
 }
 
 export function island(color, central = false) {
-  const model = assembly(({ can, ball, box, pipe, part }) => {
+  const model = assembly(({ can, ball, box, pipe, part, parts }) => {
     ball(0x3dbdbc, 0, -0.36, 0, 7, 0.45, 6);
     ball(0xffdc98, 0, -0.23, 0, 6.2, 1, 5.3);
     can(0x925846, 0, 0.96, 0, 4.4, 1.4, 5.1);
@@ -222,32 +256,51 @@ export function island(color, central = false) {
         ball(color, s * 3, 4.69, 0, 0.8, 0.42, 0.8);
       }
     } else {
+      const brainStart = parts.length;
       // Paired lobes with raised, meandering ridges wrapping around the cortex.
       for (const s of [-1, 1]) {
-        ball(0xe43969, s * 1.15, 9.04, 0, 1.42, 1.94, 2.39);
+        ball(0xde385d, s * 1.13, 9.04, 0, 1.29, 1.78, 2.18);
         for (let j = 0; j < 7; j++) {
           const u = -1.26 + j * 0.42;
           const pts = [];
-          for (let k = 0; k <= 36; k++) {
-            const a = (k * PI) / 18,
-              b = u + 0.115 * sin(a * 5 + u * 4) + 0.055 * sin(a * 9 + u * 5);
+          for (let k = 0; k <= 72; k++) {
+            const a = (k * PI) / 36,
+              b = u + 0.17 * sin(a * 4 + u * 3) + 0.065 * sin(a * 8 + u * 2);
             pts.push(
               v(
                 s * (1.18 + 1.17 * sin(b)),
-                9.06 + 1.82 * cos(a) * cos(b),
+                9.06 + 1.82 * cos(a) * cos(b) + 0.14 * sin(b * 6),
                 2.3 * sin(a) * cos(b),
               ),
             );
           }
-          pipe(j % 2 ? 0xff7294 : 0xff8298, 0.31, pts);
+          pipe(j % 2 ? 0xff6985 : 0xff8cad, 0.39, pts);
         }
       }
+      // Match the oblique view through the field guide's glass dome.
+      for (const g of parts.slice(brainStart)) {
+        g.translate(0, -9, 0)
+          .scale(1, 0.93, 1.11)
+          .rotateY(-0.69)
+          .rotateZ(-0.11)
+          .translate(0, 9, 0);
+      }
+      ball(0xf36b89, 0.94, 7.63, 0.65, 1.2, 0.76, 1.1);
+      can(0xf59197, 0.15, 6.98, 0.27, 0.42, 1.1, 0.31, 0, 0, 0.27);
       can(gold, 0, 6.54, 0, 2.87, 0.18);
       can(cream, 0, 12.02, 0, 1.02, 0.18, 1.33);
       can(color, 0, 12.22, 0, 0.56, 0.28, 1.05);
       can(dark, 0, 12.8, 0, 0.06, 1);
       ball(gold, 0, 13.39, 0, 0.24);
-      part(new T.TorusGeometry(3.28, 0.052, 8, 100), gold, 0, 9, 0, PI / 2);
+      for (const s of [-1, 1]) {
+        can(gold, s * 2.36, 6.58, 1.22, 0.13, 0.68);
+        can(dark, s * 2.36, 6.67, 1.22, 0.14, 0.095);
+        pipe(red, 0.125, [
+          v(s * 1.9, 2.5, 2.7),
+          v(s * 1.54, 3.21, 2.25),
+          v(s * 1.5, 4.4, 2.06),
+        ]);
+      }
     }
   });
   const surf = new T.Mesh(

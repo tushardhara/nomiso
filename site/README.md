@@ -6,7 +6,9 @@ Open `index.html` directly. All assets are local. The demo uses fictional findin
 
 Choose a lab or use Take off for the guided route. Move the pointer or use arrow keys while a flight control has focus to bank. Sync all three sample findings to explore the network. Select portraits to revisit evidence or choose Form brain to gather the particles. With reduced motion, travel is instant. Without WebGL 2 the illustrated field guide and its sync demo remain available.
 
-The generated sky and crew panels are still illustrations. The flight uses [perspective projection](https://threejs.org/docs/pages/PerspectiveCamera.html), geometry built in `islands.js`, and a water shader. `flight.js` handles the guided route. `memory.js` uses [Points](https://threejs.org/docs/pages/Points.html) with a [custom shader](https://threejs.org/docs/pages/ShaderMaterial.html) to transform paths into folded hemispheres. The anatomy is stylized.
+The generated sky and crew panels are still illustrations. The aircraft follows a [Catmull-Rom spline](https://threejs.org/docs/pages/CatmullRomCurve3.html). Its nose tracks the [path tangent](https://threejs.org/docs/pages/Curve.html#getTangentAt) while the camera follows independently. The return leg loops beyond the map viewpoint for a forward approach. The flight and guide share satellite models, orbital phase and pause state.
+
+The flight uses [perspective projection](https://threejs.org/docs/pages/PerspectiveCamera.html), geometry built in `islands.js`, and a water shader. `flight.js` handles the guided route. `memory.js` uses [Points](https://threejs.org/docs/pages/Points.html) with a [custom shader](https://threejs.org/docs/pages/ShaderMaterial.html) to transform paths into folded hemispheres. The anatomy is stylized.
 
 ## Development
 
