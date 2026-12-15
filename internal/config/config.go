@@ -2,8 +2,10 @@
 // typed and validated at start-up (open-source PRD sections 2 and 3: "Use
 // strongly typed config, a single source of truth and versioned schema").
 // A value that does not parse stops start-up with a message naming the
-// variable; nothing is guessed. No value read here is a secret, and Describe
-// prints none of the environment verbatim except the public URL.
+// variable; nothing is guessed. The two secrets read here, RESEND_API_KEY
+// and NOMISO_SMTP_PASSWORD, are held as mail.Secret, which prints as
+// [redacted]; Describe prints none of the environment verbatim except the
+// public URL.
 //
 // The language model's settings stay in internal/llm (ConfigFromEnv,
 // CapsFromEnv, ParsePrices), which nomisod reads next to this.
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/jobs"
+	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/mcpserver"
 	"github.com/tushardhara/nomiso/internal/org"
 )
@@ -39,6 +42,25 @@ const (
 	// Read by internal/mcpserver and internal/jobs, validated here.
 	EnvCaptureMode = mcpserver.EnvCaptureMode
 	EnvMeetings    = jobs.EnvMeetings
+
+	// Mail (docs/mail.md).
+	EnvMailProvider = "NOMISO_MAIL_PROVIDER"
+	EnvMailFrom     = "NOMISO_MAIL_FROM"
+	EnvResendAPIKey = "RESEND_API_KEY"
+	EnvDevMailDir   = "NOMISO_DEV_MAILDIR"
+	EnvSMTPHost     = "NOMISO_SMTP_HOST"
+	EnvSMTPPort     = "NOMISO_SMTP_PORT"
+	EnvSMTPUsername = "NOMISO_SMTP_USERNAME"
+	EnvSMTPPassword = "NOMISO_SMTP_PASSWORD"
+	EnvSMTPTLS      = "NOMISO_SMTP_TLS"
+)
+
+// Mail providers, the values of EnvMailProvider.
+const (
+	MailSMTP     = "smtp"
+	MailResend   = "resend"
+	MailDev      = "dev"      // files in EnvDevMailDir; development only
+	MailDisabled = "disabled" // nothing is sent, so nobody can sign in
 )
 
 // DefaultPublicURL is the public URL when none is set: a local install.
@@ -59,6 +81,20 @@ type Config struct {
 	// ClientIPHeader is the header a trusted local reverse proxy writes the
 	// client address to; "" uses the TCP peer.
 	ClientIPHeader string
+	Mail           Mail
+}
+
+// Mail is how sign-in codes (and soon invitations) are emailed.
+type Mail struct {
+	Provider string // MailSMTP, MailResend, MailDev or MailDisabled
+	// Detected is true when EnvMailProvider is unset and Provider was chosen
+	// as before it existed: Resend with a key and a sender, else dev with a
+	// directory, else disabled.
+	Detected  bool
+	From      string
+	ResendKey mail.Secret
+	DevDir    string
+	SMTP      mail.SMTP // Provider MailSMTP only
 }
 
 // Load reads the configuration. storedProfile is the database's profile
@@ -126,7 +162,102 @@ func Load(getenv func(string) string, storedProfile string) (Config, []string, e
 	}
 
 	c.ClientIPHeader = get(EnvClientIPHeader)
+	for _, v := range RetiredVars {
+		if get(v) != "" {
+			warn = append(warn, fmt.Sprintf("%s is retired and has no effect: nomiso no longer writes or emails digests "+
+				"or meeting briefs (prepare_meeting builds a brief on request, with no model); remove it", v))
+		}
+	}
+
+	if c.Mail, w, err = loadMail(get, c.PublicURL); err != nil {
+		return c, nil, err
+	}
+	warn = append(warn, w...)
 	return c, warn, nil
+}
+
+// RetiredVars configured the LLM digest and meeting brief, which nomisod no
+// longer runs (open-source PRD section 4). Still set, they only warn.
+var RetiredVars = []string{"NOMISO_LLM_MODEL_DIGEST", "NOMISO_LLM_DAILY_TOKENS_DIGEST"}
+
+// loadMail reads the mail settings. An explicit provider missing a setting
+// it needs stops start-up; unset, the provider is detected as before.
+func loadMail(get func(string) string, publicURL string) (Mail, []string, error) {
+	m := Mail{Provider: get(EnvMailProvider), From: get(EnvMailFrom), ResendKey: mail.Secret(get(EnvResendAPIKey)), DevDir: get(EnvDevMailDir)}
+	need := func(pairs ...string) error {
+		for i := 0; i < len(pairs); i += 2 {
+			if pairs[i+1] == "" {
+				return fmt.Errorf("config: %s=%s needs %s", EnvMailProvider, m.Provider, pairs[i])
+			}
+		}
+		return nil
+	}
+	var err error
+	switch m.Provider {
+	case "":
+		m.Detected = true
+		switch {
+		case m.ResendKey != "" && m.From != "":
+			m.Provider = MailResend
+		case m.DevDir != "":
+			m.Provider = MailDev
+		default:
+			m.Provider = MailDisabled
+		}
+	case MailResend:
+		err = need(EnvResendAPIKey, string(m.ResendKey), EnvMailFrom, m.From)
+	case MailDev:
+		err = need(EnvDevMailDir, m.DevDir)
+	case MailDisabled:
+	case MailSMTP:
+		m.SMTP, err = loadSMTP(get, m.From, need)
+	default:
+		err = fmt.Errorf("config: %s=%q: want %s, %s, %s or %s", EnvMailProvider, m.Provider, MailSMTP, MailResend, MailDev, MailDisabled)
+	}
+	if err != nil {
+		return Mail{}, nil, err
+	}
+
+	var warn []string
+	if m.Provider != MailSMTP {
+		for _, k := range []string{EnvSMTPHost, EnvSMTPPort, EnvSMTPUsername, EnvSMTPPassword, EnvSMTPTLS} {
+			if get(k) != "" {
+				warn = append(warn, fmt.Sprintf("%s is set but mail goes by %s, so the SMTP settings are not used; set %s=%s to use them", k, m.Provider, EnvMailProvider, MailSMTP))
+				break
+			}
+		}
+	}
+	if u, _ := url.Parse(publicURL); m.Provider == MailDev && !loopback(u.Hostname()) {
+		warn = append(warn, fmt.Sprintf("mail is in development mode (%s) on a remote public URL: sign-in codes are written to files on this server and nobody receives them", EnvDevMailDir))
+	}
+	return m, warn, nil
+}
+
+// loadSMTP reads the SMTP settings: host and sender required, port 587 and
+// STARTTLS by default, AUTH when a username is set (with its password).
+func loadSMTP(get func(string) string, from string, need func(...string) error) (mail.SMTP, error) {
+	s := mail.SMTP{Host: get(EnvSMTPHost), Port: 587, Username: get(EnvSMTPUsername), Password: mail.Secret(get(EnvSMTPPassword)),
+		TLS: get(EnvSMTPTLS), From: from}
+	if err := need(EnvSMTPHost, s.Host, EnvMailFrom, from); err != nil {
+		return s, err
+	}
+	if v := get(EnvSMTPPort); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 65535 {
+			return s, fmt.Errorf("config: %s=%q: want a port number, such as 587 or 465", EnvSMTPPort, v)
+		}
+		s.Port = n
+	}
+	if s.TLS == "" {
+		s.TLS = mail.SMTPStartTLS
+	}
+	if (s.Username == "") != (s.Password == "") {
+		return s, fmt.Errorf("config: set both %s and %s for AUTH, or neither", EnvSMTPUsername, EnvSMTPPassword)
+	}
+	if err := s.Check(); err != nil {
+		return s, fmt.Errorf("config: %w (%s, %s, %s)", err, EnvSMTPTLS, EnvSMTPHost, EnvMailFrom)
+	}
+	return s, nil
 }
 
 // publicURL validates the URL people reach the server at. A remote http URL
