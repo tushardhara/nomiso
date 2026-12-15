@@ -27,6 +27,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
+	"github.com/tushardhara/nomiso/internal/ui"
 )
 
 // Paths are the patterns the root router mounts this handler at.
@@ -140,7 +141,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // only to this server, nothing cached.
 func setSecurityHeaders(w http.ResponseWriter) {
 	hd := w.Header()
-	hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	hd.Set("Content-Security-Policy", "default-src 'none'; "+ui.CSP+"; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	hd.Set("X-Frame-Options", "DENY")
 	hd.Set("Referrer-Policy", "no-referrer")
 	hd.Set("Cache-Control", "no-store")

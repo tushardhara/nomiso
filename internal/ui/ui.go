@@ -1,0 +1,77 @@
+// Package ui is the look nomisod's pages share: one stylesheet, the Outfit
+// font and the Nōmiso mark, served at /assets/ to signed-in and signed-out
+// pages alike. The pages run no script.
+package ui
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+)
+
+//go:embed assets
+var files embed.FS
+
+// CSP is the Content-Security-Policy source list the pages need for these
+// assets, to put after "default-src 'none'; " in their own header.
+const CSP = "style-src 'self'; img-src 'self'; font-src 'self'"
+
+// Path is where Handler is mounted.
+const Path = "/assets/"
+
+var types = map[string]string{
+	".css":   "text/css; charset=utf-8",
+	".svg":   "image/svg+xml",
+	".webp":  "image/webp",
+	".woff2": "font/woff2",
+	".txt":   "text/plain; charset=utf-8",
+}
+
+type asset struct {
+	body []byte
+	etag string
+}
+
+// Handler serves the embedded assets. Each response carries an ETag and
+// no-cache, so browsers revalidate and never keep a stylesheet from an older
+// version after an upgrade.
+func Handler() http.Handler {
+	assets := map[string]asset{}
+	err := fs.WalkDir(files, "assets", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := files.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		assets[strings.TrimPrefix(p, "assets/")] = asset{b, `"` + hex.EncodeToString(sum[:8]) + `"`}
+		return nil
+	})
+	if err != nil {
+		panic(err) // the files are compiled in; a failure here is a build fault
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, Path)
+		a, ok := assets[name]
+		ctype := types[path.Ext(name)]
+		if !ok || ctype == "" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			http.NotFound(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", ctype)
+		h.Set("Content-Security-Policy", "default-src 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-cache")
+		h.Set("Etag", a.etag)
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(a.body))
+	})
+}

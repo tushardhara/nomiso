@@ -243,7 +243,7 @@ var _ = template.Must(pages.New("team").Parse(`{{define "segments"}}{{range .}}{
 <h1>Team</h1>
 {{if .Msg}}<p class="ok">{{.Msg}}</p>{{end}}
 {{if .Problem}}<p class="err">{{.Problem}}</p>{{end}}
-<form method="get" action="/team">
+<form method="get" action="/team" class="filters">
 <label for="days">Days back</label><input type="text" id="days" name="days" value="{{.Days}}" inputmode="numeric">
 <label for="person">Person</label><select id="person" name="person"><option value="">everyone</option>{{range .Names}}<option{{if eq . $.Only}} selected{{end}}>{{.}}</option>{{end}}</select>
 <label for="topic">Topic (words)</label><input type="text" id="topic" name="topic" value="{{.Topic}}">
@@ -256,27 +256,27 @@ var _ = template.Must(pages.New("team").Parse(`{{define "segments"}}{{range .}}{
 {{if .Shared}}<p>Shared {{.Shared}} {{if eq .Shared 1}}entry{{else}}entries{{end}} in these {{$.Days}} days{{if .Threads}}, in {{range $i, $t := .Threads}}{{if $i}}, {{end}}<a href="/threads/{{$t.ID}}">{{$t.Title}}</a> ({{$t.Entries}}){{end}}{{if .MoreThreads}} and {{.MoreThreads}} more threads{{end}}{{end}}:</p>
 <ul>{{range .Entries}}<li>{{template "teamentry" .}} <span class="meta">{{template "kindtags" .}}{{.When}}{{if .SupersededBy}} · superseded by #{{.SupersededBy}}{{end}}</span></li>{{end}}</ul>
 {{if .More}}<p class="note">And {{.More}} more; <a href="/threads">the threads</a> list everything.</p>{{end}}
-{{else}}<p>Nothing shared in these {{$.Days}} days{{if $.Topic}} that matches the topic{{end}}.</p>{{end}}
+{{else}}<p class="note">Nothing shared in these {{$.Days}} days{{if $.Topic}} that matches the topic{{end}}.</p>{{end}}
 </div>{{end}}
 
 <h2>2. What changed in these {{.Days}} days?</h2>
 <p class="note">Open threads (active or blocked) with entries shared in the period, most recently active first.</p>
-{{if .Changed}}<table><tr><th>Thread</th><th>State</th><th>New entries</th><th>Last activity</th></tr>
+{{if .Changed}}<div class="scroll"><table class="wide"><tr><th>Thread</th><th>State</th><th>New entries</th><th>Last activity</th></tr>
 {{range .Changed}}<tr><td><a href="/threads/{{.ID}}">{{.Title}}</a></td><td>{{.State}}{{if .Stale}} <span class="tag">needs refresh</span>{{end}}</td><td>{{.New}}</td><td>{{.When}}</td></tr>
-{{end}}</table>{{if .MoreThreads}}<p class="note">And {{.MoreThreads}} more threads: see <a href="/threads">all threads</a>.</p>{{end}}
-{{else}}<p>No thread had an entry shared in this period.</p>{{end}}
+{{end}}</table></div>{{if .MoreThreads}}<p class="note">And {{.MoreThreads}} more threads: see <a href="/threads">all threads</a>.</p>{{end}}
+{{else}}<p class="empty sm">No thread had an entry shared in this period.</p>{{end}}
 
 <h2>3. What did we learn?</h2>
 {{range .Learned}}<div class="item"><h3><a href="/threads/{{.ID}}">{{.Title}}</a></h3>
 <pre>{{template "segments" .Understanding}}</pre>
 {{if .Cut}}<p class="note">The start only: <a href="/threads/{{.ID}}">the thread</a> has the rest.</p>{{end}}
 {{if .Stale}}<p class="note">Entries changed since this was written. It is refreshed nightly.</p>{{end}}
-</div>{{else}}<p>No thread above has a summarised understanding yet.</p>{{end}}
+</div>{{else}}<p class="empty sm">No thread above has a summarised understanding yet.</p>{{end}}
 
 <h2>4. Where are we blocked, duplicating or disagreeing?</h2>
 <h3>Blocked threads</h3>
 {{if .Blocked}}<ul>{{range .Blocked}}<li><a href="/threads/{{.ID}}">{{.Title}}</a> <span class="meta">last activity {{.When}}</span></li>{{end}}</ul>
-{{else}}<p>No thread is marked blocked.</p>{{end}}
+{{else}}<p class="empty sm">No thread is marked blocked.</p>{{end}}
 <h3>Insights</h3>
 {{range .Insights}}<div class="item" id="i{{.ID}}">
 <div class="meta"><span class="tag proposal">AI proposal, not confirmed</span><strong>{{.Label}}</strong> · insight #{{.ID}} · {{.When}}{{if .People}} · {{.People}}{{end}}{{if .Feedback}} · <span class="tag">marked {{.Feedback}}</span>{{end}}</div>
@@ -284,16 +284,16 @@ var _ = template.Must(pages.New("team").Parse(`{{define "segments"}}{{range .}}{
 <form class="inline" method="post" action="/insights/{{.ID}}/useful"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="team"><button>Useful</button></form>
 <form class="inline" method="post" action="/insights/{{.ID}}/not-useful"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="team"><button>Not useful</button></form>
 <form class="inline" method="post" action="/insights/{{.ID}}/dismiss"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="team"><button>Dismiss</button></form>
-</div>{{else}}<p>No open insights.</p>{{end}}
+</div>{{else}}<p class="empty sm">No open insights.</p>{{end}}
 {{if .MoreInsights}}<p class="note">And {{.MoreInsights}} more on <a href="/insights">the insights page</a>.</p>{{end}}
 <h3>Possible contradictions and duplicates</h3>
 {{range .Conflicts}}<div class="item proposal">
 <div class="meta"><span class="tag proposal">{{if eq .Origin "ai"}}AI proposal{{else}}proposal{{end}}, not confirmed</span> link #{{.ID}}</div>
 <p>{{if .FromThread}}<a href="/threads/{{.FromThread}}#e{{.From}}">#{{.From}}</a>{{else}}#{{.From}}{{end}} {{.FromTitle}} ({{.FromAuthor}}) <strong>{{.Relation}}</strong> {{if .ToThread}}<a href="/threads/{{.ToThread}}#e{{.To}}">#{{.To}}</a>{{else}}#{{.To}}{{end}} {{.ToTitle}} ({{.ToAuthor}})</p>
 {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
-<form class="inline" method="post" action="/links/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="team"><button>Confirm</button></form>
+<form class="inline" method="post" action="/links/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="team"><button class="primary">Confirm</button></form>
 <form class="inline" method="post" action="/links/{{.ID}}/dismiss"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="back" value="team"><button>Dismiss</button></form>
-</div>{{else}}<p>None proposed.</p>{{end}}
+</div>{{else}}<p class="empty sm">None proposed.</p>{{end}}
 {{if .MoreConflicts}}<p class="note">And {{.MoreConflicts}} more, on their threads' pages.</p>{{end}}
 
 <h2>5. What decisions are needed?</h2>
@@ -301,13 +301,13 @@ var _ = template.Must(pages.New("team").Parse(`{{define "segments"}}{{range .}}{
 <p class="note">A proposed decision is not decided until a {{.Org.Member}} confirms it.</p>
 {{range .Proposed}}<div class="item"><h3>{{template "teamentry" .}}</h3>
 <div class="meta">{{template "kindtags" .}}{{.Author}} · {{.When}}</div>
-<form class="inline" method="post" action="/entries/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Confirm decision #{{.ID}}</button></form>
-</div>{{else}}<p>No proposed decision is waiting.</p>{{end}}
+<form class="inline" method="post" action="/entries/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="primary">Confirm decision #{{.ID}}</button></form>
+</div>{{else}}<p class="empty sm">No proposed decision is waiting.</p>{{end}}
 {{if .Confirmed}}<h3>Confirmed in these {{.Days}} days</h3>
 <ul>{{range .Confirmed}}<li>{{template "teamentry" .}} <span class="meta"><span class="tag">confirmed{{if .ConfirmedBy}} by {{.ConfirmedBy}}{{end}}</span>{{.Author}} · {{.When}}</span></li>{{end}}</ul>{{end}}
 {{if .MoreDecisions}}<p class="note">And {{.MoreDecisions}} more decisions.</p>{{end}}
 <h3>Open questions</h3>
 {{if .Questions}}<ul>{{range .Questions}}<li>{{template "teamentry" .}} <span class="meta">{{.Author}} · {{.When}}</span></li>{{end}}</ul>
 {{if .MoreQuestions}}<p class="note">And {{.MoreQuestions}} more.</p>{{end}}
-{{else}}<p>No open questions.</p>{{end}}
+{{else}}<p class="empty sm">No open questions.</p>{{end}}
 {{template "foot"}}`))
