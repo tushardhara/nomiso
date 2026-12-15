@@ -126,7 +126,7 @@ every id the answer cites against what it was sent. An answer that fails
 either check is rejected and is never stored. Its tokens are still counted.
 
 - Claude: the schema is sent as structured output (`output_config.format`).
-- Gemini: the schema is sent as `generationConfig.responseJsonSchema` with `responseMimeType: application/json`. Gemini does not enforce some keywords, such as `minLength` and `maxLength`.
+- Gemini: the schema is sent as `generationConfig.responseFormat.text.schema`, with `mimeType: APPLICATION_JSON`, the form the API guide's REST example uses. Gemini does not enforce some keywords, such as `minLength` and `maxLength`.
 - Ollama: the schema is sent as `format`, with `stream: false` and `options.num_predict` set to the output allowance that the caps reserve.
 - OpenAI: the schema is sent as `text.format` with `strict: true` when strict mode can take it (every property required, no `allOf`, `not`, `if`/`then`/`else`, `dependentRequired`, `dependentSchemas` or `patternProperties`). Otherwise the request uses JSON mode, and the schema goes in the instructions. All current job schemas qualify for strict mode.
 

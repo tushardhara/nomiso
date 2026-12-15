@@ -98,8 +98,8 @@ func TestGeminiRequestShape(t *testing.T) {
 		t.Fatalf("body fields = %v, want %v", keys, want)
 	}
 	gc := call.body["generationConfig"].(map[string]any)
-	if gc["responseMimeType"] != "application/json" || gc["maxOutputTokens"] != 2000.0 || len(gc) != 3 ||
-		!reflect.DeepEqual(gc["responseJsonSchema"], wireOf(t, req.Schema)) {
+	if gc["maxOutputTokens"] != 2000.0 || len(gc) != 2 || !reflect.DeepEqual(gc["responseFormat"], map[string]any{
+		"text": map[string]any{"mimeType": "APPLICATION_JSON", "schema": wireOf(t, req.Schema)}}) {
 		t.Errorf("generationConfig = %v", gc)
 	}
 	sys := call.body["systemInstruction"].(map[string]any)["parts"].([]any)[0].(map[string]any)["text"].(string)

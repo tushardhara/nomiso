@@ -15,11 +15,17 @@ import (
 //
 // The API as documented on 15 Dec 2026:
 //
-//   - https://ai.google.dev/api/generate-content: POST
+//   - https://ai.google.dev/api/generate-content (now served from
+//     aistudio.google.com/api-reference/generate-content): POST
 //     /v1beta/models/{model}:generateContent; systemInstruction and contents
 //     hold Content ({role, parts: [{text}]}); generationConfig has
-//     maxOutputTokens, responseMimeType ("application/json: JSON response")
-//     and responseJsonSchema; the answer has candidates[].content.parts
+//     maxOutputTokens and responseFormat.text {mimeType: APPLICATION_JSON,
+//     schema: "The JSON schema that the output should conform to"}. The
+//     page's only generationConfig responseJsonSchema entry reads "An
+//     internal detail", so this client sends responseFormat, as the
+//     structured-output guide's REST example does (its SDK examples still
+//     set responseMimeType and responseJsonSchema). The answer has
+//     candidates[].content.parts
 //     (a part with thought true is the model's thinking), finishReason (STOP,
 //     MAX_TOKENS, SAFETY, RECITATION and more), promptFeedback.blockReason
 //     when the prompt was blocked and "no candidates are returned", and
@@ -33,6 +39,11 @@ import (
 //     JSON Schema, additionalProperties included; minLength, maxLength and
 //     some others "are not enforced" and stripped, so validating here is
 //     still needed.
+//   - https://ai.google.dev/gemini-api/docs/thinking: the output limit
+//     "sets the maximum number of tokens a response can generate, including
+//     thought tokens" (written for the Interactions API's
+//     max_output_tokens; assumed to hold for maxOutputTokens here, which
+//     keeps a call within its Reservation).
 //   - https://ai.google.dev/gemini-api/docs/troubleshooting: retry 429 and
 //     5xx with backoff, never 400, 402 or 403.
 //   - https://ai.google.dev/gemini-api/docs/interactions: the Interactions
@@ -40,8 +51,6 @@ import (
 //     generateContent is "legacy" but "remains fully supported".
 //     generateContent is used here because it keeps nothing server-side;
 //     Interactions stores each one by default (55 days paid, 1 day free).
-//     The guide's REST examples now set generationConfig.responseFormat; the
-//     reference still documents responseMimeType and responseJsonSchema.
 //   - https://aistudio.google.com/docs/terms (effective 23 Mar 2026): on
 //     unpaid use Google may use prompts and answers to improve its products
 //     and "human reviewers may read" them; see docs/models.md.
@@ -79,9 +88,13 @@ type geminiRequest struct {
 	SystemInstruction geminiContent   `json:"systemInstruction"`
 	Contents          []geminiContent `json:"contents"`
 	GenerationConfig  struct {
-		ResponseMimeType   string          `json:"responseMimeType"`
-		ResponseJSONSchema json.RawMessage `json:"responseJsonSchema"`
-		MaxOutputTokens    int             `json:"maxOutputTokens"`
+		MaxOutputTokens int `json:"maxOutputTokens"`
+		ResponseFormat  struct {
+			Text struct {
+				MimeType string          `json:"mimeType"`
+				Schema   json.RawMessage `json:"schema"`
+			} `json:"text"`
+		} `json:"responseFormat"`
 	} `json:"generationConfig"`
 }
 
@@ -124,9 +137,9 @@ func (g *Gemini) Complete(ctx context.Context, req Request) (json.RawMessage, Us
 	var r geminiRequest
 	r.SystemInstruction = geminiContent{Parts: []geminiPart{{Text: systemPrompt(req.System)}}}
 	r.Contents = []geminiContent{{Role: "user", Parts: []geminiPart{{Text: userMessage(canon)}}}}
-	r.GenerationConfig.ResponseMimeType = "application/json"
-	r.GenerationConfig.ResponseJSONSchema = req.Schema.wire
 	r.GenerationConfig.MaxOutputTokens = req.maxTokens()
+	r.GenerationConfig.ResponseFormat.Text.MimeType = "APPLICATION_JSON"
+	r.GenerationConfig.ResponseFormat.Text.Schema = req.Schema.wire
 	body, err := json.Marshal(r)
 	if err != nil {
 		return nil, Usage{}, fmt.Errorf("llm: %s: encode request: %w", req.JobKind, err)
