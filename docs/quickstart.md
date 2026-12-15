@@ -31,15 +31,15 @@ docker compose exec nomisod nomisod admin seed
 
 The command loads nothing into a database that already has other people, so it cannot mix with a real team's data. To start again from empty, run `docker compose down -v` and then `docker compose up -d`.
 
-## 3. Add yourself
+## 3. Add yourself as the first admin
 
-There is no sign-up page. People are added from the server:
+There is no sign-up page. The first admin is added from the server:
 
 ```sh
-docker compose exec nomisod nomisod admin person add alex alex@example.com
+docker compose exec nomisod nomisod admin bootstrap alex alex@example.com
 ```
 
-The name uses a-z, 0-9 and `-`. `nomisod admin person list` shows everyone. A `nomisod admin bootstrap` command for the first admin is planned.
+The name uses a-z, 0-9 and `-`. The command works only while there is no admin. After you sign in, invite teammates from <http://localhost:8080/admin> ([admin.md](admin.md)). `nomisod admin person list` shows everyone.
 
 ## 4. Sign in
 
@@ -61,9 +61,9 @@ Claude and ChatGPT reach the server from the internet, so it needs a public http
 - a domain name for the host, such as `nomiso.example.com`;
 - a TLS reverse proxy (Caddy, nginx, Traefik or a tunnel) that forwards it to `127.0.0.1:8080`;
 - in `.env`: `NOMISO_PUBLIC_URL=https://nomiso.example.com`, and `NOMISO_CLIENT_IP_HEADER` set to the header your proxy writes the client address to (`X-Forwarded-For` for Caddy);
-- real email: `RESEND_API_KEY` and `NOMISO_MAIL_FROM` in `.env`. With both set, Resend sends and the development mailbox is no longer used.
+- real email, so sign-in codes and invitations reach people ([mail.md](mail.md)): for Resend, `RESEND_API_KEY` and `NOMISO_MAIL_FROM` in `.env`; for SMTP, `NOMISO_MAIL_PROVIDER=smtp`, `NOMISO_MAIL_FROM` and the `NOMISO_SMTP_*` settings. Then the development mailbox is no longer used.
 
-Run `docker compose up -d` to apply changes to `.env`. Then follow [Get started](../README.md#get-started-each-teammate) to add the connector and the `nomiso` CLI. For a worked example of a live install behind Caddy and Cloudflare, with continuous backups to R2, see [DEPLOY.md](DEPLOY.md), [HOSTING.md](HOSTING.md) and [BACKUP.md](BACKUP.md). It uses its own kit in `deploy/nomisod/`.
+Run `docker compose up -d` to apply changes to `.env`. Then follow [connectors.md](connectors.md) to add the connector and the `nomiso` CLI. Every setting is in [configuration.md](configuration.md). For a worked example of an install behind Caddy and Cloudflare, with continuous backups to R2, see [DEPLOY.md](DEPLOY.md) and [BACKUP.md](BACKUP.md). It uses its own kit in `deploy/nomisod/`.
 
 ## Upgrade
 
@@ -76,6 +76,8 @@ Run `docker compose up -d` to apply changes to `.env`. Then follow [Get started]
    ```
 
    If `nomiso-data-copy` holds a `nomiso.db-wal` file, the server did not stop cleanly. Start and stop it once more, then copy again.
+
+   Or, without stopping it: `docker compose exec nomisod nomisod admin backup -out /data/before-upgrade.db`, a checked copy inside the volume ([backup-restore.md](backup-restore.md)). Copy it off the machine too.
 
 2. Move to the new version:
    - release image: set `NOMISO_VERSION` in `.env` to the new release, then run `docker compose pull`;

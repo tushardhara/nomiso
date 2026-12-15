@@ -71,10 +71,6 @@ An admin can send at most 20 invitations an hour, counting first invitations
 and repeats. The sign-in limits apply as for everyone: 5 code emails an hour
 per address, a daily limit on wrong codes, and a server-wide hourly cap.
 
-Until they first sign in, invited people get no digest or correction emails,
-and the digest's capture status leaves them out: they have not yet shown that
-they own the address.
-
 If the invitation email cannot be sent (for example, email is not
 configured), the person is still added as invited and the page says so. Fix
 the email settings and press **Invite again**.
