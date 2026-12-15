@@ -1,0 +1,84 @@
+# Publishes a release when a tag vX.Y.Z is pushed (docs/quickstart.md):
+#   - image: ghcr.io/<owner>/nomiso:X.Y.Z, X.Y and latest (not for a
+#     pre-release such as v1.2.3-rc.1), linux/amd64 and linux/arm64, with
+#     SBOM and provenance attestations;
+#   - binaries: nomiso and nomisod for Linux and macOS, amd64 and arm64
+#     (scripts/release-build.sh), an SPDX SBOM of them and SHA256SUMS, on a
+#     GitHub release created only after the image is pushed.
+# Actions are pinned by commit; the comment names the release tag.
+# go-version: the Dockerfile's Go (deploy/nomisod/standalone_test.go checks).
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Dockerfile cross-compiles and has no RUN in its final stage, so
+      # no QEMU is needed for arm64.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          push: true
+          sbom: true
+          provenance: mode=max
+
+  binaries:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache: false # a release builds from a clean module cache
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - run: scripts/release-build.sh "${GITHUB_REF_NAME#v}"
+      # Syft v1.57.2, the version this release of the action pins.
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: dist
+          format: spdx-json
+          output-file: dist/nomiso_${{ steps.v.outputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - working-directory: dist
+        run: sha256sum *.tar.gz *.spdx.json > SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --generate-notes $pre \
+            dist/*.tar.gz dist/*.spdx.json dist/SHA256SUMS
