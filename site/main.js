@@ -16,12 +16,22 @@
     sync.nextElementSibling.hidden = !done;
     if (done) sync.nextElementSibling.focus();
   }
-  sample.addEventListener("beforetoggle", e => {
-    if (e.newState === "open") show(0);
-  });
+  document.querySelector(".demo").onclick = () => {
+    show(0);
+    if (matchMedia("(max-width: 800px) and (orientation: portrait)").matches) {
+      document.querySelector(".sky").scrollIntoView({block:"end",behavior:"instant"});
+    }
+    sample.showModal();
+  };
+  sample.querySelector(".close").onclick = () => sample.close();
+  sample.onclick = event => {
+    if (event.target !== sample) return;
+    const box = sample.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right ||
+        event.clientY < box.top || event.clientY > box.bottom) sample.close();
+  };
   sync.onclick = () => show(index + 1);
-  sync.nextElementSibling.onclick = () => sample.hidePopover();
-
+  sync.nextElementSibling.onclick = () => sample.close();
 
   /* ---------- problem: the "asked twice" wire ---------- */
   function twiceWire() {

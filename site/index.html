@@ -9,7 +9,7 @@
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
 <meta property="og:title" content="Nōmiso">
 <meta property="og:description" content="A shared research memory for small teams who research with AI.">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -77,19 +77,19 @@
     <p class="intro">Nōmiso gives your team a shared memory across Claude, ChatGPT, Claude Code and Codex. Ask a question and see who found the answer.</p>
     <div class="actions">
       <a class="btn launch" href="#run">Get started <span>→</span></a>
-      <button class="btn demo" popovertarget="sample">Try a sync</button>
+      <button class="btn demo" aria-haspopup="dialog">Try a sync</button>
     </div>
   </div>
   <button class="motion" hidden aria-label="Pause animation">Ⅱ</button>
 </section>
-<div id="sample" popover>
-  <button class="close" popovertarget="sample" popovertargetaction="hide" aria-label="Close sample">×</button>
+<dialog id="sample" aria-labelledby="sync-title">
+  <button class="close" aria-label="Close sample">×</button>
   <p class="kicker">Sample data · Trial drop-off</p>
-  <h2>Why are people leaving?</h2>
+  <h2 id="sync-title">Why are people leaving?</h2>
   <p id="report" aria-live="polite"></p>
   <button class="btn launch" id="sync">nomiso sync →</button>
   <a class="btn launch" href="#threads" hidden>Read the thread →</a>
-</div>
+</dialog>
 <!-- Name -->
 <section class="sect name" id="name" aria-labelledby="name-title">
   <img loading="lazy" width="1536" height="1024" src="assets/scientist.webp" alt="Dr. Vegapunk beside a brain blueprint in his island lab">
@@ -345,7 +345,7 @@ nomiso login --server https://nomiso.example.com</code></pre>
   <a href="https://github.com/tushardhara/nomiso">Source on GitHub</a>
 </footer>
 
-<script src="main.js" defer></script>
-<script src="assets/orbit.min.js" defer></script>
+<script src="main.js?v=2" defer></script>
+<script src="assets/orbit.min.js?v=2" defer></script>
 </body>
 </html>
