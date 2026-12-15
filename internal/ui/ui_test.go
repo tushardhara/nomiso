@@ -24,7 +24,11 @@ func TestHandler(t *testing.T) {
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != ctype || w.Body.Len() == 0 {
 			t.Fatalf("%s: %d %q, %d bytes", target, w.Code, w.Header().Get("Content-Type"), w.Body.Len())
 		}
-		if w.Header().Get("Cache-Control") != "no-cache" || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		cache := "public, max-age=604800"
+		if strings.HasSuffix(target, ".css") {
+			cache = "no-cache"
+		}
+		if w.Header().Get("Cache-Control") != cache || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s: headers %v", target, w.Header())
 		}
 		// A browser revalidating an unchanged file gets no body.

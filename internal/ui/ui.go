@@ -38,9 +38,10 @@ type asset struct {
 	etag string
 }
 
-// Handler serves the embedded assets. Each response carries an ETag and
-// no-cache, so browsers revalidate and never keep a stylesheet from an older
-// version after an upgrade.
+// Handler serves the embedded assets, each with an ETag. The stylesheet is
+// no-cache, so browsers revalidate it and never keep an older version's after
+// an upgrade. The font and pictures rarely change and are cached for a week,
+// so the page does not flash in a fallback font while they revalidate.
 func Handler() http.Handler {
 	assets := map[string]asset{}
 	err := fs.WalkDir(files, "assets", func(p string, d fs.DirEntry, err error) error {
@@ -70,7 +71,11 @@ func Handler() http.Handler {
 		h.Set("Content-Type", ctype)
 		h.Set("Content-Security-Policy", "default-src 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Cache-Control", "no-cache")
+		if path.Ext(name) == ".css" {
+			h.Set("Cache-Control", "no-cache")
+		} else {
+			h.Set("Cache-Control", "public, max-age=604800")
+		}
 		h.Set("Etag", a.etag)
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(a.body))
 	})
