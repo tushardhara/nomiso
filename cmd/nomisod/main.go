@@ -83,7 +83,7 @@ func main() {
 	signins.Complete = auth.Complete
 
 	// LLM jobs (PRD 7.2): paste extraction (job kind extract), job place,
-	// job refresh, and the digest and meeting brief use it. Start-up says whether it is configured and
+	// job refresh and job review use it. Start-up says whether it is configured and
 	// what its caps are. Every job reaches the model through the caps.
 	brain, err := capLLM(os.Getenv, chooseLLM(os.Getenv, st, log.Printf), st, team, log.Printf)
 	if err != nil {
@@ -91,8 +91,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// The team's meetings (PRD 14; NOMISO_MEETINGS): a brief is emailed 30
-	// minutes before each.
+	// The team's meetings (NOMISO_MEETINGS): prepare_meeting's brief covers
+	// the time since the previous one. Nothing is emailed.
 	meetings := cfg.Meetings
 	describeMeetings(meetings, team, log.Printf)
 
@@ -108,34 +108,8 @@ func main() {
 	pages := web.New(web.Config{Store: st, Sessions: signins, PublicURL: cfg.PublicURL, LLM: brain,
 		CaptureMode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Mailer: mailer, Logf: log.Printf})
 	queue := &jobs.Queue{Store: st}
-	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
-	// The daily digest and the meeting brief (PRD 14), written by the LLM
-	// (NOMISO_LLM_MODEL_DIGEST) through the caps, each point cited; the
-	// template goes out, labelled, when that fails, is capped or takes
-	// longer than jobs.DigestWriteTimeout.
-	digester := &jobs.Digester{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf,
-		Write: (&jobs.DigestWriter{LLM: brain, Zone: team}).Write}
-	queue.Handle(jobs.KindDigest, digester.Handle)
-	queue.Handle(jobs.KindMeetingBrief, digester.HandleBrief)
-	// The one-line correction notice an author asks for after withdrawing
-	// an entry that was in an emailed digest (PRD 10.5 step 5).
-	queue.Handle(jobs.KindCorrection, (&jobs.Corrector{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}).Handle)
-	// Job place (PRD 7.2), on the capped LLM: a token cap postpones a
-	// placement to the cap's reset.
-	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
-	queue.Handle(jobs.KindPlace, placer.Handle)
-	// Job refresh (PRD 7.2), one job per stale thread, on the stronger
-	// model (NOMISO_LLM_MODEL_REFRESH) through the same caps: a token cap
-	// postpones a thread's refresh to the cap's reset. The nightly job
-	// queues every stale thread; `nomisod admin refresh` does on demand.
-	refresher := &jobs.Refresher{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
-	queue.Handle(jobs.KindRefresh, refresher.Handle)
-	queue.Handle(jobs.KindRefreshNightly, refresher.HandleNightly)
-	// Job review (PRD 7.2), nightly; a token cap moves it to the next night's run.
-	queue.Handle(jobs.KindReview, (&jobs.Reviewer{Store: st, LLM: brain, Queue: queue, Zone: team, Logf: log.Printf}).Handle)
-	// Jobs a stopped server left running go back in the queue (PRD 11.3)
-	// before any worker starts.
-	if err := queue.Recover(context.Background()); err != nil {
+	registerJobs(queue, st, brain, team, log.Printf)
+	if err := recoverQueue(context.Background(), st, queue, log.Printf); err != nil {
 		log.Fatal(err)
 	}
 	// Shared entries still waiting for job place (shared before it existed
@@ -146,7 +120,7 @@ func main() {
 	} else if n > 0 {
 		log.Printf("place: %d shared entries waiting to be placed were queued", n)
 	}
-	sched := &jobs.Scheduler{Queue: queue, Schedules: schedules(team, meetings)}
+	sched := &jobs.Scheduler{Queue: queue, Schedules: schedules(team)}
 
 	srv := &http.Server{
 		Addr: *listen,
@@ -191,20 +165,51 @@ func main() {
 	log.Printf("nomisod stopped")
 }
 
-// schedules lists the recurring jobs: retention every hour; the digest daily
-// at 20:00 India time (PRD 14); the refresh of stale threads nightly at
-// 00:30 India time, after the caps' day starts (PRD 7.2, 15), and review at
-// 02:00, after it; and, if any meetings are configured, the meeting brief 30
-// minutes before each (PRD 14). A period missed while the server was down is
-// caught up on start, except a brief whose meeting has already started
-// (jobs.Digester.RunBrief).
-func schedules(team *time.Location, meetings jobs.Meetings) []jobs.Schedule {
-	s := []jobs.Schedule{jobs.RetentionSchedule(), jobs.DigestSchedule(team), jobs.RefreshSchedule(team),
-		jobs.ReviewSchedule(team)}
-	if len(meetings) > 0 {
-		s = append(s, meetings.Schedule(team))
+// registerJobs gives queue a handler for every job kind nomisod runs.
+// The daily digest, the meeting brief and the correction notice emailed
+// the team; they are retired (retiredKinds) and have none.
+func registerJobs(queue *jobs.Queue, st *store.Store, brain llm.LLM, team *time.Location, logf func(string, ...any)) {
+	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, logf))
+	// Job place (PRD 7.2), on the capped LLM: a token cap postpones a
+	// placement to the cap's reset.
+	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: logf}
+	queue.Handle(jobs.KindPlace, placer.Handle)
+	// Job refresh (PRD 7.2), one job per stale thread, on the stronger
+	// model (NOMISO_LLM_MODEL_REFRESH) through the same caps: a token cap
+	// postpones a thread's refresh to the cap's reset. The nightly job
+	// queues every stale thread; `nomisod admin refresh` does on demand.
+	refresher := &jobs.Refresher{Store: st, LLM: brain, Queue: queue, Logf: logf}
+	queue.Handle(jobs.KindRefresh, refresher.Handle)
+	queue.Handle(jobs.KindRefreshNightly, refresher.HandleNightly)
+	// Job review (PRD 7.2), nightly; a token cap moves it to the next night's run.
+	queue.Handle(jobs.KindReview, (&jobs.Reviewer{Store: st, LLM: brain, Queue: queue, Zone: team, Logf: logf}).Handle)
+}
+
+// retiredKinds are the job kinds that emailed the team: the daily digest,
+// the meeting brief and the correction notice (open-source PRD section 4).
+var retiredKinds = []string{jobs.KindDigest, jobs.KindMeetingBrief, jobs.KindCorrection}
+
+// recoverQueue readies the queue before any worker starts. Jobs of
+// retiredKinds still queued, or left running by the server before an
+// upgrade, are marked failed, so none is ever sent; this runs at every
+// start and changes nothing the second time. Then jobs a stopped server
+// left running go back in the queue (PRD 11.3).
+func recoverQueue(ctx context.Context, st *store.Store, queue *jobs.Queue, logf func(string, ...any)) error {
+	n, err := st.RetireJobs(ctx, retiredKinds, "retired: nomiso no longer emails digests, meeting briefs or correction notices")
+	if err != nil {
+		return err
 	}
-	return s
+	if n > 0 {
+		logf("jobs: %d queued digest, meeting brief or correction notice jobs retired; nothing was sent", n)
+	}
+	return queue.Recover(ctx)
+}
+
+// schedules lists the recurring jobs: retention every hour; the refresh of
+// stale threads nightly at 00:30 team time, after the caps' day starts (PRD
+// 7.2, 15), and review at 02:00, after it. Nothing is emailed on a schedule.
+func schedules(team *time.Location) []jobs.Schedule {
+	return []jobs.Schedule{jobs.RetentionSchedule(), jobs.RefreshSchedule(team), jobs.ReviewSchedule(team)}
 }
 
 // loadConfig reads the configuration with the database's profile marker and
@@ -228,10 +233,10 @@ func loadConfig(ctx context.Context, getenv func(string) string, st *store.Store
 // describeMeetings says at start-up what NOMISO_MEETINGS means.
 func describeMeetings(ms jobs.Meetings, zone *time.Location, logf func(string, ...any)) {
 	if len(ms) == 0 {
-		logf("meetings: %s is not set; no meeting brief is emailed, and prepare_meeting builds one when asked", jobs.EnvMeetings)
+		logf("meetings: %s is not set; prepare_meeting covers the last %d days", jobs.EnvMeetings, jobs.DefaultBriefDays)
 		return
 	}
-	logf("meetings: %s %s; the brief is emailed %s before each", ms, org.ZoneLabel(zone), jobs.MeetingBriefLead)
+	logf("meetings: %s %s; prepare_meeting covers the time since the previous one", ms, org.ZoneLabel(zone))
 }
 
 // chooseClientIP picks how the per-IP OAuth limits find the client address.

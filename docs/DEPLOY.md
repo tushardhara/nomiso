@@ -116,11 +116,11 @@ Every variable `nomisod` (and the packages it imports) or `litestream.yml` reads
 | `NOMISO_DB` | the image: `/var/lib/nomiso/nomiso.db` | no | The database, for Litestream, `nomisod` and `nomisod admin` |
 | `NOMISO_CLIENT_IP_HEADER` | `compose.yaml`: `Nomiso-Client-IP` | no | See [Client IP](#client-ip) |
 | `NOMISO_MAIL_FROM` | `config.env` | no (private) | Sender on the Resend-verified domain |
-| `NOMISO_LLM_MODEL_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW`, `_DIGEST` | `config.env`, empty at first | no | Model per job kind (PRD 7.3) |
+| `NOMISO_LLM_MODEL_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW` | `config.env`, empty at first | no | Model per job kind (PRD 7.3). `_DIGEST` is retired: set, it only logs a warning |
 | `NOMISO_LLM_DAILY_TOKENS` | `config.env`, optional | no | Daily token cap across all LLM jobs. Unset: 300000 (PRD 15) |
-| `NOMISO_LLM_DAILY_TOKENS_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW`, `_DIGEST` | `config.env`, optional | no | A kind's own daily cap. Unset: none |
+| `NOMISO_LLM_DAILY_TOKENS_EXTRACT`, `_PLACE`, `_REFRESH`, `_REVIEW` | `config.env`, optional | no | A kind's own daily cap. Unset: none. `_DIGEST` is retired: set, it only logs a warning |
 | `NOMISO_LLM_PRICES` | `config.env`, optional | no | Prices for `nomisod admin usage`. Unset: tokens without cost |
-| `NOMISO_MEETINGS` | `config.env`, optional | no | Weekly meetings, India time, such as `mon 10:00, thu 16:00`; the brief is emailed 30 minutes before each (PRD 14). Unset: no brief by email |
+| `NOMISO_MEETINGS` | `config.env`, optional | no | Weekly meetings, in the team's time zone, such as `mon 10:00, thu 16:00`; `prepare_meeting` covers the time since the previous one. Nothing is emailed. Unset: the last 7 days |
 | `R2_BUCKET`, `R2_ENDPOINT` | `config.env` | no (private) | The bucket and `<ACCOUNT_ID>.r2.cloudflarestorage.com` |
 | `RESEND_API_KEY` | `secrets.env` | **yes** | Sending key. Empty: no mail |
 | `ANTHROPIC_API_KEY` | `secrets.env`, empty at first | **yes** | Empty until live calls are approved |
@@ -284,7 +284,7 @@ umask 077
 {
   printf 'NOMISO_PUBLIC_URL=https://%s\n' "$NOMISOD_HOST"
   printf 'NOMISO_MAIL_FROM=%s\n' "$NOMISOD_MAIL_FROM"
-  for k in EXTRACT PLACE REFRESH REVIEW DIGEST; do printf 'NOMISO_LLM_MODEL_%s=\n' "$k"; done
+  for k in EXTRACT PLACE REFRESH REVIEW; do printf 'NOMISO_LLM_MODEL_%s=\n' "$k"; done
   printf 'R2_BUCKET=%s\n' "$R2_BUCKET"
   printf 'R2_ENDPOINT=%s\n' "$R2_ENDPOINT"
 } > config.env
@@ -385,7 +385,7 @@ Expect:
 - `no backup found, starting fresh`, then `replicating to` with `type=s3`, and no `sync error`;
 - `nomisod <rev> listening on :8080`, and **no** `NOMISO_CLIENT_IP_HEADER is not set` warning;
 - `llm: ANTHROPIC_API_KEY not set` (expected for now), and a `mail:` line only if Resend is not set yet;
-- a few seconds later, `digest: … delivered to 0 people`: the start-up catch-up of the last digest period (PRD 11.3), with nobody added yet. Expected. The digests that count for the M1 exit are the ones after step 13;
+- on an upgraded server, once: `jobs: N queued digest, meeting brief or correction notice jobs retired; nothing was sent`. Nōmiso no longer emails digests or briefs;
 - `{"status":"ok","version":"<rev>"}`;
 - files in `data` owned by `10101`;
 - one new container line in the diff, `/nomisod-nomisod-1`.

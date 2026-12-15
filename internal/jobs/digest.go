@@ -30,6 +30,11 @@ const KindDigest = "digest"
 // writes have digests.kind 'meeting' (store.DigestMeeting).
 const KindMeetingBrief = "meeting_brief"
 
+// KindCorrection is the retired job that emailed a correction notice. Like
+// KindDigest and KindMeetingBrief, nomisod no longer runs it and retires
+// any left queued at start-up (docs/PRD-oss.md section 4).
+const KindCorrection = store.CorrectionJobKind
+
 // The daily digest is due at 20:00 in TeamZone: PRD section 14, "Daily
 // digest (20:00 Asia/Kolkata)".
 const (
@@ -66,6 +71,10 @@ const (
 // digestBodyRunes caps how much of an entry's body the digest quotes.
 const digestBodyRunes = 200
 
+// shortcut: nomisod no longer runs it (docs/PRD-oss.md section 4); only
+// `nomisod admin eval` does, on a scratch database with a fake mailer.
+// Remove it once the eval scores prepare_meeting instead.
+//
 // DigestSchedule runs the digest daily at 20:00 in loc (TeamZone).
 func DigestSchedule(loc *time.Location) Schedule {
 	return Daily(KindDigest, DigestHour, DigestMinute, loc)
@@ -87,6 +96,10 @@ var (
 	meetingSpec = digestSpec{kind: store.DigestMeeting, firstPeriod: MeetingFirstPeriod, late: MeetingBriefLead}
 )
 
+// shortcut: nomisod no longer runs it (docs/PRD-oss.md section 4); only
+// `nomisod admin eval` does, on a scratch database with a fake mailer.
+// Remove it once the eval scores prepare_meeting instead.
+//
 // Digester builds the daily digest and the meeting brief and emails them to
 // every enabled person (PRD 14).
 //
@@ -655,4 +668,13 @@ func oneLine(s string, limit int) string {
 		s = strings.TrimRight(string(r[:limit]), " ") + "…"
 	}
 	return s
+}
+
+// DigestName names a stored digest or brief as its email did: "the digest
+// of Mon 7 Dec 2026", "the meeting brief for Thu 10 Dec 2026, 16:00".
+func DigestName(d store.DigestRef, loc *time.Location) string {
+	if d.Kind == store.DigestMeeting {
+		return "the meeting brief for " + meetingDate(d.PeriodEnd, loc)
+	}
+	return "the digest of " + digestDate(d.PeriodEnd, loc)
 }

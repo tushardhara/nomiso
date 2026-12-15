@@ -57,12 +57,11 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 <h1>My page</h1>
 {{if .Msg}}<p class="ok">{{.Msg}}</p>{{end}}
 {{if .Older}}<p class="note">It had replaced entry #{{.Older}}, which is no longer marked as replaced and reads as current again. Withdraw that one too if it should go.</p>{{end}}
-{{if .Offer}}<p class="note">Entry #{{.Offer}} was in a digest already emailed to the team. Emails cannot be recalled. You can send everyone a one-line notice that it was withdrawn: its number and the digest's date, nothing of its text.</p>
-<form method="post" action="/entries/{{.Offer}}/correction"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Email the correction notice</button></form>{{end}}
+{{if .Mailed}}<p class="note">Entry #{{.Mailed}} was in a digest emailed to the team before Nōmiso stopped sending email. Emails cannot be recalled.</p>{{end}}
 <p>Everything you share is visible to {{.Org.Everyone}}. <a href="/paste">Paste a chat</a> to share items from it. See what the team knows, topic by topic, in the <a href="/threads">research threads</a>.</p>
 
 <h2>Capture status</h2>
-{{if .Captures}}<p class="note">Your last capture from each source, as the team sees it in the digest:</p>
+{{if .Captures}}<p class="note">Your last capture from each source, as the team sees it:</p>
 <ul>{{range .Captures}}<li>{{.Source}}: {{.Last}}</li>{{end}}</ul>
 {{else}}<p>No captures received yet.</p>{{end}}
 
@@ -190,7 +189,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 
 <h2>Withdrawing</h2>
 <p>You can withdraw any of your own entries from My page, or ask the assistant to delete it. Withdrawing removes its title and text and takes it out of search; its number stays, so older references show it as withdrawn. At the same time it is dropped from everything made from it: the research threads' summaries and their earlier versions, links, the nightly review's observations, and the stored copies of digests and meeting briefs. Nobody can withdraw or change someone else's entries.</p>
-<p>Digest and brief emails already sent cannot be recalled. If a withdrawn entry was in one, you can send the team a one-line correction notice, which names the entry's number and the digest's date and nothing of its text. Copies of the database in backups are kept for 30 days, and text already sent to the language model provider for a summary is not recalled either.</p>
+<p>Digest and brief emails sent before Nōmiso stopped sending email cannot be recalled. Copies of the database in backups are kept for 30 days, and text already sent to the language model provider for a summary is not recalled either.</p>
 {{template "foot"}}{{end}}
 
 {{define "admin"}}{{template "head" .}}
