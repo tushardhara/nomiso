@@ -1,5 +1,5 @@
 // Run from the repository root with Playwright available to Node.
-const { chromium } = require("playwright");
+const { chromium, webkit } = require("playwright");
 const assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 
@@ -62,6 +62,11 @@ async function test(browser) {
   await fallback.click(".demo");
   await fallback.click("#sync");
   assert.match(await fallback.textContent("#report"), /#41/);
+  await fallback.keyboard.press("Escape");
+  await fallback.click(".visit");
+  await fallback.click("#exchange");
+  assert.match(await fallback.textContent(".readout h2"), /next step/);
+  assert.equal(await fallback.isVisible("#return"), false);
   await fallback.close();
 
   const direct = await browser.newPage({
@@ -78,6 +83,14 @@ async function test(browser) {
     await direct.evaluate(() => document.documentElement.scrollWidth),
     390,
   );
+  await direct.setViewportSize({ width: 844, height: 390 });
+  await direct.waitForFunction(
+    () =>
+      document.querySelector(".console").getBoundingClientRect().bottom <=
+      innerHeight,
+  );
+  await direct.click("#return");
+  assert.equal(await direct.locator("#stops .saved").count(), 0);
   await direct.close();
 
   for (const reducedMotion of ["reduce", "no-preference"]) {
@@ -109,6 +122,15 @@ async function test(browser) {
     await page.click('#stops [data-person="2"]');
     if (reducedMotion !== "reduce") {
       await page.click("#still");
+      await page.setViewportSize({ width: 1280, height: 760 });
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+      assert.match(await page.textContent("#go"), /Skip flight/);
+      await page.click("#go");
       assert.equal(
         await page.getAttribute("#still", "aria-label"),
         "Play flight",
@@ -141,6 +163,11 @@ async function test(browser) {
     await page.click("#go");
     await page.click("#exchange");
     assert.equal(new URL(page.url()).hash, "#threads");
+    await page.click(".back-room");
+    assert.match(await page.textContent(".readout h2"), /Kenji/);
+    await page.click("#return");
+    await page.click("#restart");
+    assert.equal(await page.locator("#stops .saved").count(), 0);
     await page.evaluate(() =>
       document.querySelector("#top").scrollIntoView({ behavior: "instant" }),
     );
@@ -169,10 +196,12 @@ async function test(browser) {
 
 (async () => {
   await testRoutes();
-  const browser = await chromium.launch({
-    channel: "chrome",
-    args: ["--enable-unsafe-swiftshader"],
-  });
+  const browser = process.argv.includes("--webkit")
+    ? await webkit.launch()
+    : await chromium.launch({
+        channel: "chrome",
+        args: ["--enable-unsafe-swiftshader"],
+      });
   try {
     await test(browser);
   } finally {

@@ -741,3 +741,36 @@ button { font:inherit; color:inherit; cursor:pointer; }
   #records,#records:before { max-height:calc((100% - 282px) * 1.4); }
   #records:before { background-size:cover; }
 }
+
+#restart {
+  position:absolute; left:4%; top:98px; color:var(--ink); background:var(--paper);
+  padding:7px 13px; border:2px solid; border-radius:2em; font-weight:700; box-shadow:2px 3px;
+}
+#restart:hover { background:#ffda68; }
+@media(max-width:700px) {
+  #restart { top:68px; font-size:13px; }
+}
+@media(orientation:landscape) and (max-height:540px) {
+  #flight { min-height:320px; }
+  .hud { inset:8px 2% auto; gap:6px; }
+  .hud .brand { font-size:22px; gap:5px; }
+  .hud .brand img { width:32px; }
+  #still,.guide,#stops button,#return,#restart { padding:4px 10px; font-size:13px; }
+  #still { width:34px; }
+  #return,#restart { top:52px; left:2%; }
+  .brief,.console { bottom:2%; display:flex; gap:10px; padding:10px 14px; width:96%; border-radius:12px; }
+  .brief h2,.readout h2 { font-size:17px; margin:0; }
+  .brief p,.readout p { font-size:13px; line-height:1.2; }
+  .brief small,.readout small { font-size:10px; }
+  .brief .btn,#exchange { font-size:13px; margin:0; padding:6px 10px; min-height:34px; }
+  .brief[data-person]:before { width:48px; height:48px; }
+  .crew { gap:6px; }
+  .crew button { display:block; font-size:12px; }
+  .crew button:before { width:34px; margin:auto; }
+  .lever { display:grid; gap:2px; }
+  #replay,#compare { padding:1px; font-size:12px; }
+  #records,#records:before { height:100%; max-height:none; }
+  #records:before { background-size:100% 100%; }
+}
+
+.back-room { display:inline-block; margin-bottom:18px; font-weight:650; color:var(--rose); }

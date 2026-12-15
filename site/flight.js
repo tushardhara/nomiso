@@ -25,43 +25,14 @@ const crew = [
   ],
 ];
 
-export function flight() {
+export function flight(hasWebGL) {
   const root = document.querySelector("#flight");
   const $ = (selector) => root.querySelector(selector);
   const canvas = document.createElement("canvas");
-  const context = canvas.getContext("webgl2", { alpha: true, antialias: true });
-  if (!context) return;
-  const engine = new T.WebGLRenderer({
-    canvas,
-    context,
-    alpha: true,
-    antialias: true,
-  });
-  const camera = new T.PerspectiveCamera(48, 1, 0.1, 520);
-  const scene = new T.Scene();
-  const light = new T.DirectionalLight(0xfff4d6, 2.35);
-  light.position.set(-5, 10, 4);
-  scene.add(light, new T.HemisphereLight(0xfffaff, 0xb6cbff, 1.85));
-  scene.fog = new T.Fog(0xbcecff, 34, 135);
-  const ocean = sea(),
-    hub = island(0xf13d48, true);
-  hub.position.set(0, 0, -22);
-  hub.scale.setScalar(2.16);
-  const labs = [0xfa3541, 0xffad09, 0x0079ec].map((c) => island(c));
-  const { body, props } = aircraft();
-  scene.add(horizon(), ocean, hub, ...labs, body);
-  const orbit = new T.Group();
-  const satellites = colors.map(pod);
-  orbit.position.y = 9;
-  orbit.rotation.z = 0.28;
-  orbit.add(...satellites);
-  const ring = new T.Mesh(
-    new T.TorusGeometry(3.87, 0.02, 6, 160),
-    new T.MeshBasicMaterial({ color: 0xffffff }),
-  );
-  ring.rotation.x = 1.28;
-  orbit.add(ring);
-  hub.add(orbit);
+  const context =
+    hasWebGL && canvas.getContext("webgl2", { alpha: true, antialias: true });
+  const { engine, camera, scene, ocean, labs, body, props, satellites } =
+    context ? createWorld(canvas, context) : {};
   const markers = [...root.querySelectorAll("#stops button")];
   const brief = $(".brief"),
     go = $("#go"),
@@ -70,7 +41,7 @@ export function flight() {
   const preference = matchMedia("(prefers-reduced-motion: reduce)");
   const saved = new Set();
   const home = v(0, 15, 42);
-  let paused = preference.matches,
+  let paused = !context || preference.matches,
     active = false,
     time = 0,
     last = 0;
@@ -108,7 +79,7 @@ export function flight() {
       v(0, i === -1 ? (mobile ? -1.3 : -2.24) : -dist * 0.35, -dist),
     );
   }
-  camera.position.copy(home);
+  camera?.position.copy(home);
 
   function message(chapter, title, clue, action) {
     $("#chapter").textContent = chapter;
@@ -159,6 +130,7 @@ export function flight() {
   }
   exchange.onclick = () => {
     if (synced) {
+      document.querySelector(".back-room").hidden = false;
       location.hash = "threads";
       return;
     }
@@ -182,7 +154,8 @@ export function flight() {
     delete brief.dataset.person;
     records.hidden = at !== 3;
     brief.hidden = at === 3;
-    back.hidden = at === -1;
+    back.hidden = at === -1 || !context;
+    $("#restart").hidden = at !== -1 || saved.size === 0;
     $("#stops").hidden = at !== -1;
     root.classList.toggle("inside", at === 3);
     markers.forEach((m, i) => {
@@ -228,24 +201,33 @@ export function flight() {
     trip = null;
     at = i;
     entered = time;
+    const focusNext = root.contains(document.activeElement);
     started = null;
     before = !synced;
-    camera.position.copy(destination(i));
-    look.copy(target(i));
+    if (context) {
+      camera.position.copy(destination(i));
+      look.copy(target(i));
+    }
     panel();
+    if (focusNext && !root.contains(document.activeElement))
+      (at === 3 ? exchange : go).focus({ preventScroll: true });
     draw();
   }
-  function travel(i) {
-    if (paused || at === 3) return arrive(i);
+  function route(i, departure) {
     const from = dock(at),
       to = dock(i);
-    trip = {
+    return {
       i,
-      t: time,
+      t: departure,
       curve: flightPath(from, to, i === -1),
       startOffset: destination(at).sub(from),
       endOffset: i === 3 ? v(0, 1, 8) : destination(i).sub(to),
     };
+  }
+  function travel(i) {
+    if (paused || at === 3) return arrive(i);
+    trip = route(i, time);
+    $("#restart").hidden = true;
     $("#stops").hidden = true;
     back.hidden = true;
     delete brief.dataset.person;
@@ -260,15 +242,35 @@ export function flight() {
       "Skip flight →",
     );
   }
-  markers.forEach((m, i) => (m.onclick = () => travel(i)));
+  markers.forEach(
+    (m, i) =>
+      (m.onclick = () => {
+        travel(i);
+        go.focus({ preventScroll: true });
+      }),
+  );
   back.onclick = () => travel(-1);
+  $("#restart").onclick = () => {
+    saved.clear();
+    document.querySelector(".back-room").hidden = true;
+    selected = 0;
+    synced = false;
+    arrive(-1);
+    go.focus({ preventScroll: true });
+  };
   go.onclick = () => {
     if (trip) return arrive(trip.i);
-    if (at >= 0) saved.add(at);
+    if (at >= 0) {
+      // A sync from the guide preview must not consume the flight's finale.
+      if (!saved.has(at)) synced = false;
+      saved.add(at);
+      if (saved.size === 3 && !synced) selected = at;
+    }
     const next = crew.findIndex((_, i) => !saved.has(i));
     travel(next < 0 ? 3 : next);
   };
   function draw() {
+    if (!context) return;
     if (at === 3) {
       room ??= recordsRoom(targets);
       root.style.setProperty(
@@ -276,7 +278,7 @@ export function flight() {
         String(paused ? 0 : Math.max(0, 1 - (time - entered) / 0.75)),
       );
       if (started !== null) {
-        if (paused || time - started >= 2.9) complete();
+        if (time - started >= 2.9) complete();
         else if (before && time - started >= 1.45) {
           before = false;
           readout();
@@ -348,7 +350,7 @@ export function flight() {
     engine.render(scene, camera);
   }
   function frame(now) {
-    time += Math.min(0.08, (now - last) / 1000);
+    if (last) time += Math.min(0.08, (now - last) / 1000);
     last = now;
     pan += (steer - pan) * 0.09;
     lift += (altitude - lift) * 0.09;
@@ -357,12 +359,13 @@ export function flight() {
   function update() {
     still.textContent = paused ? "▶" : "Ⅱ";
     still.setAttribute("aria-label", paused ? "Play flight" : "Pause flight");
+    last = 0;
     engine.setAnimationLoop(!paused && active ? frame : null);
-    if (paused && trip) arrive(trip.i);
-    else if (paused) draw();
+    if (paused) draw();
   }
   still.onclick = () => document.querySelector(".motion").click();
   document.addEventListener("nomiso-motion", (e) => {
+    if (!context) return;
     paused = e.detail;
     if (at === 3) readout();
     update();
@@ -384,16 +387,19 @@ export function flight() {
   canvas.onpointerleave = () => {
     steer = altitude = 0;
   };
-  root.append(canvas);
-  root.hidden = false;
+  if (context) root.append(canvas);
+  root.hidden = !context;
+  still.hidden = !context;
+  $(".aerials").hidden = !context;
   const visit = document.querySelector(".visit");
   visit.hidden = false;
   function openRoom() {
-    crew.forEach((_, i) => saved.add(i));
+    root.hidden = false;
     arrive(3);
     root.scrollIntoView({ behavior: "instant" });
+    exchange.focus({ preventScroll: true });
   }
-  visit.onclick = (e) => {
+  document.querySelector(".back-room").onclick = visit.onclick = (e) => {
     e.preventDefault();
     openRoom();
   };
@@ -402,6 +408,7 @@ export function flight() {
     document
       .getElementById(location.hash.slice(1))
       ?.scrollIntoView({ behavior: "instant" });
+  if (!context) return;
   new ResizeObserver(() => {
     const w = root.clientWidth,
       h = root.clientHeight;
@@ -420,11 +427,47 @@ export function flight() {
     });
     engine.setPixelRatio(Math.min(2, devicePixelRatio, 2000 / w));
     engine.setSize(w, h, false);
-    if (at === 3) draw();
-    else arrive(trip?.i ?? at);
+    if (trip) trip = route(trip.i, trip.t);
+    if (at === 3 || trip) draw();
+    else arrive(at);
   }).observe(root);
   new IntersectionObserver(([e]) => {
     active = e.isIntersecting;
     update();
   }).observe(root);
+}
+
+function createWorld(canvas, context) {
+  const engine = new T.WebGLRenderer({
+    canvas,
+    context,
+    alpha: true,
+    antialias: true,
+  });
+  const camera = new T.PerspectiveCamera(48, 1, 0.1, 520);
+  const scene = new T.Scene();
+  const light = new T.DirectionalLight(0xfff4d6, 2.35);
+  light.position.set(-5, 10, 4);
+  scene.add(light, new T.HemisphereLight(0xfffaff, 0xb6cbff, 1.85));
+  scene.fog = new T.Fog(0xbcecff, 34, 135);
+  const ocean = sea(),
+    hub = island(0xf13d48, true);
+  hub.position.set(0, 0, -22);
+  hub.scale.setScalar(2.16);
+  const labs = [0xfa3541, 0xffad09, 0x0079ec].map((c) => island(c));
+  const { body, props } = aircraft();
+  scene.add(horizon(), ocean, hub, ...labs, body);
+  const orbit = new T.Group();
+  const satellites = colors.map(pod);
+  orbit.position.y = 9;
+  orbit.rotation.z = 0.28;
+  orbit.add(...satellites);
+  const ring = new T.Mesh(
+    new T.TorusGeometry(3.87, 0.02, 6, 160),
+    new T.MeshBasicMaterial({ color: 0xffffff }),
+  );
+  ring.rotation.x = 1.28;
+  orbit.add(ring);
+  hub.add(orbit);
+  return { engine, camera, scene, ocean, labs, body, props, satellites };
 }

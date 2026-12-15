@@ -47,11 +47,13 @@ function start() {
   const gold = new T.MeshBasicMaterial({color:0xffdd44});
   const sparks = Array.from({length:24}, (_,i) => {
     const ray = new T.Mesh(sphere, i%2 ? gold : white);
+    ray.visible=false;
     scene.add(ray);
     return ray;
   });
   const halo = new T.Mesh(new T.TorusGeometry(1,0.017,6,64),
     new T.MeshBasicMaterial({transparent:true}));
+  halo.visible=false;
   scene.add(halo);
   const projected = new T.Vector3();
 
@@ -135,4 +137,4 @@ function start() {
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; update(); }).observe(sky);
 }
 
-if (context) flight();
+flight(!!context);
