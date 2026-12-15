@@ -24,8 +24,9 @@ npm install --prefix "$deps" three@0.187.0 esbuild@0.28.2 playwright@1.66.0
 export NODE_PATH="$deps/node_modules"
 "$NODE_PATH/.bin/esbuild" site/orbit.js --bundle --minify --target=safari15 --supported:template-literal=false --outfile=site/assets/orbit.min.js
 node scripts/site-test.cjs
-# After changing the aircraft, islands or satellites, refresh the sprite atlas.
+# After changing the aircraft, islands or satellites, refresh the sprite atlas and hero.
 node scripts/flight-sprites.cjs
+node scripts/island-still.cjs
 # Optional WebKit run
 "$deps/node_modules/.bin/playwright" install webkit
 node scripts/site-test.cjs --webkit
@@ -35,8 +36,8 @@ The [orthographic camera](https://threejs.org/docs/pages/OrthographicCamera.html
 
 ## Assets
 
-- Made for this project and covered by the repository's license: `mark.svg`, `shared-brain.svg`, the 3D models in `islands.js` and `satellites.js`, and `flight.webp`, which `scripts/flight-sprites.cjs` renders from those models.
-- AI-generated still illustrations: `island.webp` (hero), `records.webp` (records room), `crew.webp` (teammate portraits) and `sky.webp` (flight backdrop).
+- Made for this project and covered by the repository's license: `mark.svg`, `shared-brain.svg`, the 3D models in `islands.js` and `satellites.js`, `flight.webp`, which `scripts/flight-sprites.cjs` renders from those models, and the hero `island.webp`, which `scripts/island-still.cjs` draws from the mark and the lab models.
+- AI-generated still illustrations: `records.webp` (records room), `crew.webp` (teammate portraits) and `sky.webp` (flight backdrop).
 - `logos/`: the Claude, OpenAI and GitHub marks come from Simple Icons. They are trademarks of their owners and appear only to name the tools Nōmiso works with. Nōmiso is not affiliated with or endorsed by them.
 - `outfit.woff2`: the Outfit typeface, under the SIL Open Font License 1.1 in `outfit-LICENSE.txt`.
 - `orbit.min.js` bundles three.js, under the MIT License in `three-LICENSE.txt`.
