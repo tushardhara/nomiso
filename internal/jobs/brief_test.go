@@ -45,6 +45,33 @@ func TestParseMeetings(t *testing.T) {
 	}
 }
 
+// The next meeting, in India time, across midnight and the end of the week.
+func TestMeetingsNext(t *testing.T) {
+	loc := kolkata(t)
+	ist := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, loc) }
+	ms, err := ParseMeetings("thu 10:00, mon 00:15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ist(10, 9, 30).Equal(briefDue) {
+		t.Fatalf("briefDue = %v", briefDue.In(loc))
+	}
+	// 10 Dec 2026 is a Thursday; 14 Dec a Monday.
+	for _, c := range []struct{ now, want time.Time }{
+		{ist(10, 9, 0), ist(10, 10, 0)},
+		{ist(10, 10, 0), ist(10, 10, 0)}, // a meeting starting now is next
+		{ist(10, 10, 1), ist(14, 0, 15)},
+		{ist(14, 0, 16), ist(17, 10, 0)},
+	} {
+		if got, ok := ms.Next(c.now, loc); !ok || !got.Equal(c.want) {
+			t.Errorf("Next(%v) = %v, %v; want %v", c.now, got.In(loc), ok, c.want)
+		}
+	}
+	if _, ok := Meetings(nil).Next(ist(10, 9, 0), loc); ok {
+		t.Error("no meetings has a next meeting")
+	}
+}
+
 // week is a week of team work before the Thursday meeting: entries in two
 // threads and none, a proposed decision, an open question, a contradiction
 // proposed by the AI, a replaced finding, a blocked thread, an insight, and
