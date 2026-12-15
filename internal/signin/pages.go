@@ -34,6 +34,7 @@ button{font:inherit;padding:.5rem 1rem;cursor:pointer}.note{color:#555;font-size
 {{define "client"}}{{if .ClientName}}<p><strong>{{.ClientName}}</strong> wants to connect to your Nōmiso account.</p>{{end}}{{end}}
 
 {{define "email"}}{{template "head"}}{{template "client" .Req}}
+{{if .FirstRun}}<p class="note">No one is set up yet. On the server, run: <code>nomisod admin bootstrap NAME EMAIL</code> (docs/admin.md).</p>{{end}}
 {{if .Msg}}<p class="err">{{.Msg}}</p>{{end}}
 <form method="post" action="/signin">
 <label for="email">Your email address</label>
@@ -63,11 +64,25 @@ func render(w http.ResponseWriter, status int, name string, data any) {
 	_ = pages.ExecuteTemplate(w, name, data)
 }
 
+type emailData struct {
+	Req      Request
+	Msg      string
+	FirstRun bool // nobody is registered yet
+}
+
 func (h *Handler) renderEmailForm(w http.ResponseWriter, req Request, msg string) {
-	render(w, http.StatusOK, "email", struct {
-		Req Request
-		Msg string
-	}{req, msg})
+	render(w, http.StatusOK, "email", emailData{Req: req, Msg: msg})
+}
+
+// emailPage is GET /signin. On an installation with nobody in it yet, it
+// says how to add the first admin on the server; there is no signup here.
+func (h *Handler) emailPage(w http.ResponseWriter, r *http.Request) {
+	has, err := h.Store.HasPeople(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	render(w, http.StatusOK, "email", emailData{FirstRun: !has})
 }
 
 func (h *Handler) renderWait(w http.ResponseWriter, req Request, msg string) {

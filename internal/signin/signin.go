@@ -113,7 +113,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/signin":
 		switch r.Method {
 		case http.MethodGet:
-			h.renderEmailForm(w, Request{}, "")
+			h.emailPage(w, r)
 		case http.MethodPost:
 			h.start(w, r)
 		default:
@@ -367,6 +367,17 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, si store.Signin
 	if err != nil {
 		// Disabled since the email was sent.
 		h.renderEnded(w, store.SigninDead)
+		return
+	}
+	// The first sign-in uses up an invitation; after it expires, none
+	// works. Said only now that the code or link has shown they own the
+	// address, so the form never tells who is invited.
+	if err := h.Store.AcceptInvite(r.Context(), p.ID); errors.Is(err, store.ErrInviteExpired) {
+		render(w, http.StatusForbidden, "message", struct{ Title, Msg string }{"Invitation expired",
+			"Your invitation to Nōmiso has expired, so you cannot sign in yet. Ask an admin of your team to invite you again."})
+		return
+	} else if err != nil {
+		h.fail(w, err)
 		return
 	}
 	if si.OAuthRequest == "" {
