@@ -1,0 +1,110 @@
+## M2 retrieval benchmark (seeded dataset, 36 paraphrase and keyword questions), model fake-hash-v1
+
+### fts
+
+TYPE        QUESTIONS  PASS@5     CHANCE  ENTRY@5    CHANCE  RECALL@5  RECALL@10  MRR@10
+keyword     11         11 (100%)  51%     11 (100%)  23%     0.84      0.91       0.89
+paraphrase  25         19 (76%)   50%     6 (24%)    14%     0.15      0.19       0.08
+all         36         30 (83%)   50%     17 (47%)   17%     0.36      0.41       0.33
+
+PASS@5: the right entry or its thread in the top 5 (PRD 12). ENTRY@5: a right entry in the top 5.
+CHANCE: the same for 5 entries drawn at random. MRR@10: 1/rank of the first right entry, 0 if none in the top 10.
+
+PRD 12 rule (right entry or its thread in the top 5 for at least 80% of the questions in other words): 19 of 25 (76%), FAILS.
+
+### vector
+
+TYPE        QUESTIONS  PASS@5     CHANCE  ENTRY@5    CHANCE  RECALL@5  RECALL@10  MRR@10
+keyword     11         11 (100%)  51%     11 (100%)  23%     0.83      0.87       0.89
+paraphrase  25         16 (64%)   50%     4 (16%)    14%     0.09      0.21       0.16
+all         36         27 (75%)   50%     15 (42%)   17%     0.32      0.41       0.38
+
+PASS@5: the right entry or its thread in the top 5 (PRD 12). ENTRY@5: a right entry in the top 5.
+CHANCE: the same for 5 entries drawn at random. MRR@10: 1/rank of the first right entry, 0 if none in the top 10.
+
+PRD 12 rule (right entry or its thread in the top 5 for at least 80% of the questions in other words): 16 of 25 (64%), FAILS.
+
+### hybrid
+
+TYPE        QUESTIONS  PASS@5     CHANCE  ENTRY@5    CHANCE  RECALL@5  RECALL@10  MRR@10
+keyword     11         11 (100%)  51%     11 (100%)  23%     0.85      0.89       0.89
+paraphrase  25         17 (68%)   50%     5 (20%)    14%     0.11      0.13       0.13
+all         36         28 (78%)   50%     16 (44%)   17%     0.34      0.36       0.36
+
+PASS@5: the right entry or its thread in the top 5 (PRD 12). ENTRY@5: a right entry in the top 5.
+CHANCE: the same for 5 entries drawn at random. MRR@10: 1/rank of the first right entry, 0 if none in the top 10.
+
+PRD 12 rule (right entry or its thread in the top 5 for at least 80% of the questions in other words): 17 of 25 (68%), FAILS.
+
+## Dev teams (thresholds tuned here)
+
+Tuned on dev: {"model":"fake-hash-v1","auto_vector":0.5257973,"auto_hybrid":0.38507265,"new_vector":0.36756885,"new_hybrid":0.36756885,"frozen":""}
+
+Teams: fernway, saltmarsh. Model: fake-hash-v1 (256 dimensions). Queries: 24. Placements: 52 (42 known thread, 10 new topic).
+Percentages with 95% Wilson intervals in brackets.
+
+Retrieval (top 10, reader authors[0]):
+
+| method | entry hit@1 | entry hit@5 | entry MRR@10 | thread hit@1 | thread hit@5 | leaks |
+|---|---|---|---|---|---|---|
+| fts | 9/24 = 38% [21–57] | 17/24 = 71% [51–85] | 0.53 | 13/24 = 54% [35–72] | 20/24 = 83% [64–93] | 0 |
+| vector | 8/24 = 33% [18–53] | 13/24 = 54% [35–72] | 0.42 | 9/24 = 38% [21–57] | 15/24 = 62% [43–79] | 0 |
+| hybrid | 9/24 = 38% [21–57] | 17/24 = 71% [51–85] | 0.51 | 11/24 = 46% [28–65] | 18/24 = 75% [55–88] | 0 |
+
+Entry hit@5 by query tag (a query can have two tags):
+
+| tag | fts | vector | hybrid |
+|---|---|---|---|
+| keyword | 8/8 = 100% [68–100] | 7/8 = 88% [53–98] | 8/8 = 100% [68–100] |
+| paraphrase | 2/8 = 25% [7–59] | 1/8 = 12% [2–47] | 1/8 = 12% [2–47] |
+| trap | 5/6 = 83% [44–97] | 3/6 = 50% [19–81] | 6/6 = 100% [61–100] |
+| near-neighbour | 1/2 = 50% [9–91] | 2/2 = 100% [34–100] | 2/2 = 100% [34–100] |
+| collision | 5/5 = 100% [57–100] | 4/5 = 80% [38–96] | 5/5 = 100% [57–100] |
+
+Paired entry hit@5, vector against fts: 2 queries better, 6 worse (sign test p = 0.289).
+Paired entry hit@5, hybrid against fts: 2 queries better, 2 worse (sign test p = 1.000).
+
+Placement candidates (thread ranking for each new entry; known-thread placements only):
+
+| method | top-1 | top-3 |
+|---|---|---|
+| fts | 35/42 = 83% [69–92] | 38/42 = 90% [78–96] |
+| vector | 21/42 = 50% [36–64] | 32/42 = 76% [61–87] |
+| hybrid | 30/42 = 71% [56–83] | 39/42 = 93% [81–98] |
+
+Top-1 by placement tag:
+
+| tag | fts | vector | hybrid |
+|---|---|---|---|
+| keyword | 6/6 = 100% [61–100] | 5/6 = 83% [44–97] | 6/6 = 100% [61–100] |
+| paraphrase | 4/8 = 50% [22–78] | 2/8 = 25% [7–59] | 4/8 = 50% [22–78] |
+| near-neighbour | 7/7 = 100% [65–100] | 4/7 = 57% [25–84] | 5/7 = 71% [36–92] |
+| collision | 8/8 = 100% [68–100] | 4/8 = 50% [22–78] | 5/8 = 62% [31–86] |
+| duplicate | 5/6 = 83% [44–97] | 3/6 = 50% [19–81] | 4/6 = 67% [30–90] |
+| contradiction | 4/4 = 100% [51–100] | 3/4 = 75% [30–95] | 4/4 = 100% [51–100] |
+| noisy | 4/8 = 50% [22–78] | 4/8 = 50% [22–78] | 5/8 = 62% [31–86] |
+
+Paired placement top-1, vector against fts: 3 better, 17 worse (sign test p = 0.003).
+Paired placement top-1, hybrid against fts: 2 better, 7 worse (sign test p = 0.180).
+
+Auto-placement without a model, thresholds auto vector 0.526, auto hybrid 0.385, new vector 0.368, new hybrid 0.368 (cosine is not a probability):
+
+| rule | coverage (placed / all) | precision (right / placed) |
+|---|---|---|
+| fts top match's thread, always (today's provisional suggestion) | 51/52 = 98% [90–100] | 35/51 = 69% [55–80] |
+| vector top thread, cosine ≥ 0.526 | 6/52 = 12% [5–23] | 6/6 = 100% [61–100] |
+| fts and vector agree, cosine ≥ 0.385 | 16/52 = 31% [20–44] | 15/16 = 94% [72–99] |
+
+New-topic detection (the placement should start a new thread):
+
+| rule | precision | recall |
+|---|---|---|
+| fts: no match in any thread | 1/1 = 100% [21–100] | 1/10 = 10% [2–40] |
+| vector: top cosine < 0.368 | 7/22 = 32% [16–53] | 7/10 = 70% [40–89] |
+| hybrid: hybrid top thread's cosine < 0.368 | 7/26 = 27% [14–46] | 7/10 = 70% [40–89] |
+
+Embedding, whole run (all six teams): 324 entries embedded by job embed, 12 vectors deleted by withdrawal, 90 calls, 26142 input tokens reported.
+
+## Held-out teams
+
+Not scored: no thresholds are frozen for model fake-hash-v1 in internal/bench/heldout/thresholds.json.
