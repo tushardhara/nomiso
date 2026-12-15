@@ -4,7 +4,6 @@ import {
   colors,
   movePods,
   orbitTime,
-  pauseOrbit,
   toggleMotion,
 } from "./satellites.js";
 // Coordinates are pixels in island.webp, with the dome at the origin.
@@ -15,8 +14,6 @@ const sky = document.querySelector(".sky");
 const canvas = document.createElement("canvas");
 // Give the flight the first context. A touch device only needs one.
 flight();
-matchMedia("(prefers-reduced-motion: reduce)").onchange = (e) =>
-  pauseOrbit(e.matches);
 const light =
   matchMedia("(pointer: coarse)").matches ||
   new URLSearchParams(location.search).has("lite");
@@ -70,8 +67,7 @@ function start() {
   scene.add(...pods);
 
   const motion = document.querySelector(".motion");
-  const preference = matchMedia("(prefers-reduced-motion: reduce)");
-  let paused = preference.matches;
+  let paused = false;
   let visible = false,
     time = 0,
     last = 0,

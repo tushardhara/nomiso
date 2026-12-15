@@ -65,10 +65,24 @@ export function flight() {
     go = $("#go"),
     back = $("#return"),
     still = $("#still");
-  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+  let touring = !!engine && !location.hash;
+  const live = root.querySelectorAll("[aria-live]");
+  function setTour(enabled) {
+    touring = enabled;
+    live.forEach((region) =>
+      region.setAttribute("aria-live", enabled ? "off" : "polite"),
+    );
+  }
+  setTour(touring);
+  function takeControl(event) {
+    if (touring && event.target !== still && event.target.closest("button, a"))
+      setTour(false);
+  }
+  root.addEventListener("click", takeControl, true);
+  root.addEventListener("focusin", takeControl);
   const saved = new Set();
   const home = v(0, 15, 42);
-  let paused = !engine || preference.matches,
+  let paused = !engine,
     active = false,
     time = 0,
     last = 0;
@@ -155,7 +169,8 @@ export function flight() {
     before = false;
     readout();
   }
-  exchange.onclick = () => {
+  exchange.onclick = sync;
+  function sync() {
     if (synced) {
       document.querySelector(".back-room").hidden = false;
       location.hash = "threads";
@@ -167,7 +182,7 @@ export function flight() {
       readout();
     }
     if (paused) draw();
-  };
+  }
   $("#replay").onclick = () => {
     synced = false;
     before = true;
@@ -287,7 +302,8 @@ export function flight() {
     arrive(-1);
     go.focus({ preventScroll: true });
   };
-  go.onclick = () => {
+  go.onclick = advance;
+  function advance() {
     if (trip) return arrive(trip.i);
     if (at >= 0) {
       // A sync from the guide preview must not consume the flight's finale.
@@ -297,7 +313,7 @@ export function flight() {
     }
     const next = crew.findIndex((_, i) => !saved.has(i));
     travel(next < 0 ? 3 : next);
-  };
+  }
   function draw() {
     if (!engine) return;
     if (at === 3) {
@@ -388,6 +404,14 @@ export function flight() {
     last = now;
     pan += (steer - pan) * 0.09;
     lift += (altitude - lift) * 0.09;
+    // Follow the visible scene clock so pause and slow frames preserve each stop.
+    if (touring && !trip && entered !== undefined) {
+      const dwell = time - entered;
+      if (at === 3) {
+        if (synced) setTour(false);
+        else if (started === null && dwell >= 2) sync();
+      } else if (dwell >= (at === -1 ? 2.5 : 4.5)) advance();
+    }
     draw();
   }
   function update() {
@@ -435,6 +459,7 @@ export function flight() {
   visit.hidden = false;
   function openRoom() {
     root.hidden = false;
+    setTour(false);
     arrive(3);
     root.scrollIntoView({ behavior: "instant" });
     exchange.focus({ preventScroll: true });
@@ -476,7 +501,11 @@ export function flight() {
     engine.setSize(w, h, false);
     if (trip) trip = route(trip.i, trip.t);
     if (at === 3 || trip) draw();
-    else arrive(at);
+    else {
+      const since = entered;
+      arrive(at);
+      entered = since ?? time;
+    }
   }
   if (world)
     canvas.addEventListener(
