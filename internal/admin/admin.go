@@ -28,6 +28,8 @@ const usage = `usage: nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] refresh (--all | -thread ID)
        nomisod admin [-db FILE] benchmark [-dataset m2]
        nomisod admin [-db FILE] review
+       nomisod admin [-db FILE] backup -out FILE
+       nomisod admin restore -from FILE [-db TARGET] [-force]
 
 commands:
   person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
@@ -67,6 +69,14 @@ commands:
                           for place, refresh, review and digest; prints the budget and spends
                           nothing without -yes; refuses when the caps could stop it part way.
                           Exit 0 only if every check passed. Never point a nomisod at that file.
+  backup -out FILE        a consistent copy of the database, safe while nomisod runs (VACUUM INTO),
+                          mode 0600, never over an existing file; then checks the copy (integrity,
+                          search index, schema version) and prints what it holds. A copy that fails
+                          a check is removed and the exit code is 1. See docs/backup-restore.md.
+  restore -from FILE      checks the backup, then puts it at -db (nomisod stopped). An existing
+                          database is refused unless -force, which keeps it (and its -wal/-shm) as
+                          TARGET.before-restore-<time>. Until a restore succeeds, TARGET.restore-failed
+                          exists and nomisod refuses to start.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -142,6 +152,14 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	}
 	if len(rest) >= 1 && rest[0] == "review" {
 		return runReview(ctx, *dbPath, rest[1:], stdout, stderr, now)
+	}
+	if len(rest) >= 1 {
+		switch rest[0] {
+		case "backup":
+			return runBackup(ctx, *dbPath, rest[1:], stdout, stderr)
+		case "restore":
+			return runRestore(ctx, *dbPath, rest[1:], stdout, stderr, now)
+		}
 	}
 	if len(rest) >= 1 && rest[0] == "eval" {
 		return runEval(ctx, *dbPath, rest[1:], stdout, stderr, getenv)

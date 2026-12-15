@@ -49,6 +49,12 @@ func main() {
 		}
 	}
 
+	// A failed or unfinished `nomisod admin restore` stops start-up before
+	// SQLite opens (or creates) the file.
+	if err := admin.CheckRestore(*dbPath); err != nil {
+		log.Fatal(err)
+	}
+
 	// Opening applies pending migrations, so a bad schema stops the server
 	// before it listens.
 	st, err := store.Open(context.Background(), *dbPath)
