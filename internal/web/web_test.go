@@ -420,7 +420,7 @@ func TestPasteAtTheTokenCap(t *testing.T) {
 	for name, caps := range map[string]llm.Caps{
 		"daily cap":          {Daily: 1},
 		"extract's own cap":  {Daily: 10_000_000, Kind: map[llm.JobKind]int64{llm.Extract: 1}},
-		"another kind's cap": {Daily: 10_000_000, Kind: map[llm.JobKind]int64{llm.Digest: 1}},
+		"another kind's cap": {Daily: 10_000_000, Kind: map[llm.JobKind]int64{llm.Review: 1}},
 	} {
 		e := newEnv(t, func(c *Config) { c.LLM = &llm.Capped{Next: c.LLM, Caps: caps, Usage: c.Store} })
 		ada := e.signedIn(e.ada)

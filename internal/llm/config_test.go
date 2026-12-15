@@ -72,10 +72,10 @@ func TestCapabilities(t *testing.T) {
 	}{
 		"openai": {&OpenAI{Config: models}, caps, "jobs: extract off: no model (set NOMISO_LLM_MODEL_EXTRACT); " +
 			"place on (openai test-model-small); refresh on (openai test-model-large); " +
-			"review off: no model (set NOMISO_LLM_MODEL_REVIEW); digest off: no model (set NOMISO_LLM_MODEL_DIGEST)"},
+			"review off: no model (set NOMISO_LLM_MODEL_REVIEW)"},
 		"claude, cap 0": {&Claude{Config: models}, Caps{Daily: 0}, "jobs: extract off: no model (set NOMISO_LLM_MODEL_EXTRACT); " +
 			"place off: the daily token cap is 0; refresh off: the daily token cap is 0; " +
-			"review off: no model (set NOMISO_LLM_MODEL_REVIEW); digest off: no model (set NOMISO_LLM_MODEL_DIGEST)"},
+			"review off: no model (set NOMISO_LLM_MODEL_REVIEW)"},
 		"kind cap 0":  {&Claude{Config: models}, Caps{Daily: 1000, Kind: map[JobKind]int64{Place: 0}}, "place off: its daily token cap is 0; refresh on"},
 		"no provider": {Disabled{}, caps, "jobs: all off: no provider (set NOMISO_LLM_PROVIDER)"},
 		"disabled":    {Disabled{Reason: "NOMISO_LLM_PROVIDER=disabled"}, caps, "jobs: all off: NOMISO_LLM_PROVIDER=disabled"},

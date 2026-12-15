@@ -1,5 +1,5 @@
 // Package llm is how nomisod's background jobs use a language model (PRD
-// 7.2): extract, place, refresh, review and digest. A job hands Complete its
+// 7.2): extract, place, refresh and review. A job hands Complete its
 // instructions, its input as JSON data and the JSON schema its output must
 // match. It gets back JSON that matches the schema, or an error. There are no
 // tools and no conversation: one request, one JSON answer.
@@ -34,17 +34,19 @@ import (
 // JobKind names an LLM job. Each kind has its own model in config (PRD 7.3).
 type JobKind string
 
-// The job kinds of PRD 7.2 and 14.
+// The job kinds of PRD 7.2. The digest kind, which wrote the daily digest
+// and the meeting brief, is retired (docs/PRD-oss.md section 4): its model
+// and cap variables are not read, and llm_usage rows it left are shown as
+// any unknown kind.
 const (
 	Extract JobKind = "extract" // paste extraction, route B (Appendix C)
 	Place   JobKind = "place"
 	Refresh JobKind = "refresh"
 	Review  JobKind = "review"
-	Digest  JobKind = "digest" // the daily digest and the meeting brief
 )
 
 // JobKinds lists every kind, in the order config and logs show them.
-var JobKinds = []JobKind{Extract, Place, Refresh, Review, Digest}
+var JobKinds = []JobKind{Extract, Place, Refresh, Review}
 
 // Valid reports whether k is one of JobKinds.
 func (k JobKind) Valid() bool {

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tushardhara/nomiso/internal/config"
 	"github.com/tushardhara/nomiso/internal/llm"
 )
 
@@ -151,6 +152,11 @@ func readVariables(t *testing.T) map[string]string {
 			}
 		}
 	}
+	// Read only to warn that they are retired, from a list the patterns above
+	// cannot see.
+	for _, name := range config.RetiredVars {
+		vars[name] = "internal/config (retired)"
+	}
 	b, err := os.ReadFile(filepath.Join(root, "deploy/litestream/litestream.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -176,6 +182,7 @@ func TestScanFindsKnownVariables(t *testing.T) {
 		"R2_BUCKET", "R2_SECRET_ACCESS_KEY", "NOMISO_BACKUP_HEARTBEAT_URL",
 		"NOMISO_LLM_DAILY_TOKENS", "NOMISO_LLM_DAILY_TOKENS_REFRESH", "NOMISO_LLM_PRICES",
 		"NOMISO_LLM_PROVIDER", "OPENAI_API_KEY", "NOMISO_LLM_BASE_URL", "NOMISO_HOSTED",
+		"NOMISO_LLM_MODEL_DIGEST", "NOMISO_LLM_DAILY_TOKENS_DIGEST",
 	} {
 		if _, ok := vars[name]; !ok {
 			t.Errorf("the scan no longer finds %s; fix the patterns in this test", name)
