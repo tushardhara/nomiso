@@ -78,7 +78,35 @@ var (
 	ErrNotInvited = errors.New("not waiting on an invitation")
 	// ErrInviteExpired is returned when an invitation ended unused.
 	ErrInviteExpired = errors.New("invitation expired")
+	// ErrTooManyPeople is returned when adding or enabling someone would go
+	// over the limit SetMaxPeople set.
+	ErrTooManyPeople = errors.New("the limit of people is reached")
 )
+
+// SetMaxPeople caps the enabled people, invitations not yet used included,
+// at n (NOMISO_MAX_PEOPLE; the hosted cloud sets 5). 0 is no limit. Set it
+// once, before the store is used.
+func (s *Store) SetMaxPeople(n int) { s.maxPeople = n }
+
+// MaxPeople is the limit SetMaxPeople set; 0 is none.
+func (s *Store) MaxPeople() int { return s.maxPeople }
+
+// roomForOne refuses, inside tx, a person who would take the enabled
+// people over the limit. Disabled people do not count, so disabling someone
+// frees their place.
+func (s *Store) roomForOne(ctx context.Context, tx *sql.Tx) error {
+	if s.maxPeople <= 0 {
+		return nil
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM people WHERE disabled = 0`).Scan(&n); err != nil {
+		return err
+	}
+	if n >= s.maxPeople {
+		return fmt.Errorf("%w: at most %d enabled people, invitations included", ErrTooManyPeople, s.maxPeople)
+	}
+	return nil
+}
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
@@ -330,6 +358,19 @@ func (s *Store) EnablePersonBy(ctx context.Context, by int64, name string) error
 		if err != nil {
 			return err
 		}
+		var disabled bool
+		err = tx.QueryRowContext(ctx, `SELECT disabled FROM people WHERE name = ?`, name).Scan(&disabled)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("person %q: %w", name, ErrNotFound)
+		}
+		if err != nil {
+			return err
+		}
+		if disabled {
+			if err := s.roomForOne(ctx, tx); err != nil {
+				return err
+			}
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE people SET disabled = 0 WHERE name = ?`, name)
 		if err != nil {
 			return err
@@ -459,6 +500,9 @@ func (s *Store) insertPerson(ctx context.Context, tx *sql.Tx, name, email string
 	}
 	if n > 0 {
 		return Person{}, fmt.Errorf("person %q or address: %w", name, ErrExists)
+	}
+	if err := s.roomForOne(ctx, tx); err != nil {
+		return Person{}, err
 	}
 	p := Person{Name: name, Email: email, Created: s.Now(), Admin: admin, InviteExpires: expires}
 	res, err := tx.ExecContext(ctx, `INSERT INTO people (name, email, created) VALUES (?, ?, ?)`, name, email, p.Created)

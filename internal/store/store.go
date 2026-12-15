@@ -35,6 +35,8 @@ type Store struct {
 	// digestRender renders the template digest again when a withdrawal
 	// corrects a written digest (WithDigestRender).
 	digestRender func(DigestInput) string
+	// maxPeople caps the enabled people (SetMaxPeople); 0 is no limit.
+	maxPeople int
 }
 
 // Option changes how Open sets up a Store.

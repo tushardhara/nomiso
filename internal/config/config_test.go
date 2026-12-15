@@ -26,7 +26,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.PublicURL != DefaultPublicURL || c.Org.Profile != "default" || c.Org.Team() != "your team" || c.ProfileFrom != "default" ||
 		c.Zone != time.UTC || c.CaptureMode != "ask" || len(c.Meetings) != 0 || c.ClientIPHeader != "" ||
-		c.Mail.Provider != MailDisabled || !c.Mail.Detected {
+		c.Mail.Provider != MailDisabled || !c.Mail.Detected || c.MaxPeople != 0 {
 		t.Fatalf("defaults = %+v", c)
 	}
 	if d := c.Describe(); !strings.Contains(d, "profile default (from default)") || !strings.Contains(d, "time zone UTC") {
@@ -112,6 +112,9 @@ func TestInvalid(t *testing.T) {
 		{smtp(EnvSMTPTLS, "none", EnvSMTPHost, "127.0.0.2"), EnvSMTPTLS}, // AUTH without TLS: net/smtp refuses
 		{smtp(EnvSMTPPassword, ""), EnvSMTPPassword},
 		{smtp(EnvSMTPUsername, ""), EnvSMTPUsername},
+		{env(EnvMaxPeople, "0"), EnvMaxPeople},
+		{env(EnvMaxPeople, "-1"), EnvMaxPeople},
+		{env(EnvMaxPeople, "five"), EnvMaxPeople},
 	} {
 		if _, _, err := Load(c.getenv, ""); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("want an error naming %s, got %v", c.want, err)
@@ -233,5 +236,12 @@ func TestMailSecretsNeverPrint(t *testing.T) {
 		if strings.Contains(out, key) || strings.Contains(out, pw) {
 			t.Fatalf("a secret printed: %s", out)
 		}
+	}
+}
+
+func TestMaxPeople(t *testing.T) {
+	c, _, err := Load(env(EnvMaxPeople, " 5 "), "")
+	if err != nil || c.MaxPeople != 5 {
+		t.Fatalf("MaxPeople = %d, %v", c.MaxPeople, err)
 	}
 }

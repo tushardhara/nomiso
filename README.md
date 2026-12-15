@@ -173,6 +173,8 @@ docker compose exec nomisod nomisod admin bootstrap <name> <email>
 ```
 [docs/admin.md](docs/admin.md) covers invitations, roles and disabling people.
 
+Several teams on one machine, each in its own container: [docs/cloud.md](docs/cloud.md) (supervised, for internal validation only; no public signup).
+
 ## Develop
 
 Requires Go 1.26 or newer (`brew install go`).
@@ -192,6 +194,7 @@ Dockerfile, compose.yaml, env.example
                     the standalone install (docs/quickstart.md)
 deploy/nomisod/     Docker image, Compose file and Caddy block for the live install
 deploy/litestream/  backup config
+deploy/cloud/       supervised cloud workspaces on one host (docs/cloud.md)
 site/               the landing page: static HTML, CSS and JS, no build step
 docs/               product spec, runbooks, test results
 m0/, m0-results/    the first feasibility milestone (old, not used by the server)

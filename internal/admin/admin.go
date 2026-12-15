@@ -128,6 +128,7 @@ func openConfigured(ctx context.Context, path string, getenv func(string) string
 		return nil, config.Config{}, err
 	}
 	s.SetDigestRender(jobs.CorrectedDigestRender(cfg.Zone))
+	s.SetMaxPeople(cfg.MaxPeople)
 	return s, cfg, nil
 }
 
@@ -291,6 +292,8 @@ func fail(stderr io.Writer, err error) int {
 		fmt.Fprintln(stderr, "error: no such person")
 	case errors.Is(err, store.ErrExists):
 		fmt.Fprintln(stderr, "error: that name or address is already registered")
+	case errors.Is(err, store.ErrTooManyPeople):
+		fmt.Fprintf(stderr, "error: %v (NOMISO_MAX_PEOPLE); disable someone first (person disable NAME)\n", err)
 	case errors.Is(err, store.ErrLastAdmin):
 		fmt.Fprintln(stderr, "error: that is the last admin; make someone else an admin first (person admin NAME)")
 	default:

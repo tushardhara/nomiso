@@ -207,6 +207,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 <tr><th>Public URL</th><td>{{.PublicURL}}</td></tr>
 <tr><th>Capture mode</th><td>{{.Mode}}</td></tr>
 <tr><th>Email</th><td>{{if .MailOn}}configured{{else}}<span class="err">not configured: nobody can get a sign-in code or an invitation</span>{{end}}</td></tr>
+<tr><th>People</th><td>{{.Enabled}} enabled, invitations included{{if .MaxPeople}}, of at most {{.MaxPeople}}; disabling someone frees a place{{else}}; no limit{{end}}</td></tr>
 </table>
 <p class="note">Settings come from the server's environment. Change them there and restart nomisod (docs/admin.md).</p>
 

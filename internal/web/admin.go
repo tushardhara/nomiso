@@ -29,6 +29,8 @@ type adminData struct {
 	MailOn                    bool
 	InviteDays                int
 	People                    []adminPerson
+	// MaxPeople is the limit on enabled people (0: none); Enabled counts them.
+	MaxPeople, Enabled int
 }
 
 // adminDone are the notes after an action; the query picks one by name.
@@ -70,9 +72,12 @@ func (h *Handler) adminPage(w http.ResponseWriter, r request, status int, msg st
 		mode = "ask"
 	}
 	d := adminData{base: r.base("Admin"), Msg: msg, Err: isErr, ZoneName: h.cfg.Zone.String(), PublicURL: h.cfg.PublicURL,
-		Mode: mode, MailOn: !off, InviteDays: int(store.InviteTTL / (24 * time.Hour))}
+		Mode: mode, MailOn: !off, InviteDays: int(store.InviteTTL / (24 * time.Hour)), MaxPeople: h.cfg.Store.MaxPeople()}
 	now := h.cfg.Store.Now()
 	for _, p := range people {
+		if !p.Disabled {
+			d.Enabled++
+		}
 		seen := "never"
 		if p.LastSeen != "" {
 			seen = h.when(p.LastSeen)
@@ -139,6 +144,7 @@ func (h *Handler) adminFail(w http.ResponseWriter, r request, err error) {
 		{store.ErrSelf, http.StatusConflict, "You cannot disable yourself. Another admin can."},
 		{store.ErrLastAdmin, http.StatusConflict, "That is the last admin. Make someone else an admin first."},
 		{store.ErrNotFound, http.StatusNotFound, "There is no such person."},
+		{store.ErrTooManyPeople, http.StatusConflict, "This installation has reached its limit of people. Disable someone, such as an unused invitation, to free a place."},
 	} {
 		if errors.Is(err, c.err) {
 			h.adminPage(w, r, c.status, c.msg, true)
