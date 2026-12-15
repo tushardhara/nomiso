@@ -51,7 +51,7 @@ No model is needed to capture, search or prepare a meeting. For the background j
 
 Self-hosting is the product. Every installation gets every feature, with no paid tier. One installation serves one trusted team: everything shared is visible to everyone on it.
 
-A free hosted cloud, for small teams to try Nōmiso without running a server, is planned. It will be capacity-limited and supervised. Nothing about it is promised yet, and there is no sign-up.
+A free hosted cloud, for small teams to try Nōmiso without running a server, is being evaluated. What exists is a supervised kit, [`deploy/cloud`](deploy/cloud/) ([docs/cloud.md](docs/cloud.md)): an operator creates each team's workspace by hand on one shared machine, with its own container and database and at most 5 people. It is for internal validation only. It is not a launched service, there is no public sign-up, and the owner must approve a budget before any public launch. Nothing about it is promised.
 
 ## Documentation
 
@@ -94,6 +94,7 @@ Dockerfile, compose.yaml, env.example
                      the standalone install (docs/quickstart.md)
 deploy/nomisod/      image, Compose file and Caddy block for an install behind Caddy
 deploy/litestream/   continuous backup config
+deploy/cloud/        supervised workspaces for several teams on one host (docs/cloud.md)
 examples/playable/   the founding team's profile
 site/                the landing page: static HTML, CSS and JS
 docs/                guides, the product requirements, benchmarks

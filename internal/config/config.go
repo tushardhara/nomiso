@@ -39,6 +39,7 @@ const (
 	EnvOrgContext     = "NOMISO_ORG_CONTEXT"
 	EnvTimezone       = "NOMISO_TIMEZONE"
 	EnvClientIPHeader = "NOMISO_CLIENT_IP_HEADER"
+	EnvMaxPeople      = "NOMISO_MAX_PEOPLE"
 	// Read by internal/mcpserver and internal/jobs, validated here.
 	EnvCaptureMode = mcpserver.EnvCaptureMode
 	EnvMeetings    = jobs.EnvMeetings
@@ -81,7 +82,10 @@ type Config struct {
 	// ClientIPHeader is the header a trusted local reverse proxy writes the
 	// client address to; "" uses the TCP peer.
 	ClientIPHeader string
-	Mail           Mail
+	// MaxPeople caps the enabled people, invitations included (the hosted
+	// cloud sets 5, docs/cloud.md); 0 is no limit.
+	MaxPeople int
+	Mail      Mail
 }
 
 // Mail is how sign-in codes (and soon invitations) are emailed.
@@ -173,6 +177,12 @@ func Load(getenv func(string) string, storedProfile string) (Config, []string, e
 		return c, nil, err
 	}
 	warn = append(warn, w...)
+
+	if v := get(EnvMaxPeople); v != "" {
+		if c.MaxPeople, err = strconv.Atoi(v); err != nil || c.MaxPeople < 1 {
+			return c, nil, fmt.Errorf("config: %s=%q: want a whole number from 1, or leave it empty for no limit", EnvMaxPeople, v)
+		}
+	}
 	return c, warn, nil
 }
 

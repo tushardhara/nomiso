@@ -212,3 +212,20 @@ func TestRefresh(t *testing.T) {
 		t.Fatalf("fresh thread: code=%d out=%q", code, out)
 	}
 }
+
+// NOMISO_MAX_PEOPLE applies on the server shell too.
+func TestMaxPeopleOnShell(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "nomiso.db")
+	t.Setenv("NOMISO_MAX_PEOPLE", "1")
+	if code, _, errOut := run(t, db, "bootstrap", "ada", "ada@example.com"); code != 0 {
+		t.Fatalf("bootstrap: %d %q", code, errOut)
+	}
+	if code, _, errOut := run(t, db, "person", "add", "bo", "bo@example.com"); code != 1 ||
+		!strings.Contains(errOut, "limit of people is reached: at most 1") || !strings.Contains(errOut, "NOMISO_MAX_PEOPLE") {
+		t.Fatalf("add over the limit: code=%d err=%q", code, errOut)
+	}
+	t.Setenv("NOMISO_MAX_PEOPLE", "none")
+	if code, _, errOut := run(t, db, "person", "list"); code != 1 || !strings.Contains(errOut, "NOMISO_MAX_PEOPLE") {
+		t.Fatalf("a bad limit must stop the command: code=%d err=%q", code, errOut)
+	}
+}

@@ -1,6 +1,6 @@
 # Configuration
 
-nomisod and the `nomiso` CLI are configured with environment variables. This page lists every one they read. `deploy/nomisod/docs_test.go` fails if the code reads a variable that is not on this page.
+nomisod and the `nomiso` CLI are configured with environment variables. This page lists every one they read, and the settings of the cloud kit's `workspace.sh`. `deploy/nomisod/docs_test.go` fails if the code or `workspace.sh` reads a variable that has no row on this page.
 
 Where to set them:
 
@@ -22,6 +22,7 @@ nomisod checks its settings at start-up. A value it cannot parse stops it, with 
 | `NOMISO_CAPTURE_MODE` | `ask` | What assistants are told about saving. `ask`: in a work chat the assistant asks once whether to share the chat. `asked`: it saves only when the user types "nomiso sync" or asks; anything saved unasked is a draft | No | no |
 | `NOMISO_MEETINGS` | empty: `prepare_meeting` covers the last 7 days | The team's weekly meetings in `NOMISO_TIMEZONE`, such as `mon 10:00, thu 16:00`. `prepare_meeting` then covers the time since the previous meeting. Nothing is emailed | No | no |
 | `NOMISO_CONFIG_VERSION` | empty | The configuration schema version the settings were written for. The current version is 1. A newer number stops start-up | No | no |
+| `NOMISO_MAX_PEOPLE` | empty: no limit | The most people enabled at once, unused invitations included. `bootstrap`, `person add`, invitations at `/admin` and enabling someone again are refused at the limit; disabling someone frees a place ([admin.md](admin.md#limit-of-people)). A whole number from 1. The cloud kit sets 5 | No | no |
 
 Command-line flags of `nomisod`: `-listen` (default `:8080`), `-db` (default `$NOMISO_DB`) and `-public-url` (default `$NOMISO_PUBLIC_URL`). `nomisod admin` takes `-db` before its command.
 
@@ -135,8 +136,24 @@ The summariser command and its timeout are in `$XDG_CONFIG_HOME/nomiso/config.js
 |---|---|---|---|---|
 | `NOMISO_HOSTED` | empty: self-hosted | `1` on a hosted installation, where the people who configure a workspace do not run the machine. Then no custom model or embedding endpoint is accepted: `NOMISO_LLM_BASE_URL`, `NOMISO_OLLAMA_URL` and `NOMISO_EMBED_URL` stop start-up. `0` or empty: self-hosted | On a hosted installation | no |
 
-<!-- TODO(M6): cloud workspaces. Add NOMISO_MAX_PEOPLE and the deploy/cloud settings here when M6 merges. -->
-**TODO (M6):** the free-cloud workspace settings, such as `NOMISO_MAX_PEOPLE`, are not on this branch yet. They go here when M6 merges.
+The cloud kit's template (`deploy/cloud/workspace.compose.yaml`) sets `NOMISO_HOSTED=1`, `NOMISO_MAX_PEOPLE=5`, `NOMISO_PROFILE=default`, the workspace's URL and name, and the client-IP header for every workspace.
+
+## Cloud operator (`workspace.sh`)
+
+Read by `deploy/cloud/workspace.sh` on the operator's host, not by nomisod ([cloud.md](cloud.md)). The cloud kit is supervised and for internal validation only: there is no public sign-up, and the owner must approve a budget before any public launch. `workspace.sh` checks every value before it changes anything.
+
+| Name | Default | What it does | Required | Secret |
+|---|---|---|---|---|
+| `NOMISO_CLOUD_DOMAIN` | none | Workspaces are `https://<id>.<domain>`, such as `cloud.example.com`. The proxy's `Caddyfile.example` reads it too | For every command that runs Compose | no |
+| `NOMISO_CLOUD_IMAGE` | none | The nomisod image, a pinned tag, such as `ghcr.io/tushardhara/nomiso:1.2.3`. `create`, `upgrade` and `start` run it | For every command that runs Compose | no |
+| `NOMISO_CLOUD_STATE` | `/var/lib/nomiso-cloud` | State directory: `inventory`, `routes/`, `exports/`, the pause flag and the lock. An absolute path | No | no |
+| `NOMISO_CLOUD_SHARED_ENV` | `$NOMISO_CLOUD_STATE/shared.env` | The env file every workspace reads: mail settings and, if the owner approved paying for one, a model key. Must not be readable by everyone (mode 0600) | No | no (the file it names holds secrets) |
+| `NOMISO_CLOUD_PROXY` | `nomiso-cloud-proxy` | The Caddy container that `workspace.sh` attaches to each workspace's network and reloads | No | no |
+| `NOMISO_CLOUD_MAX_WORKSPACES` | `100` | Capacity ceiling: `create` refuses past it. Deleted workspaces count until they are purged | No | no |
+| `NOMISO_CLOUD_PURGE_DAYS` | `30` | Recovery window: `purge` removes a workspace deleted at least this many days ago | No | no |
+| `NOMISO_CLOUD_LLM_DAILY_TOKENS` | `100000` (a planning number, not an approved budget) | Passed to each workspace as `NOMISO_LLM_DAILY_TOKENS` | No | no |
+
+`workspace.sh` also sets `NOMISO_WS_ID` and `NOMISO_WS_ORG` for the Compose template itself; do not set them. `DOCKER` (default `docker`) names the docker command; the tests use it to stub Docker.
 
 ## Retired variables
 

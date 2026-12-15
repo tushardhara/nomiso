@@ -203,3 +203,22 @@ func TestAdminDisablesAndGrants(t *testing.T) {
 		t.Fatalf("audit = %q, want %q", strings.Join(got, "|"), want)
 	}
 }
+
+// With NOMISO_MAX_PEOPLE set, /admin shows the limit and refuses an
+// invitation over it, saying how to free a place.
+func TestAdminPeopleLimit(t *testing.T) {
+	e, fake := newAdminEnv(t)
+	ada := e.signedIn(e.ada)
+	if page := ada.do("GET", "/admin", nil).Body.String(); !strings.Contains(page, "<td>2 enabled, invitations included; no limit</td>") {
+		t.Fatalf("no limit not shown:\n%s", page)
+	}
+	e.st.SetMaxPeople(2)
+	w := ada.post("/admin/invite", url.Values{"name": {"cy"}, "email": {"cy@example.com"}})
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "reached its limit of people") ||
+		!strings.Contains(w.Body.String(), "<td>2 enabled, invitations included, of at most 2; disabling someone frees a place</td>") {
+		t.Fatalf("invite over the limit: %d\n%s", w.Code, w.Body)
+	}
+	if e.count(`SELECT COUNT(*) FROM people WHERE name = 'cy'`) != 0 || len(fake.Sent()) != 0 {
+		t.Fatal("refused invitation was stored or sent")
+	}
+}
