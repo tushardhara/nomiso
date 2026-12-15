@@ -4,11 +4,14 @@
 // match. It gets back JSON that matches the schema, or an error. There are no
 // tools and no conversation: one request, one JSON answer.
 //
-// Implementations: Claude (the Claude API), Fake (recorded outputs, for tests
-// and an explicit development flag) and Disabled (no API key: refuses). Claude
-// and Fake share what follows a response: one llm_usage row for the tokens
-// billed, then the schema check. An output that fails the check is an error,
-// never a result.
+// Implementations: Claude (the Claude API), OpenAI (the OpenAI Responses
+// API, or another endpoint that serves it), Fake (recorded outputs, for tests
+// and an explicit development flag) and Disabled (no provider: refuses, and
+// sends nothing). SetupFromEnv picks one from NOMISO_LLM_PROVIDER. They share
+// what follows a response: one llm_usage row for the tokens billed, then the
+// check against the job's full schema, whatever the provider promises about
+// structured output. An output that fails the check is an error, never a
+// result.
 //
 // Errors returned by this package never contain the API key, the input or the
 // model's output, because job errors are stored in jobs.last_error. Where the
@@ -95,8 +98,8 @@ type UsageRecorder interface {
 }
 
 var (
-	// ErrNotConfigured is returned by Disabled, and by Claude without a key.
-	ErrNotConfigured = errors.New("llm: no LLM configured (set " + EnvAPIKey + ")")
+	// ErrNotConfigured is returned by Disabled, and by a client without a key.
+	ErrNotConfigured = errors.New("llm: no LLM configured (set " + EnvProvider + "; docs/models.md)")
 	// ErrNoModel is returned for a job kind with no model in config.
 	ErrNoModel = errors.New("llm: no model configured for this job kind")
 	// ErrBadOutput is matched by every OutputError.
@@ -123,9 +126,11 @@ func (e *OutputError) Is(target error) bool { return target == ErrBadOutput }
 // output, which can quote the input: never log or store it.
 func (e *OutputError) Detail() string { return e.detail }
 
-// Disabled refuses every call. The server uses it when no API key is set and
-// the development fake was not asked for explicitly.
-type Disabled struct{}
+// Disabled refuses every call and sends nothing. The server uses it when no
+// provider is configured, or NOMISO_LLM_PROVIDER is disabled.
+type Disabled struct {
+	Reason string // why, for Capabilities; "" says no provider is set
+}
 
 // Complete always fails with ErrNotConfigured.
 func (Disabled) Complete(context.Context, Request) (json.RawMessage, Usage, error) {
