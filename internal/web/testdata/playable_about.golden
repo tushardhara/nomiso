@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About · Nōmiso</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+header{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:baseline;border-bottom:1px solid #ddd;padding-bottom:.5rem;margin-bottom:1rem}
+header nav{display:flex;flex-wrap:wrap;gap:.25rem 1rem;align-items:baseline}
+form.inline{display:inline;margin:0}
+button{font:inherit;padding:.35rem .9rem;cursor:pointer}
+button.link{border:0;background:none;padding:0;color:#06c;text-decoration:underline}
+textarea,input[type=text],select{font:inherit;padding:.4rem;box-sizing:border-box;width:100%;margin:.2rem 0 .6rem}
+textarea.chat{min-height:18rem;font-family:ui-monospace,monospace;font-size:.9rem}
+.note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}
+.item{border:1px solid #ddd;border-radius:6px;padding:.75rem 1rem;margin:1rem 0}
+.item h3{margin:.1rem 0 .3rem;font-size:1.05rem}
+.meta{color:#555;font-size:.85rem}
+.tag{display:inline-block;border:1px solid #bbb;border-radius:4px;padding:0 .35rem;font-size:.8rem;margin-right:.3rem}
+.proposal{border-color:#c90;color:#850}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:.4rem;text-align:left;vertical-align:top}
+details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
+</style>
+</head><body>
+<header><strong>Nōmiso</strong>
+<nav><a href="/">My page</a><a href="/team">Team</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
+<form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="CSRF"><button class="link">Sign out (ada)</button></form>
+</nav></header>
+<main>
+<h1>About Nōmiso</h1>
+<p>Nōmiso is the shared research memory of the three Playable founders. It keeps findings, hypotheses, experiment results, proposed decisions and open questions from your AI chats and coding sessions, so the team knows what everyone has learned.</p>
+
+<h2>Who sees what</h2>
+<p><strong>Everything shared is visible to all three founders.</strong> Nothing shared is private within the team. Each entry shows who shared it and when.</p>
+<p>A draft is visible only to its author, and is never sent to a language model. Drafts come only from saves nobody asked for (in the <code>asked</code> capture mode) and from repo hooks installed for review. A timer never shares a draft: it is deleted after 14 days unless its author shares it from My page.</p>
+
+<h2>How things get in</h2>
+<ul>
+<li><strong>From Claude or ChatGPT.</strong> In a work chat, the assistant asks once, at the end of its first reply: "Share this chat with Nōmiso? (yes / no)". After yes it saves what the chat finds, shared at once; after no it leaves the chat alone. Typing "nomiso sync" in any chat saves that chat's findings. This server runs in the <code>ask</code> capture mode.</li>
+<li><strong>The paste box.</strong> Paste a chat, tick the items to share, press Share. Only the ticked items are stored. A chat that looks like it holds a key or password is refused before anything is stored or sent.</li>
+<li><strong>Repo hooks</strong> (not available yet). In a work repo where you install the Nōmiso hook, Claude Code and Codex sessions will be summarised on your Mac and shared.</li>
+</ul>
+
+<h2>What is sent where</h2>
+<table><tr><th>Data</th><th>Goes to</th></tr>
+<tr><td>Coding-session transcript (redacted)</td><td>The model provider used by summarizer_cmd on that Mac. Not to the Nōmiso server</td></tr><tr><td>Pasted chat text</td><td>The Nōmiso server, then the Claude API for extraction. Deleted from the server after extraction or after 24 hours</td></tr><tr><td>Shared entries</td><td>The Claude API during place, refresh, review and digest jobs</td></tr><tr><td>Drafts</td><td>Stored on the server. Not sent to any LLM</td></tr><tr><td>Digests and briefs</td><td>Resend, which delivers them by email</td></tr><tr><td>Sign-in emails (address, link and code)</td><td>Resend</td></tr><tr><td>The whole database, drafts included</td><td>Cloudflare R2, as the Litestream backup (section 11.5)</td></tr></table>
+
+<h2>How long it is kept</h2>
+<p>Entries: until withdrawn. Pasted chat text: deleted as soon as extraction is done, and never kept more than 24 hours. Drafts: 14 days. Audit and language-model usage records: 180 days. Backups: 30 days.</p>
+
+<h2>Withdrawing</h2>
+<p>You can withdraw any of your own entries from My page, or ask the assistant to delete it. Withdrawing removes its title and text and takes it out of search; its number stays, so older references show it as withdrawn. At the same time it is dropped from everything made from it: the research threads' summaries and their earlier versions, links, the nightly review's observations, and the stored copies of digests and meeting briefs. Nobody can withdraw or change someone else's entries.</p>
+<p>Digest and brief emails already sent cannot be recalled. If a withdrawn entry was in one, you can send the team a one-line correction notice, which names the entry's number and the digest's date and nothing of its text. Copies of the database in backups are kept for 30 days, and text already sent to the language model provider for a summary is not recalled either.</p>
+</main></body></html>
