@@ -138,6 +138,7 @@ Fields are those of the team export. `status` can also be `draft`. The withdrawa
 | `jobs` | the background queue. After an import, `nomisod` queues job place for shared entries not yet placed at its next start, and stale threads are refreshed by the nightly run |
 | `llm_usage`, `audit` | operational records (cost, who did what), kept 180 days; kept by a backup |
 | `schema_migrations` | the importing binary's own |
+| `entry_embeddings` | vectors derived from shared entries by one embedding model. With `NOMISO_RETRIEVAL=hybrid`, job embed rebuilds them after an import for every shared entry that has none (docs/retrieval-benchmark.md) |
 | `captures.idempotency_key` | the retry key of a request; for an assistant's sync it is an unsalted hash of the whole request's text, and the withdrawal guard does not need it. Import gives each capture `import:<id>`, which no client sends, so a request from before the export sent again is not answered from its earlier result; with a conversation key, the guard still deduplicates its entries |
 | `captures.raw_text` | a pasted chat, deleted after extraction or within 24 hours |
 | `captures.result` | ids a repeated request answers with; tied to the idempotency key |

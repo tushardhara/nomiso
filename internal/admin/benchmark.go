@@ -9,8 +9,11 @@ import (
 	"os"
 
 	"github.com/tushardhara/nomiso/internal/bench"
+	"github.com/tushardhara/nomiso/internal/bench/heldout"
+	"github.com/tushardhara/nomiso/internal/embed"
 	"github.com/tushardhara/nomiso/internal/seed"
 	"github.com/tushardhara/nomiso/internal/store"
+	"github.com/tushardhara/nomiso/internal/version"
 )
 
 // runBenchmark is `nomisod admin benchmark`: the M2 retrieval benchmark
@@ -20,17 +23,22 @@ import (
 // real team's entries, and it changes no data (store.Open applies any
 // pending migration, as for every admin command). It runs at the benchmark's
 // pinned clock, not the server's: the dataset's dates are fixed.
-func runBenchmark(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer) int {
+func runBenchmark(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("nomisod admin benchmark", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, usage) }
 	name := fs.String("dataset", "m2", "the dataset the database was seeded with")
+	held := fs.Bool("heldout", false, "run the hybrid retrieval benchmark in temporary databases instead")
+	fake := fs.Bool("fake", false, "with -heldout: the offline hashing embedder")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() != 0 {
+	if fs.NArg() != 0 || (*fake && !*held) {
 		fs.Usage()
 		return 2
+	}
+	if *held {
+		return runHeldout(ctx, *fake, stdout, stderr, getenv)
 	}
 	ds, err := seed.Get(*name)
 	if err != nil {
@@ -85,6 +93,36 @@ func runBenchmark(ctx context.Context, dbPath string, args []string, stdout, std
 		return 0
 	}
 	return writePlacement(ctx, s, ds, l, stdout, stderr)
+}
+
+// runHeldout is `nomisod admin benchmark -heldout`: internal/bench/heldout
+// with the configured embedding provider, or the offline one, in a
+// temporary directory removed afterwards.
+func runHeldout(ctx context.Context, fake bool, stdout, stderr io.Writer, getenv func(string) string) int {
+	var e embed.Embedder = &embed.Fake{}
+	if !fake {
+		cfg, err := embed.Load(getenv)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		if !cfg.Enabled() {
+			fmt.Fprintf(stderr, "error: set %s and %s, or use -fake\n", embed.EnvProvider, embed.EnvModel)
+			return 2
+		}
+		e = cfg.New("nomisod/" + version.Version)
+	}
+	dir, err := os.MkdirTemp("", "nomiso-heldout-")
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	if err := heldout.Report(ctx, stdout, dir, e, true); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return 0
 }
 
 // writePlacement scores what job place did on an unplaced load against the

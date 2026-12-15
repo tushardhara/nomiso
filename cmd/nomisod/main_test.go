@@ -409,7 +409,7 @@ func TestUpgradeSendsNoDigest(t *testing.T) {
 	var logs []string
 	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
 	queue := &jobs.Queue{Store: st, Now: clock, Logf: logf}
-	registerJobs(queue, st, brain, team, logf)
+	registerJobs(queue, st, brain, nil, team, logf)
 	for range 2 { // a second start changes nothing
 		if err := recoverQueue(ctx, st, queue, logf); err != nil {
 			t.Fatal(err)

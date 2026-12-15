@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tushardhara/nomiso/internal/embed"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -65,6 +66,10 @@ type PlacePayload struct {
 type Placer struct {
 	Store *store.Store
 	LLM   llm.LLM
+	// Embed, set only with hybrid retrieval, adds the entries nearest in
+	// meaning, and their threads, to the FTS5 candidates (semantic). Nil:
+	// FTS5 candidates only.
+	Embed embed.Embedder
 	// Queue takes postponed placements.
 	Queue *Queue
 	Now   func() time.Time // default time.Now
@@ -319,6 +324,7 @@ func (p *Placer) input(ctx context.Context, e store.PlaceSubject, hint string) (
 			return placeInput{}, err
 		}
 	}
+	include = append(include, p.semantic(ctx, e, &in)...)
 	threads, err := p.Store.PlaceThreads(ctx, PlaceThreadLimit, include...)
 	if err != nil {
 		return placeInput{}, err

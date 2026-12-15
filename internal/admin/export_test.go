@@ -249,7 +249,7 @@ func TestExportCoversEveryColumn(t *testing.T) {
 	if err := json.Unmarshal(raw, &x); err != nil {
 		t.Fatal(err)
 	}
-	excludedTables := []string{"signins", "credentials", "oauth_clients", "oauth_codes", "digests", "jobs", "llm_usage", "audit", "schema_migrations"}
+	excludedTables := []string{"signins", "credentials", "oauth_clients", "oauth_codes", "digests", "jobs", "llm_usage", "audit", "schema_migrations", "entry_embeddings"}
 	excludedColumns := map[string][]string{
 		"captures": {"idempotency_key", "raw_text", "result"},
 		"threads":  {"refresh_seen"},
