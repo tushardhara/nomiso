@@ -170,7 +170,7 @@ func (s *Store) nearest(ctx context.Context, qv QueryVector, where []string, arg
 	all := append([]any{qv.Model, qv.Version, len(qv.Vec)}, args...)
 	rows, err := s.DB.QueryContext(ctx, `SELECT e.id, COALESCE(e.thread_id, 0), v.vec
 		FROM entry_embeddings v JOIN entries e ON e.id = v.entry_id
-		WHERE `+strings.Join(cond, " AND ")+` ORDER BY e.id DESC LIMIT ?`, append(all, MaxVectorScan)...)
+		WHERE `+strings.Join(cond, " AND ")+` ORDER BY v.entry_id DESC LIMIT ?`, append(all, MaxVectorScan)...)
 	if err != nil {
 		return nil, fmt.Errorf("store: nearest: %w", err)
 	}
