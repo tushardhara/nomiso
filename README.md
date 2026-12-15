@@ -88,6 +88,8 @@ If **Add custom connector** is missing, your Claude plan may not allow custom co
 
 This sends your coding sessions to Nōmiso. The summary is written on your own Mac by Claude Code, so Claude Code must be installed. Run these one at a time in **Terminal**:
 
+On Linux, steps 3 to 8 are the same. Install Go from your package manager or from go.dev instead of Homebrew. In step 3, use `~/.bashrc` instead of `~/.zshrc` if your shell is bash. [docs/cli.md](docs/cli.md) lists what differs, and says what is not supported (Windows).
+
 1. Install Homebrew if you don't have it yet. Check with `brew --version`. If that says "command not found", follow the one-line install at https://brew.sh.
 2. Install Go:
    ```sh

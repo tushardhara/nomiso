@@ -34,7 +34,7 @@ type Env struct {
 	Stdout, Stderr io.Writer
 	HTTP           *http.Client           // nil: 30-second timeout
 	Creds          CredStore              // nil: chosen by NOMISO_CREDENTIALS
-	OpenBrowser    func(url string) error // nil: open(1) on macOS
+	OpenBrowser    func(url string) error // nil: open(1) on macOS, xdg-open(1) on Linux
 	Getenv         func(string) string    // nil: os.Getenv
 	Now            func() time.Time       // nil: time.Now
 	LoginTimeout   time.Duration          // zero: DefaultLoginTimeout
@@ -43,7 +43,11 @@ type Env struct {
 	// Launchctl runs /bin/launchctl with args and returns its combined
 	// output and exit code; err is set only when it could not run.
 	Launchctl func(ctx context.Context, args ...string) (out []byte, code int, err error) // nil: the real one
-	// GOOS is the operating system launchd questions depend on.
+	// Systemctl runs `systemctl --user` with args, as Launchctl does; it
+	// only ever reaches the person's own service manager.
+	Systemctl func(ctx context.Context, args ...string) (out []byte, code int, err error) // nil: the real one
+	// GOOS picks the credential store and the scheduler; the CLI runs on
+	// darwin and linux only.
 	GOOS string // empty: runtime.GOOS
 }
 
@@ -67,20 +71,24 @@ commands:
   hook uninstall [--repo PATH]
                          remove exactly what hook install added, and the opt-in
   schedule install [--every 15m]
-                         run nomiso flush from launchd every 15 minutes and at login
-  schedule uninstall     stop and remove that launchd job
+                         run nomiso flush every 15 minutes and at login: a launchd job
+                         on macOS, a systemd user timer on Linux
+  schedule uninstall     stop and remove that job
   doctor [--clean-parked]
                          check sign-in, hooks, Codex trust, the schedule and the
                          queue; --clean-parked deletes parked segments
   version                print the version
 
-Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
-in ~/.config/nomiso/credentials.json (mode 0600) instead.
+Tokens are kept in the macOS Keychain on macOS, and in
+~/.config/nomiso/credentials.json (mode 0600) on Linux. Set NOMISO_CREDENTIALS=file
+to use that file on macOS too.
 
 Capture works only in repos listed in ~/.config/nomiso/repos.json, and keeps its
 queue in ~/.local/state/nomiso/. The summariser sends redacted transcript text to
 its own model provider (claude -p by default); only the entries it writes reach
 the Nōmiso server.
+
+nomiso runs on macOS and Linux. Windows is not supported (docs/cli.md).
 `
 
 // Run runs one command and returns the exit code: 0 on success, 1 on
@@ -92,6 +100,14 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 2
 	}
 	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "capture", "version", "--version", "-v", "help", "--help", "-h":
+	default:
+		if !supportedOS(env.GOOS) {
+			fmt.Fprintf(env.Stderr, "nomiso: %s is not supported; the nomiso CLI runs on macOS and Linux (docs/cli.md)\n", env.GOOS)
+			return 1
+		}
+	}
 	switch cmd {
 	case "capture":
 		// Before any flag parsing or credential store: a hook must always get
@@ -150,7 +166,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 2
 	}
 	if env.Creds == nil {
-		st, err := chooseStore(env.Getenv)
+		st, err := chooseStore(env.Getenv, env.GOOS)
 		if err != nil {
 			return fail(env.Stderr, err)
 		}
@@ -203,6 +219,9 @@ func (e Env) withDefaults() Env {
 	if e.Launchctl == nil {
 		e.Launchctl = runLaunchctl
 	}
+	if e.Systemctl == nil {
+		e.Systemctl = runSystemctl
+	}
 	if e.GOOS == "" {
 		e.GOOS = runtime.GOOS
 	}
@@ -218,13 +237,38 @@ func fail(stderr io.Writer, err error) int {
 	return 1
 }
 
-// openBrowser opens url with open(1) on macOS. Elsewhere the printed URL is
-// the way in.
+// supportedOS says whether the CLI runs on goos. Capture, the schedule and
+// the credential stores are built for these two only.
+func supportedOS(goos string) bool { return goos == "darwin" || goos == "linux" }
+
+// browserCommand opens url: open(1) on macOS, xdg-open(1) from xdg-utils
+// on Linux. Nil elsewhere.
+func browserCommand(goos, url string) *exec.Cmd {
+	switch goos {
+	case "darwin":
+		return exec.Command("/usr/bin/open", url)
+	case "linux":
+		return exec.Command("xdg-open", url)
+	}
+	return nil
+}
+
+// openBrowser opens url in the person's browser. Where it cannot, the
+// printed URL is the way in.
 func openBrowser(url string) error {
-	if runtime.GOOS != "darwin" {
+	cmd := browserCommand(runtime.GOOS, url)
+	if cmd == nil {
 		return errors.New("no browser opener on " + runtime.GOOS)
 	}
-	return exec.Command("/usr/bin/open", url).Run()
+	if runtime.GOOS == "darwin" {
+		return cmd.Run() // open(1) returns at once
+	}
+	// xdg-open may wait for the browser it starts (unverified); login must not.
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 func runLogin(ctx context.Context, env Env, server string) error {
@@ -260,6 +304,9 @@ func runLogin(ctx context.Context, env Env, server string) error {
 		return fmt.Errorf("signed in to %s and saved the tokens, but checking who failed: %w", c.Server, err)
 	}
 	fmt.Fprintf(env.Stdout, "Signed in to %s as %s.\n", c.Server, me)
+	if fs, ok := env.Creds.(*FileStore); ok {
+		fmt.Fprintf(env.Stdout, "The tokens are kept in %s (mode 0600).\n", fs.Path)
+	}
 	return nil
 }
 

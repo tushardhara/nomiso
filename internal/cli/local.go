@@ -25,8 +25,9 @@ import (
 //	  locks/                                 one flock per session, one for flush
 //	  paused                                 nomiso pause
 //	  nomiso.log                             counts and errors, never text
-//	  bin/nomiso                             link to the binary the hooks and launchd run
-//	  launchd.log                            output of the scheduled nomiso flush
+//	  bin/nomiso                             link to the binary the hooks and the schedule run
+//	  launchd.log                            output of the scheduled nomiso flush (macOS)
+//	  schedule.log                           output of the scheduled nomiso flush (Linux)
 //	$XDG_CONFIG_HOME/nomiso/ (default ~/.config/nomiso)
 //	  repos.json                             repos opted in to capture
 //	  config.json                            summarizer_cmd and its timeout
@@ -173,8 +174,8 @@ type hookRecord struct {
 
 // homeDir is $HOME from env, then the OS's answer. Everything under the home
 // directory that nomiso writes or reads outside its own XDG directories
-// (~/Library/LaunchAgents, ~/.codex) goes through it, so tests can point it
-// at a temporary directory.
+// (~/Library/LaunchAgents, ~/.config/systemd/user, ~/.codex) goes through
+// it, so tests can point it at a temporary directory.
 func homeDir(getenv func(string) string) (string, error) {
 	if h := getenv("HOME"); h != "" {
 		return h, nil

@@ -18,7 +18,8 @@ import (
 )
 
 // `nomiso schedule install|uninstall`: the launchd job that runs `nomiso
-// flush` every 15 minutes (PRD 11.1, M1 PR 10).
+// flush` every 15 minutes (PRD 11.1, M1 PR 10). On Linux it is a systemd
+// user timer instead (systemd.go).
 //
 // The job is a per-user agent, ~/Library/LaunchAgents/<label>.plist, loaded
 // into the person's GUI domain with `launchctl bootstrap gui/<uid> <plist>`
@@ -52,9 +53,15 @@ const (
 var scheduleEnvVars = []string{"XDG_CONFIG_HOME", "XDG_STATE_HOME", EnvCredentials, "CLAUDE_CONFIG_DIR"}
 
 func runLaunchctl(ctx context.Context, args ...string) ([]byte, int, error) {
+	return runTool(ctx, launchctlPath, args...)
+}
+
+// runTool runs a service manager's tool and returns its combined output and
+// exit code; err is set only when it could not run.
+func runTool(ctx context.Context, name string, args ...string) ([]byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, launchctlPath, args...).CombinedOutput()
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		return out, ee.ExitCode(), nil
@@ -179,9 +186,6 @@ func runSchedule(ctx context.Context, env Env, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: nomiso schedule install [--every 15m] | uninstall")
 	}
-	if env.GOOS != "darwin" {
-		return fmt.Errorf("the schedule uses launchd, which is macOS only; on %s, run nomiso flush every 15 minutes from cron or a systemd timer", env.GOOS)
-	}
 	switch args[0] {
 	case "install":
 		every := defaultInterval
@@ -216,10 +220,6 @@ func scheduleInstall(ctx context.Context, env Env, every time.Duration) error {
 	if err != nil {
 		return err
 	}
-	plist, err := plistPath(env.Getenv)
-	if err != nil {
-		return err
-	}
 	cfg, err := loadConfig(paths)
 	if err != nil {
 		return err
@@ -234,6 +234,12 @@ func scheduleInstall(ctx context.Context, env Env, every time.Duration) error {
 	}
 	j := job{Program: []string{shim, "flush"}, Env: map[string]string{"PATH": jobPath(env.Getenv("PATH"))},
 		Interval: every, Log: paths.launchdLog(), WorkDir: paths.state}
+	if env.GOOS == "linux" {
+		j.Log = paths.scheduleLog()
+		if err := j.checkSystemd(); err != nil {
+			return err
+		}
+	}
 	for _, k := range scheduleEnvVars {
 		if v := env.Getenv(k); v != "" {
 			j.Env[k] = v
@@ -249,6 +255,28 @@ func scheduleInstall(ctx context.Context, env Env, every time.Duration) error {
 		return err
 	}
 	f.Close()
+	if env.GOOS == "linux" {
+		if err := systemdInstall(ctx, env, j, shim, target); err != nil {
+			return err
+		}
+	} else if err := launchdInstall(ctx, env, j, shim, target); err != nil {
+		return err
+	}
+	if p, ok := lookPathIn(cfg.SummarizerCmd[0], j.Env["PATH"]); ok {
+		fmt.Fprintf(out, "  The summariser %s is found on the job's PATH (%s).\n", cfg.SummarizerCmd[0], p)
+	} else {
+		fmt.Fprintf(out, "Warning: the summariser %q is not on this PATH, so flush cannot summarise. Install it (or set\n"+
+			"summarizer_cmd in %s), then run nomiso schedule install again from a terminal where it is found.\n",
+			cfg.SummarizerCmd[0], paths.configFile())
+	}
+	return nil
+}
+
+func launchdInstall(ctx context.Context, env Env, j job, shim, target string) error {
+	plist, err := plistPath(env.Getenv)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
 		return err
 	}
@@ -275,16 +303,10 @@ func scheduleInstall(ctx context.Context, env Env, every time.Duration) error {
 	if code != 0 {
 		return fmt.Errorf("wrote %s, but launchctl bootstrap failed (exit %d): %s", plist, code, strings.TrimSpace(clean(string(lout))))
 	}
-	fmt.Fprintf(out, "Scheduled: launchd runs %s flush every %s and at login (job %s).\n", shim, everyText(every), scheduleLabel)
+	out := env.Stdout
+	fmt.Fprintf(out, "Scheduled: launchd runs %s flush every %s and at login (job %s).\n", shim, everyText(j.Interval), scheduleLabel)
 	fmt.Fprintf(out, "  %s is a link to %s.\n", shim, target)
 	fmt.Fprintf(out, "  Plist: %s\n  Log:   %s\n", plist, j.Log)
-	if p, ok := lookPathIn(cfg.SummarizerCmd[0], j.Env["PATH"]); ok {
-		fmt.Fprintf(out, "  The summariser %s is found on the job's PATH (%s).\n", cfg.SummarizerCmd[0], p)
-	} else {
-		fmt.Fprintf(out, "Warning: the summariser %q is not on this PATH, so flush cannot summarise. Install it (or set\n"+
-			"summarizer_cmd in %s), then run nomiso schedule install again from a terminal where it is found.\n",
-			cfg.SummarizerCmd[0], paths.configFile())
-	}
 	return nil
 }
 
@@ -303,6 +325,9 @@ func everyText(d time.Duration) string {
 }
 
 func scheduleUninstall(ctx context.Context, env Env) error {
+	if env.GOOS == "linux" {
+		return systemdUninstall(ctx, env)
+	}
 	plist, err := plistPath(env.Getenv)
 	if err != nil {
 		return err

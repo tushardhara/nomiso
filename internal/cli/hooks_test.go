@@ -16,13 +16,16 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata/ho
 
 // The hook tests run in a temporary HOME with temporary XDG directories and
 // repos: nothing here reads or writes the real ~/.claude, ~/.codex,
-// ~/Library/LaunchAgents or ~/.config/nomiso.
+// ~/Library/LaunchAgents, ~/.config/systemd/user or ~/.config/nomiso.
 
 type hookEnv struct {
 	*capEnv
 	exe       string // the fake nomiso binary that "runs" install
 	launchctl [][]string
 	launchRC  map[string]int // exit code per launchctl subcommand
+	systemctl [][]string     // what was asked of systemctl --user
+	systemRC  map[string]int // exit code per systemctl subcommand
+	systemErr error          // set: systemctl cannot run at all
 	goos      string
 }
 
@@ -32,7 +35,7 @@ func newHookEnv(t *testing.T) *hookEnv {
 	os.Remove(c.paths.reposFile()) // newCapEnv opts its repo in; these tests start with none
 	c.getenv["HOME"] = c.home
 	t.Setenv("HOME", c.home) // in case anything asks the OS
-	h := &hookEnv{capEnv: c, launchRC: map[string]int{}, goos: "darwin"}
+	h := &hookEnv{capEnv: c, launchRC: map[string]int{}, systemRC: map[string]int{}, goos: "darwin"}
 	h.exe = h.fakeBinary("opt/nomiso/bin/nomiso")
 	return h
 }
@@ -56,6 +59,13 @@ func (h *hookEnv) env() Env {
 	e.Launchctl = func(_ context.Context, args ...string) ([]byte, int, error) {
 		h.launchctl = append(h.launchctl, args)
 		return nil, h.launchRC[args[0]], nil
+	}
+	e.Systemctl = func(_ context.Context, args ...string) ([]byte, int, error) {
+		h.systemctl = append(h.systemctl, args)
+		if h.systemErr != nil {
+			return nil, -1, h.systemErr
+		}
+		return []byte("systemctl said no"), h.systemRC[args[0]], nil
 	}
 	return e
 }

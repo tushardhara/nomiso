@@ -25,7 +25,14 @@ type doctorEnv struct {
 
 func newDoctorEnv(t *testing.T) *doctorEnv {
 	t.Helper()
+	return newDoctorEnvOn(t, "darwin")
+}
+
+// newDoctorEnvOn is newDoctorEnv on goos, whose scheduler it installs.
+func newDoctorEnvOn(t *testing.T, goos string) *doctorEnv {
+	t.Helper()
 	d := &doctorEnv{hookEnv: newHookEnv(t)}
+	d.goos = goos
 	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/me" || r.Header.Get("Authorization") != "Bearer tok-ada" {
 			http.Error(w, "no", http.StatusUnauthorized)
