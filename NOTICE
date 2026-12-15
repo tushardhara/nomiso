@@ -1,0 +1,28 @@
+Nōmiso
+Copyright 2026 Tushar Dhara and Nōmiso contributors
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This repository also contains files that are not covered by the Apache
+License. They keep their own licenses:
+
+site/assets/orbit.min.js
+  A minified bundle of site/orbit.js and three.js r187
+  (https://threejs.org). three.js is Copyright 2010-2026 three.js authors
+  and is licensed under the MIT License. Full text:
+  site/assets/three-LICENSE.txt.
+
+site/assets/outfit.woff2
+  The Outfit typeface, Copyright 2021 The Outfit Project Authors
+  (https://github.com/Outfitio/Outfit-Fonts), licensed under the SIL Open
+  Font License, Version 1.1. Full text: site/assets/outfit-LICENSE.txt.
+
+site/assets/logos/claude.svg, site/assets/logos/github.svg,
+site/assets/logos/openai.svg
+  The Claude, GitHub and OpenAI logos. They are trademarks of their
+  respective owners, are not licensed under the Apache License, and are
+  used only to name products that Nōmiso works with. Nōmiso is not
+  affiliated with or endorsed by their owners.
+
+Binaries built from this source also include third-party Go modules under
+their own licenses. They are listed in docs/oss/rights-review.md.
