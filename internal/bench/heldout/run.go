@@ -236,18 +236,22 @@ func runTeam(ctx context.Context, dbPath string, t Team, e counting, r *Results)
 	return nil
 }
 
-// fuse ranks threads by reciprocal rank fusion of two rankings (k =
-// store.RRFK, as SearchHybrid); ties go to the better vector rank, then
-// the better FTS5 rank.
+// fuse ranks threads by the weighted reciprocal rank fusion of
+// store.SearchHybrid (store.RRFK, store.HybridVectorWeight); ties go to the
+// better vector rank, then the better FTS5 rank.
 func fuse(fts, vec []int64) []int64 {
 	score := map[int64]float64{}
 	var ids []int64
-	for _, list := range [][]int64{fts, vec} {
+	for side, list := range [][]int64{fts, vec} {
+		weight := 1.0
+		if side == 1 {
+			weight = store.HybridVectorWeight
+		}
 		for i, id := range list {
 			if _, ok := score[id]; !ok {
 				ids = append(ids, id)
 			}
-			score[id] += 1 / float64(store.RRFK+i+1)
+			score[id] += weight / float64(store.RRFK+i+1)
 		}
 	}
 	rank := func(list []int64, id int64) int {

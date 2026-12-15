@@ -1,1 +1,18 @@
-[]
+[
+  {
+    "model": "fake-hash-v1",
+    "auto_vector": 0.5257973,
+    "auto_hybrid": 0.38507265,
+    "new_vector": 0.36756885,
+    "new_hybrid": 0.36756885,
+    "frozen": "15 Dec 2026 on the dev teams fernway and saltmarsh only, before any held-out scoring (store.RRFK 10, store.HybridVectorWeight 3, embed.Version 1, no task prefix)"
+  },
+  {
+    "model": "nomic-embed-text",
+    "auto_vector": 0.6759816,
+    "auto_hybrid": 0.6599216,
+    "new_vector": 0.6599226,
+    "new_hybrid": 0.6599226,
+    "frozen": "15 Dec 2026 on the dev teams fernway and saltmarsh only, before any held-out scoring (store.RRFK 10, store.HybridVectorWeight 3, embed.Version 1, no task prefix)"
+  }
+]

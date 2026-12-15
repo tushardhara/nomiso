@@ -210,17 +210,26 @@ func (s *Store) nearest(ctx context.Context, qv QueryVector, where []string, arg
 }
 
 // Hybrid retrieval settings. Each side offers HybridCandidates results;
-// reciprocal rank fusion (Cormack, Clarke and Büttcher, SIGIR 2009) scores
-// an entry sum(1 / (RRFK + rank)) over the sides that returned it, so no
-// bm25 or cosine value is compared with the other.
+// weighted reciprocal rank fusion (after Cormack, Clarke and Büttcher,
+// SIGIR 2009) scores an entry 1/(RRFK + FTS5 rank) + HybridVectorWeight/
+// (RRFK + vector rank) over the sides that returned it, so no bm25 or
+// cosine value is compared with the other.
+//
+// Tuned on the dev teams only (internal/bench/heldout, fernway and
+// saltmarsh, 24 queries) with nomic-embed-text on 15 Dec 2026, before any
+// held-out scoring: grid RRFK in {10, 60} by weight in {1, 1.5, 2, 3, 5},
+// highest dev MRR@10, a tie going to the lower weight. The textbook
+// RRFK 60 with equal weights found a right entry in the top 5 for 20 of 24
+// dev queries; these settings for 24 (docs/retrieval-benchmark.md).
 const (
-	HybridCandidates = 50
-	RRFK             = 60
+	HybridCandidates   = 50
+	RRFK               = 10
+	HybridVectorWeight = 3
 )
 
 // SearchHybrid is Search with a second, semantic side: the FTS5 results
 // (ranked as Search ranks them) and the shared entries nearest qv, both
-// under q's filters, fused by reciprocal rank. An entry found only by its
+// under q's filters, fused by weighted reciprocal rank. An entry found only by its
 // vector has no Snippet. With no vector it is Search; with no usable words
 // in q.Text it ranks by vector alone. Drafts come from the FTS5 side only
 // (the reader's own, as in Search): no draft has a vector.
@@ -254,20 +263,20 @@ func (s *Store) SearchHybrid(ctx context.Context, q SearchQuery, qv QueryVector)
 	}
 	byID := map[int64]*fused{}
 	var order []*fused
-	add := func(id int64, rank int) {
+	add := func(id int64, rank int, weight float64) {
 		f := byID[id]
 		if f == nil {
 			f = &fused{id: id}
 			byID[id] = f
 			order = append(order, f)
 		}
-		f.score += 1 / float64(RRFK+rank)
+		f.score += weight / float64(RRFK+rank)
 	}
 	for i, h := range fts {
-		add(h.ID, i+1)
+		add(h.ID, i+1, 1)
 	}
 	for i, nb := range near {
-		add(nb.EntryID, i+1)
+		add(nb.EntryID, i+1, HybridVectorWeight)
 	}
 	slices.SortStableFunc(order, func(a, b *fused) int {
 		switch {
