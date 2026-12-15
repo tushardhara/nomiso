@@ -37,7 +37,7 @@ cron (as the user that owns the database):
 systemd:
 
 ```ini
-# /etc/systemd/system/nomiso-backup.service
+# /etc/systemd/system/nomiso-db-backup.service
 [Unit]
 Description=Nōmiso local backup
 
@@ -47,7 +47,7 @@ User=nomiso
 ExecStart=/bin/sh -c 'nomisod admin -db /var/lib/nomiso/nomiso.db backup -out /var/backups/nomiso/nomiso-$$(date -u +%%Y%%m%%dT%%H%%M%%SZ).db'
 ExecStartPost=/usr/bin/find /var/backups/nomiso -name 'nomiso-*.db' -mtime +30 -delete
 
-# /etc/systemd/system/nomiso-backup.timer
+# /etc/systemd/system/nomiso-db-backup.timer
 [Unit]
 Description=Nightly Nōmiso backup
 
@@ -60,7 +60,7 @@ WantedBy=timers.target
 ```
 
 ```sh
-systemctl enable --now nomiso-backup.timer
+systemctl enable --now nomiso-db-backup.timer
 ```
 
 In a unit file `$$` and `%%` stand for `$` and `%`. The paths and the user are examples. A copy on the same disk does not survive the disk: copy the files somewhere else too (another machine, or an encrypted bucket), and keep that copy private.
