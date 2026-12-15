@@ -79,10 +79,33 @@ What leaves the server, and when:
 | Text pasted on the web page | the LLM provider | only with an `extract` model, and only that person's paste |
 | Title and body of every shared entry, and the text of every `search_brain` query | the embedding provider | only with `NOMISO_RETRIEVAL=hybrid` |
 | Client metadata requests | the client's own URL (such as `claude.ai`, `chatgpt.com`) | during OAuth; private addresses are refused |
+| The whole database, drafts included | the Litestream replica (Cloudflare R2 in the `deploy/nomisod` kit) | only with Litestream ([BACKUP.md](BACKUP.md)) |
+| The whole database, drafts included | a file you choose, on the server | `nomisod admin backup` ([backup-restore.md](backup-restore.md)); you decide where the file goes next |
 
-**Drafts and withdrawn entries never leave.** No LLM job and no embedding call reads them: the store queries behind `place`, `refresh`, `review` and `embed` read shared entries only. A withdrawal deletes the entry's text, its search row and its embedding at once, and the thread understandings, links and insights that cited it drop it. Text already sent to a provider before a withdrawal is under that provider's terms; Nōmiso cannot recall it. The paste box is the one path where text that is not yet shared goes to a model, and only when its author pastes it.
+**Drafts and withdrawn entries never go to a model or an embedding provider.** No LLM job and no embedding call reads them: `place` skips an entry that is a draft or withdrawn, and the store queries behind `refresh`, `review` and `embed` read shared entries only. A withdrawal deletes the entry's text, its search row and its embedding at once, and the thread understandings, links and insights that cited it drop it. Text already sent to a provider before a withdrawal is under that provider's terms; Nōmiso cannot recall it. The paste box is the one path where text that is not yet shared goes to a model, and only when its author pastes it.
 
-With no provider configured, nothing goes to a model at all. With Ollama on the same machine, nothing leaves the machine.
+Backups are the exception: a backup is a copy of the whole database, drafts included. A backup taken before a withdrawal still holds the withdrawn text until that backup expires ([backup-restore.md](backup-restore.md)).
 
-<!-- TODO(M6): cloud workspaces (deploy/cloud). Describe per-workspace isolated instances on one host, NOMISO_MAX_PEOPLE and the routing when M6 merges. -->
-**TODO (M6):** how the free-cloud workspaces run (one isolated `nomisod` and database per workspace) goes here when M6 merges.
+With no provider configured, nothing goes to a model at all. With Ollama on the same machine and no Litestream, nothing leaves the machine but mail.
+
+The About page (`/about`) shows the original product's version of this table, which a test holds to the historic PRD (section 10.4). Where the two differ, this page follows the code.
+
+## Cloud workspaces
+
+The cloud kit ([cloud.md](cloud.md), `deploy/cloud/`) runs several teams on one Docker host without changing this design: each workspace is a whole installation of its own. Status: supervised and for internal validation only. It is not a launched service, there is no public sign-up, and the owner must approve a budget before any public launch.
+
+```
+                  https://<id>.cloud.example.com
+                               |
+                 Caddy (wildcard certificate, one route per workspace)
+                 /                          \
+ nomiso-ws-<id-a>: nomisod           nomiso-ws-<id-b>: nomisod
+ own volume, SQLite file,            own volume, SQLite file,
+ own bridge network                  own bridge network
+```
+
+- **Per workspace:** its own `nomisod` container, volume, database and network; its own public URL, which is its OAuth issuer and MCP resource, so a token from one workspace is refused by another; its own admins and invitations; at most 5 people (`NOMISO_MAX_PEOPLE`); `NOMISO_HOSTED=1`, so no custom model endpoint.
+- **Shared:** the machine, its kernel and Docker, the image, the proxy and the operator's env file (one mail sender and, if the owner pays for one, one model key). A shared machine is not a dedicated one.
+- **The operator** creates, upgrades, exports and deletes workspaces with `deploy/cloud/workspace.sh`, and can read any volume.
+
+How isolation is tested is in [cloud.md](cloud.md#isolation-tests).
