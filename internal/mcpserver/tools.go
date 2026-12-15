@@ -158,10 +158,9 @@ type SearchResult struct {
 // DeleteInput is the delete_entry argument object.
 type DeleteInput struct {
 	EntryID int64 `json:"entry_id" jsonschema:"id of the entry to withdraw"`
-	// SendCorrectionNotice asks for the one-line correction notice (PRD
-	// 10.5 step 5) when the entry was in a digest already emailed. Only
-	// when the user says yes to it.
-	SendCorrectionNotice bool `json:"send_correction_notice,omitempty" jsonschema:"true only if the user asked to email the team a one-line correction notice, offered when the entry was in a digest already emailed"`
+	// SendCorrectionNotice is accepted for clients that still send it and
+	// ignored: nomiso no longer emails the team (open-source PRD section 4).
+	SendCorrectionNotice bool `json:"send_correction_notice,omitempty" jsonschema:"ignored: correction notices are no longer emailed"`
 }
 
 // DeleteOutput is the delete_entry result.
@@ -169,11 +168,12 @@ type DeleteOutput struct {
 	ID     int64  `json:"id"`
 	Status string `json:"status"`
 	Note   string `json:"note"`
-	// EmailedIn names the digests and meeting briefs already emailed that
-	// listed the entry: those emails cannot be recalled (PRD 10.5).
+	// EmailedIn names the digests and meeting briefs emailed (before nomiso
+	// stopped sending them) that listed the entry: those emails cannot be
+	// recalled (PRD 10.5).
 	EmailedIn []string `json:"emailed_in,omitempty"`
-	// CorrectionNotice is "offered" (not asked for yet), "queued" or
-	// "already queued", when EmailedIn is set.
+	// CorrectionNotice is "not_sent" when the call asked for one: nomiso no
+	// longer emails correction notices.
 	CorrectionNotice string `json:"correction_notice,omitempty"`
 	// NoLongerSuperseded are the user's entries this one had superseded:
 	// they are no longer marked replaced, and read as current again.
@@ -708,22 +708,11 @@ func (t *tools) delete(ctx context.Context, req *mcp.CallToolRequest, in DeleteI
 	for _, d := range w.EmailedDigests {
 		out.EmailedIn = append(out.EmailedIn, jobs.DigestName(d, t.zone))
 	}
-	out.Note += " It was in " + strings.Join(out.EmailedIn, ", ") + ", already emailed to the team; emails cannot be recalled."
-	if !in.SendCorrectionNotice {
-		out.CorrectionNotice = "offered"
-		out.Note += " Ask the user whether to email the team a one-line correction notice (the entry's id and the digest's date, nothing of its text); " +
-			"if they say yes, call delete_entry again with send_correction_notice true."
-		return nil, out, nil
+	out.Note += " It was in " + strings.Join(out.EmailedIn, ", ") + ", emailed to the team before Nōmiso stopped sending email; " +
+		"emails cannot be recalled. Nōmiso no longer sends correction notices: if it matters, the user can tell the team directly."
+	if in.SendCorrectionNotice {
+		out.CorrectionNotice = "not_sent"
 	}
-	cn, err := t.store.RequestCorrectionNotice(ctx, g.Person.ID, in.EntryID, "mcp")
-	if err != nil {
-		return nil, DeleteOutput{}, t.failed("queue the correction notice", err)
-	}
-	out.CorrectionNotice = "already queued"
-	if cn.Queued {
-		out.CorrectionNotice = "queued"
-	}
-	out.Note += " A one-line correction notice goes to the team within a minute."
 	return nil, out, nil
 }
 

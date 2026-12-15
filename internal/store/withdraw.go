@@ -44,7 +44,7 @@ import (
 //     dormant, so job place does not offer it.
 //
 // Step 5, the correction notice for a digest already emailed, is offered
-// through Withdrawal.EmailedDigests and RequestCorrectionNotice: emails
+// through Withdrawal.EmailedDigests: emails
 // cannot be recalled.
 
 // SeenWithdrawn replaces a withdrawn entry's digest in threads.refresh_seen:
@@ -93,7 +93,7 @@ type Withdrawal struct {
 	Unsuperseded []int64
 	// EmailedDigests are the delivered digests that listed it, oldest
 	// first: their emails cannot be recalled, and the author may send a
-	// one-line correction notice (RequestCorrectionNotice). Set also when
+	// one-line correction notice (no longer sent). Set also when
 	// Changed is false.
 	EmailedDigests []DigestRef
 }

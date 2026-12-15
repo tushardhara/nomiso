@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/config"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -42,22 +44,12 @@ func TestChooseClientIP(t *testing.T) {
 	}
 }
 
-// NOMISO_MEETINGS: unset is no brief by email (and says so); set adds the
-// brief's schedule; a typo stops start-up.
+// NOMISO_MEETINGS only sets prepare_meeting's period: no schedule emails
+// anything, set or not; a typo stops start-up.
 func TestMeetingsConfig(t *testing.T) {
-	kinds := func(ss []jobs.Schedule) []string {
-		var out []string
-		for _, s := range ss {
-			out = append(out, s.Kind)
-		}
-		return out
-	}
-	for value, want := range map[string]struct {
-		kinds []string
-		log   string
-	}{
-		"":                   {[]string{jobs.KindRetention, jobs.KindDigest, jobs.KindRefreshNightly, jobs.KindReview}, "no meeting brief is emailed"},
-		"mon 10:00,thu 4:30": {[]string{jobs.KindRetention, jobs.KindDigest, jobs.KindRefreshNightly, jobs.KindReview, jobs.KindMeetingBrief}, "mon 10:00, thu 04:30 India time"},
+	for value, want := range map[string]string{
+		"":                   "prepare_meeting covers the last 7 days",
+		"mon 10:00,thu 4:30": "mon 10:00, thu 04:30 India time; prepare_meeting covers the time since the previous one",
 	} {
 		var logs []string
 		cfg, _, err := config.Load(func(k string) string { return map[string]string{jobs.EnvMeetings: value}[k] }, "playable")
@@ -65,10 +57,7 @@ func TestMeetingsConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		describeMeetings(cfg.Meetings, cfg.Zone, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
-		if got := kinds(schedules(cfg.Zone, cfg.Meetings)); strings.Join(got, " ") != strings.Join(want.kinds, " ") {
-			t.Errorf("%q: schedules %v, want %v", value, got, want.kinds)
-		}
-		if len(logs) != 1 || !strings.Contains(logs[0], want.log) {
+		if len(logs) != 1 || !strings.Contains(logs[0], want) {
 			t.Errorf("%q: logs %q", value, logs)
 		}
 	}
@@ -109,6 +98,12 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 		cfg.PublicURL != "https://nomiso.example.com" || cfg.ClientIPHeader != "Nomiso-Client-IP" || len(cfg.Meetings) != 1 {
 		t.Fatalf("upgraded config = %+v", cfg)
 	}
+	// No NOMISO_MAIL_PROVIDER: Resend, detected as before it existed.
+	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	if m, ok := chooseMailer(cfg.Mail, logf).(*mail.Resend); !ok || !cfg.Mail.Detected || m.APIKey != "re_test" ||
+		m.From != "Nomiso <signin@mail.example.com>" {
+		t.Fatalf("mailer = %#v, mail config %+v", m, cfg.Mail)
+	}
 	// No NOMISO_LLM_PROVIDER: the key still means the Claude API, with the
 	// models it had, behind the same caps.
 	brain, err := capLLM(func(k string) string { return live[k] },
@@ -123,7 +118,7 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 	if want := "llm: jobs: extract off: no model (set NOMISO_LLM_MODEL_EXTRACT); place on (anthropic test-model-small); refresh off"; !strings.HasPrefix(logs[len(logs)-1], want) {
 		t.Fatalf("last log = %q, want it to start %q", logs[len(logs)-1], want)
 	}
-	for _, l := range logs {
+	for _, l := range append(logs, fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg)) {
 		if strings.Contains(l, "re_test") || strings.Contains(l, "sk-test") {
 			t.Fatalf("a secret reached the log: %q", l)
 		}
@@ -132,6 +127,54 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 	live["NOMISO_PROFILE"] = "default"
 	if cfg, err = loadConfig(ctx, func(k string) string { return live[k] }, st, func(string, ...any) {}); err != nil || cfg.Org.IsPlayable() || cfg.Zone != time.UTC {
 		t.Fatalf("override: %+v, %v", cfg, err)
+	}
+}
+
+// The configuration decides; the log says which, never with a secret.
+// Disabled sends nothing.
+func TestChooseMailer(t *testing.T) {
+	const key, pw = "re_test-5b9e", "smtp-pw-0d3a"
+	for name, c := range map[string]struct {
+		env  map[string]string
+		want string // type of the result
+		log  string
+	}{
+		"legacy resend": {map[string]string{"RESEND_API_KEY": key, "NOMISO_MAIL_FROM": "signin@example.com", "NOMISO_DEV_MAILDIR": "/tmp/mail"},
+			"*mail.Resend", "mail: Resend (NOMISO_MAIL_PROVIDER is not set"},
+		"legacy dev": {map[string]string{"NOMISO_DEV_MAILDIR": "/tmp/mail"}, "*mail.Dir",
+			"mail: development mode, writing emails to /tmp/mail; never use this on a server (NOMISO_MAIL_PROVIDER is not set"},
+		"legacy nothing": {map[string]string{"RESEND_API_KEY": key}, "mail.Disabled",
+			"mail: disabled, no email is sent, so nobody can sign in (NOMISO_MAIL_PROVIDER is not set"},
+		"resend": {map[string]string{"NOMISO_MAIL_PROVIDER": "resend", "RESEND_API_KEY": key, "NOMISO_MAIL_FROM": "signin@example.com"},
+			"*mail.Resend", "mail: Resend"},
+		"smtp": {map[string]string{"NOMISO_MAIL_PROVIDER": "smtp", "NOMISO_SMTP_HOST": "smtp.example.com", "NOMISO_MAIL_FROM": "signin@example.com",
+			"NOMISO_SMTP_USERNAME": "nomiso", "NOMISO_SMTP_PASSWORD": pw}, "*mail.SMTP", "mail: SMTP via smtp.example.com:587, TLS starttls, AUTH"},
+		"dev": {map[string]string{"NOMISO_MAIL_PROVIDER": "dev", "NOMISO_DEV_MAILDIR": "/tmp/mail"}, "*mail.Dir", "mail: development mode"},
+		"disabled": {map[string]string{"NOMISO_MAIL_PROVIDER": "disabled", "RESEND_API_KEY": key, "NOMISO_MAIL_FROM": "signin@example.com"},
+			"mail.Disabled", "mail: disabled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _, err := config.Load(func(k string) string { return c.env[k] }, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs []string
+			got := chooseMailer(cfg.Mail, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
+			if typ := fmt.Sprintf("%T", got); typ != c.want {
+				t.Fatalf("chose %s, want %s", typ, c.want)
+			}
+			if len(logs) != 1 || !strings.HasPrefix(logs[0], c.log) {
+				t.Fatalf("log = %q, want it to start %q", logs, c.log)
+			}
+			if out := fmt.Sprintf("%s %v %+v %#v", logs, got, got, got); strings.Contains(out, key) || strings.Contains(out, pw) {
+				t.Fatalf("a secret printed: %s", out)
+			}
+			if c.want == "mail.Disabled" {
+				if err := got.Send(context.Background(), mail.Message{To: "ada@example.com"}); !errors.Is(err, mail.ErrNotConfigured) {
+					t.Fatalf("Disabled: err = %v", err)
+				}
+			}
+		})
 	}
 }
 
@@ -300,4 +343,136 @@ func TestCapLLM(t *testing.T) {
 			}
 		})
 	}
+}
+
+// countLLM counts calls by job kind and answers none.
+type countLLM struct{ calls map[llm.JobKind]int }
+
+func (c *countLLM) Complete(_ context.Context, req llm.Request) (json.RawMessage, llm.Usage, error) {
+	c.calls[req.JobKind]++
+	return nil, llm.Usage{}, llm.ErrNotConfigured
+}
+
+// Upgrading a server that emailed digests and meeting briefs (open-source
+// PRD section 4, acceptance 1): jobs of those kinds queued or left running
+// before the upgrade are retired, never run, at every restart; 48 hours
+// with meetings configured enqueue none (only retention, the nightly
+// refresh and review run, none of which sends mail); no LLM call is made
+// for them; other jobs are untouched.
+func TestUpgradeSendsNoDigest(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	// Configured as nomisod is: meetings on Monday and Thursday, both
+	// inside the 48 hours.
+	cfg, _, err := config.Load(func(k string) string {
+		return map[string]string{jobs.EnvMeetings: "mon 10:00, thu 16:00", config.EnvTimezone: "Asia/Kolkata"}[k]
+	}, "")
+	if err != nil || len(cfg.Meetings) != 2 {
+		t.Fatalf("config: %+v, %v", cfg.Meetings, err)
+	}
+	team := cfg.Zone
+	start := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC) // Sunday evening: Mon 10:00 is inside
+	enqueue := func(kind, payload string) int64 {
+		id, err := st.EnqueueJob(ctx, kind, payload, start.Add(-time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	// What the old server left: a queued digest, a brief it was sending
+	// when it stopped, a correction notice, and an ordinary job.
+	old := []int64{enqueue(jobs.KindDigest, `{}`), enqueue(jobs.KindMeetingBrief, `{}`), enqueue(jobs.KindCorrection, `{"entry_id":1}`)}
+	if _, err := st.DB.Exec(`UPDATE jobs SET state = 'running', attempts = 1 WHERE id = ?`, old[1]); err != nil {
+		t.Fatal(err)
+	}
+	retention := enqueue(jobs.KindRetention, `{}`)
+
+	now := start
+	clock := func() time.Time { return now }
+	brain := &countLLM{calls: map[llm.JobKind]int{}}
+	var logs []string
+	logf := func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	queue := &jobs.Queue{Store: st, Now: clock, Logf: logf}
+	registerJobs(queue, st, brain, team, logf)
+	for range 2 { // a second start changes nothing
+		if err := recoverQueue(ctx, st, queue, logf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "3 queued digest") {
+		t.Fatalf("logs %q", logs)
+	}
+	sched := &jobs.Scheduler{Queue: queue, Schedules: schedules(team), Now: clock}
+	for ; now.Before(start.Add(48 * time.Hour)); now = now.Add(5 * time.Minute) {
+		if _, err := sched.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			ran, err := queue.RunOnce(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ran {
+				break
+			}
+		}
+	}
+	for _, id := range old {
+		var state string
+		var attempts int
+		if err := st.DB.QueryRow(`SELECT state, attempts FROM jobs WHERE id = ?`, id).Scan(&state, &attempts); err != nil {
+			t.Fatal(err)
+		}
+		if state != "failed" || (id != old[1] && attempts != 0) {
+			t.Errorf("old job %d: %s after %d attempts", id, state, attempts)
+		}
+	}
+	var retired, retentionRuns int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind IN (?, ?, ?)`, jobs.KindDigest, jobs.KindMeetingBrief,
+		jobs.KindCorrection).Scan(&retired); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind = ? AND state = 'done'`, jobs.KindRetention).Scan(&retentionRuns); err != nil {
+		t.Fatal(err)
+	}
+	if retired != len(old) || retentionRuns < 48 {
+		t.Fatalf("%d digest/brief/correction jobs (want the %d old ones), %d retention runs", retired, len(old), retentionRuns)
+	}
+	// Only jobs that send nothing ran: no handler that holds a mailer is
+	// registered at all.
+	rows, err := st.DB.Query(`SELECT DISTINCT kind FROM jobs WHERE attempts > 0 AND state != 'failed' ORDER BY kind`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			t.Fatal(err)
+		}
+		ran = append(ran, k)
+	}
+	rows.Close()
+	if strings.Join(ran, " ") != strings.Join([]string{jobs.KindRefreshNightly, jobs.KindRetention, jobs.KindReview}, " ") {
+		t.Fatalf("kinds run: %v", ran)
+	}
+	if n := brain.calls[llm.JobKind("digest")]; n != 0 {
+		t.Fatalf("%d digest LLM calls", n)
+	}
+	if mustJobState(t, st, retention) != "done" {
+		t.Fatal("the ordinary job did not run")
+	}
+}
+
+func mustJobState(t *testing.T, st *store.Store, id int64) string {
+	t.Helper()
+	var state string
+	if err := st.DB.QueryRow(`SELECT state FROM jobs WHERE id = ?`, id).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	return state
 }
