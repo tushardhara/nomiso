@@ -97,6 +97,20 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 		cfg.PublicURL != "https://nomiso.example.com" || cfg.ClientIPHeader != "Nomiso-Client-IP" || len(cfg.Meetings) != 1 {
 		t.Fatalf("upgraded config = %+v", cfg)
 	}
+	// No NOMISO_LLM_PROVIDER: the key still means the Claude API, with the
+	// models it had, behind the same caps.
+	brain, err := capLLM(func(k string) string { return live[k] },
+		chooseLLM(func(k string) string { return live[k] }, noUsage{}, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }),
+		noTokens{}, cfg.Zone, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := brain.Next.(*llm.Claude); !ok || c.Config.Models[llm.Place] != "test-model-small" {
+		t.Fatalf("LLM = %#v", brain.Next)
+	}
+	if want := "llm: jobs: extract off: no model (set NOMISO_LLM_MODEL_EXTRACT); place on (anthropic test-model-small); refresh off"; !strings.HasPrefix(logs[len(logs)-1], want) {
+		t.Fatalf("last log = %q, want it to start %q", logs[len(logs)-1], want)
+	}
 	for _, l := range logs {
 		if strings.Contains(l, "re_test") || strings.Contains(l, "sk-test") {
 			t.Fatalf("a secret reached the log: %q", l)
@@ -113,8 +127,9 @@ type noUsage struct{}
 
 func (noUsage) RecordLLMUsage(context.Context, string, string, int64, int64) error { return nil }
 
-// The key decides; the replaying fake only on its explicit flag; otherwise
-// nothing is sent. The log says which, and never shows the key.
+// NOMISO_LLM_PROVIDER decides; unset, the Anthropic key decides as before,
+// then the replaying fake on its explicit flag; otherwise nothing is sent.
+// The log says which, and never shows a key.
 func TestChooseLLM(t *testing.T) {
 	const key = "nomiso-test-api-key-8d27"
 	for name, c := range map[string]struct {
@@ -129,6 +144,22 @@ func TestChooseLLM(t *testing.T) {
 			"llm: development mode, replaying recorded outputs from /tmp/recordings"},
 		"nothing": {map[string]string{"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
 			"llm: ANTHROPIC_API_KEY not set"},
+		// An OpenAI key alone changes nothing: the provider must be named.
+		"OpenAI key alone": {map[string]string{"OPENAI_API_KEY": key, "NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
+			"llm: ANTHROPIC_API_KEY not set and no NOMISO_LLM_PROVIDER"},
+		"openai": {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "OPENAI_API_KEY": key, "ANTHROPIC_API_KEY": key,
+			"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "*llm.OpenAI",
+			"llm: OpenAI API configured (https://api.openai.com/v1); models place=test-model-small; no model for extract"},
+		"openai, local endpoint": {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "NOMISO_LLM_BASE_URL": "http://127.0.0.1:8000/v1/",
+			"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "*llm.OpenAI",
+			"llm: OpenAI API configured (http://127.0.0.1:8000/v1); models place=test-model-small"},
+		"anthropic, named": {map[string]string{"NOMISO_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": key, "OPENAI_API_KEY": key,
+			"NOMISO_LLM_MODEL_REVIEW": "test-model-large"}, "*llm.Claude", "llm: Claude API configured; models review=test-model-large"},
+		"replay, named": {map[string]string{"NOMISO_LLM_PROVIDER": "replay", "NOMISO_DEV_LLM_REPLAY": "/tmp/recordings",
+			"ANTHROPIC_API_KEY": key}, "*llm.Fake", "llm: development mode, replaying recorded outputs from /tmp/recordings"},
+		"disabled despite keys": {map[string]string{"NOMISO_LLM_PROVIDER": "disabled", "ANTHROPIC_API_KEY": key, "OPENAI_API_KEY": key,
+			"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
+			"llm: NOMISO_LLM_PROVIDER=disabled; nothing is sent to a model"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var logs []string
@@ -158,6 +189,45 @@ func TestChooseLLM(t *testing.T) {
 	}
 }
 
+// Provider settings that do not check out stop start-up with an error that
+// names the variable: chooseLLM gives Disabled, and capLLM, reading the same
+// settings, fails.
+func TestBadLLMSettingsStopStartUp(t *testing.T) {
+	const key = "nomiso-test-api-key-51f0"
+	model := "test-model-small"
+	for name, c := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"unknown provider":       {map[string]string{"NOMISO_LLM_PROVIDER": "openia"}, "NOMISO_LLM_PROVIDER"},
+		"openai without key":     {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "ANTHROPIC_API_KEY": key, "NOMISO_LLM_MODEL_PLACE": model}, "OPENAI_API_KEY"},
+		"anthropic without key":  {map[string]string{"NOMISO_LLM_PROVIDER": "anthropic", "OPENAI_API_KEY": key, "NOMISO_LLM_MODEL_PLACE": model}, "ANTHROPIC_API_KEY"},
+		"named without a model":  {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "OPENAI_API_KEY": key}, "NOMISO_LLM_MODEL_<KIND>"},
+		"replay without dir":     {map[string]string{"NOMISO_LLM_PROVIDER": "replay"}, "NOMISO_DEV_LLM_REPLAY"},
+		"not yet":                {map[string]string{"NOMISO_LLM_PROVIDER": "gemini", "NOMISO_LLM_MODEL_PLACE": model}, "not supported"},
+		"remote http endpoint":   {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "NOMISO_LLM_BASE_URL": "http://llm.example.com/v1", "NOMISO_LLM_MODEL_PLACE": model}, "NOMISO_LLM_BASE_URL"},
+		"endpoint for anthropic": {map[string]string{"ANTHROPIC_API_KEY": key, "NOMISO_LLM_BASE_URL": "https://llm.example.com/v1"}, "NOMISO_LLM_BASE_URL"},
+		"endpoint when hosted": {map[string]string{"NOMISO_HOSTED": "1", "NOMISO_LLM_PROVIDER": "openai", "OPENAI_API_KEY": key,
+			"NOMISO_LLM_BASE_URL": "https://llm.example.com/v1", "NOMISO_LLM_MODEL_PLACE": model}, "NOMISO_HOSTED"},
+		"hosted typo": {map[string]string{"NOMISO_HOSTED": "yes please"}, "NOMISO_HOSTED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			getenv := func(k string) string { return c.env[k] }
+			var logs []string
+			if got := chooseLLM(getenv, noUsage{}, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }); fmt.Sprintf("%T", got) != "llm.Disabled" || len(logs) != 0 {
+				t.Fatalf("chose %T, logged %q", got, logs)
+			}
+			_, err := capLLM(getenv, llm.Disabled{}, noTokens{}, time.UTC, func(string, ...any) {})
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want it to name %s", err, c.want)
+			}
+			if strings.Contains(err.Error(), key) {
+				t.Fatalf("key in the error: %v", err)
+			}
+		})
+	}
+}
+
 type noTokens struct{}
 
 func (noTokens) LLMTokensSince(context.Context, time.Time) (map[string]int64, error) { return nil, nil }
@@ -176,14 +246,17 @@ func TestCapLLM(t *testing.T) {
 	}{
 		"defaults": {env: nil, logs: []string{
 			"llm: daily token cap 300000 (the default; set NOMISO_LLM_DAILY_TOKENS), per Asia/Kolkata day; no per-kind caps; " +
-				"no prices (NOMISO_LLM_PRICES unset), so `nomisod admin usage` shows tokens without cost"}},
+				"no prices (NOMISO_LLM_PRICES unset), so `nomisod admin usage` shows tokens without cost",
+			"llm: jobs: all off: no provider (set NOMISO_LLM_PROVIDER)"}},
 		"set": {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS": "400000", "NOMISO_LLM_DAILY_TOKENS_REVIEW": "40000",
 			"NOMISO_LLM_PRICES": "test-model-small=0.10/0.50; test-model-large=2/10"}, logs: []string{
 			"llm: daily token cap 400000, per Asia/Kolkata day; per kind: review 40000; " +
-				"prices for test-model-large, test-model-small (from NOMISO_LLM_PRICES)"}},
+				"prices for test-model-large, test-model-small (from NOMISO_LLM_PRICES)",
+			"llm: jobs: all off"}},
 		"too small": {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS_PLACE": "5000"}, logs: []string{
 			"llm: daily token cap 300000 (the default; set NOMISO_LLM_DAILY_TOKENS), per Asia/Kolkata day; per kind: place 5000; no prices",
-			"llm: warning: the place token cap 5000 is below one call's default allowance (17000)"}},
+			"llm: warning: the place token cap 5000 is below one call's default allowance (17000)",
+			"llm: jobs: all off"}},
 		"bad cap":    {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS": "unlimited"}, err: "NOMISO_LLM_DAILY_TOKENS"},
 		"bad kind":   {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS_DIGEST": "0"}, err: "NOMISO_LLM_DAILY_TOKENS_DIGEST"},
 		"bad prices": {env: map[string]string{"NOMISO_LLM_PRICES": "test-model-small"}, err: "NOMISO_LLM_PRICES"},
