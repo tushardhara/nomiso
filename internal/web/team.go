@@ -298,7 +298,7 @@ var _ = template.Must(pages.New("team").Parse(`{{define "segments"}}{{range .}}{
 
 <h2>5. What decisions are needed?</h2>
 <h3>Proposed decisions</h3>
-<p class="note">A proposed decision is not decided until a founder confirms it.</p>
+<p class="note">A proposed decision is not decided until a {{.Org.Member}} confirms it.</p>
 {{range .Proposed}}<div class="item"><h3>{{template "teamentry" .}}</h3>
 <div class="meta">{{template "kindtags" .}}{{.Author}} · {{.When}}</div>
 <form class="inline" method="post" action="/entries/{{.ID}}/confirm"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Confirm decision #{{.ID}}</button></form>

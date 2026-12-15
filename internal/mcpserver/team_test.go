@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -287,7 +288,7 @@ func TestTeamContextSizeCap(t *testing.T) {
 // get_team_context, and search_brain's description points to it.
 func TestInstructionsNameTeamContext(t *testing.T) {
 	for _, name := range []string{ModeAsk, ModeAsked} {
-		m, _ := ModeFor(name)
+		m, _ := ModeFor(name, org.Org{})
 		if !strings.Contains(m.Instructions, `"what is the team working on?" or "what is a teammate doing?", call `) ||
 			!strings.Contains(m.Instructions, "get_team_context") || !strings.Contains(m.Search, "get_team_context") ||
 			!strings.Contains(m.Team, `"what is <teammate> doing?"`) {

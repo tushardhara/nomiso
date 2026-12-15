@@ -9,19 +9,20 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
-	_ "time/tzdata" // load Asia/Kolkata without the host's zone files (see jobs.TeamZone)
+	_ "time/tzdata" // load NOMISO_TIMEZONE without the host's zone files
 
 	"github.com/tushardhara/nomiso/internal/admin"
 	"github.com/tushardhara/nomiso/internal/api"
+	"github.com/tushardhara/nomiso/internal/config"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/mcpserver"
 	"github.com/tushardhara/nomiso/internal/oauth"
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/server"
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
@@ -36,32 +37,44 @@ func main() {
 
 	listen := flag.String("listen", ":8080", "address to listen on")
 	dbPath := flag.String("db", admin.DefaultDB(), "database file ($NOMISO_DB)")
-	publicURL := flag.String("public-url", envOr("NOMISO_PUBLIC_URL", "http://localhost:8080"),
-		"the URL people reach the server at, no trailing slash ($NOMISO_PUBLIC_URL)")
+	publicURL := flag.String("public-url", "", "the URL people reach the server at, no trailing slash (default $NOMISO_PUBLIC_URL, else "+config.DefaultPublicURL+")")
 	flag.Parse()
-	*publicURL = strings.TrimRight(*publicURL, "/")
-
-	// The digest and the token caps run on Asia/Kolkata time; fail now, not
-	// at 20:00.
-	team, err := time.LoadLocation(jobs.TeamZone)
-	if err != nil {
-		log.Fatal(err)
+	getenv := os.Getenv
+	if *publicURL != "" {
+		getenv = func(k string) string {
+			if k == config.EnvPublicURL {
+				return *publicURL
+			}
+			return os.Getenv(k)
+		}
 	}
 
 	// Opening applies pending migrations, so a bad schema stops the server
-	// before it listens. A withdrawal renders a stored digest or brief that
-	// listed the entry again, as the template (PRD 10.5 step 4).
-	st, err := store.Open(context.Background(), *dbPath, store.WithDigestRender(jobs.CorrectedDigestRender(team)))
+	// before it listens.
+	st, err := store.Open(context.Background(), *dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer st.Close()
 
+	// The configuration (internal/config), validated before anything
+	// listens: a value that does not parse stops start-up. The profile comes
+	// from NOMISO_PROFILE or else the upgrade marker in the database.
+	cfg, err := loadConfig(context.Background(), getenv, st, log.Printf)
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+	team := cfg.Zone
+	// A withdrawal renders a stored digest or brief that listed the entry
+	// again, as the template (PRD 10.5 step 4).
+	st.SetDigestRender(jobs.CorrectedDigestRender(team))
+
 	// One mailer for sign-in mail and the digest.
 	mailer := chooseMailer()
-	signins := &signin.Handler{Store: st, Mailer: mailer, PublicURL: *publicURL, FormAction: oauth.RedirectSources}
-	clientIP := chooseClientIP(os.Getenv("NOMISO_CLIENT_IP_HEADER"), log.Printf)
-	auth, err := oauth.New(oauth.Config{Store: st, PublicURL: *publicURL, SignIn: signins, ClientIP: clientIP})
+	signins := &signin.Handler{Store: st, Mailer: mailer, PublicURL: cfg.PublicURL, FormAction: oauth.RedirectSources}
+	clientIP := chooseClientIP(cfg.ClientIPHeader, log.Printf)
+	auth, err := oauth.New(oauth.Config{Store: st, PublicURL: cfg.PublicURL, SignIn: signins, ClientIP: clientIP})
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
@@ -79,29 +92,21 @@ func main() {
 	}
 
 	// The team's meetings (PRD 14; NOMISO_MEETINGS): a brief is emailed 30
-	// minutes before each. A value that does not parse stops start-up.
-	meetings, err := chooseMeetings(os.Getenv, log.Printf)
-	if err != nil {
-		st.Close()
-		log.Fatal(err)
-	}
+	// minutes before each.
+	meetings := cfg.Meetings
+	describeMeetings(meetings, team, log.Printf)
 
 	// The MCP endpoint (PRD sections 5 and 8). The capture mode decides what
 	// assistants are told about saving: "ask" (the default) or "asked".
-	mode, err := mcpserver.ModeFor(os.Getenv(mcpserver.EnvCaptureMode))
-	if err != nil {
-		st.Close()
-		log.Fatal(err)
-	}
-	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: *publicURL,
-		Mode: mode.Name, Zone: team, Meetings: meetings})
+	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: cfg.PublicURL,
+		Mode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Meetings: meetings})
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
 	}
 	// My page, the paste box, About and sign-out (PRD section 13).
-	pages := web.New(web.Config{Store: st, Sessions: signins, PublicURL: *publicURL, LLM: brain,
-		CaptureMode: mode.Name, Zone: team, Logf: log.Printf})
+	pages := web.New(web.Config{Store: st, Sessions: signins, PublicURL: cfg.PublicURL, LLM: brain,
+		CaptureMode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Logf: log.Printf})
 	queue := &jobs.Queue{Store: st}
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, log.Printf))
 	// The daily digest and the meeting brief (PRD 14), written by the LLM
@@ -202,18 +207,31 @@ func schedules(team *time.Location, meetings jobs.Meetings) []jobs.Schedule {
 	return s
 }
 
-// chooseMeetings reads NOMISO_MEETINGS and says at start-up what it means.
-func chooseMeetings(getenv func(string) string, logf func(string, ...any)) (jobs.Meetings, error) {
-	ms, err := jobs.ParseMeetings(getenv(jobs.EnvMeetings))
+// loadConfig reads the configuration with the database's profile marker and
+// logs what it means and any warning.
+func loadConfig(ctx context.Context, getenv func(string) string, st *store.Store, logf func(string, ...any)) (config.Config, error) {
+	stored, err := st.InstallSetting(ctx, store.SettingProfile)
 	if err != nil {
-		return nil, err
+		return config.Config{}, err
 	}
+	cfg, warnings, err := config.Load(getenv, stored)
+	if err != nil {
+		return config.Config{}, err
+	}
+	logf("%s", cfg.Describe())
+	for _, w := range warnings {
+		logf("config: warning: %s", w)
+	}
+	return cfg, nil
+}
+
+// describeMeetings says at start-up what NOMISO_MEETINGS means.
+func describeMeetings(ms jobs.Meetings, zone *time.Location, logf func(string, ...any)) {
 	if len(ms) == 0 {
 		logf("meetings: %s is not set; no meeting brief is emailed, and prepare_meeting builds one when asked", jobs.EnvMeetings)
-		return nil, nil
+		return
 	}
-	logf("meetings: %s India time; the brief is emailed %s before each", ms, jobs.MeetingBriefLead)
-	return ms, nil
+	logf("meetings: %s %s; the brief is emailed %s before each", ms, org.ZoneLabel(zone), jobs.MeetingBriefLead)
 }
 
 // chooseClientIP picks how the per-IP OAuth limits find the client address.
@@ -228,13 +246,6 @@ func chooseClientIP(header string, logf func(string, ...any)) func(*http.Request
 		"behind a reverse proxy every request shares the proxy's address and the per-IP limits act server-wide " +
 		"(behind Caddy, set NOMISO_CLIENT_IP_HEADER=X-Forwarded-For)")
 	return oauth.RemoteIP
-}
-
-func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
 }
 
 // chooseMailer picks how email (sign-in and digest) goes out:

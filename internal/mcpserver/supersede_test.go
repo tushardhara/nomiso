@@ -122,7 +122,7 @@ func TestSupersedeDecisionDraftAndUnplaced(t *testing.T) {
 	}
 	jobs := len(e.placeJobs())
 	out := ok[CorrectOutput](t, ada, "correct_entry", map[string]any{"entry_id": dec, "mode": "supersede", "title": "Ship offline in April"})
-	if out.SupersededBy == 0 || !out.ProposedDecision || !strings.Contains(out.Note, "proposed decision until a founder confirms") || out.Thread != nil {
+	if out.SupersededBy == 0 || !out.ProposedDecision || !strings.Contains(out.Note, "proposed decision until a teammate confirms") || out.Thread != nil {
 		t.Fatalf("supersede decision = %+v", out)
 	}
 	if r := e.row(dec); r.ConfirmedBy == nil {

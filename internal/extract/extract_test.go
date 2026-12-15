@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/org"
 )
 
 type noUsage struct{}
@@ -43,7 +44,7 @@ func TestChatOnlyInDataBlock(t *testing.T) {
 	c := &llm.Claude{Config: llm.Config{APIKey: "test-key", Models: map[llm.JobKind]string{llm.Extract: "test-model-small"}},
 		Usage: noUsage{}, BaseURL: srv.URL}
 
-	items, err := Run(context.Background(), c, chat)
+	items, err := Run(context.Background(), c, chat, org.Org{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestChatOnlyInDataBlock(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	system, _ := body["system"].(string)
-	if !strings.HasPrefix(system, Prompt) {
+	if !strings.HasPrefix(system, PromptFor(org.Org{})) {
 		t.Fatalf("system prompt does not start with the extraction prompt: %q", system)
 	}
 	for _, part := range []string{"made-up beta", "admin password", "41%"} {
@@ -122,7 +123,7 @@ func TestRunChecksTheAnswer(t *testing.T) {
 		"bare array":      {`[` + ok + `]`, 0, true},
 		"missing detail":  {`{"items":[{"kind":"finding","evidence":"tested","title":"t","body":"b"}]}`, 0, true},
 	} {
-		items, err := Run(ctx, fakeWith(t, tc.answer), chat)
+		items, err := Run(ctx, fakeWith(t, tc.answer), chat, org.Org{})
 		if tc.bad {
 			if !errors.Is(err, llm.ErrBadOutput) {
 				t.Errorf("%s: err = %v, want a rejected output", name, err)
@@ -136,11 +137,11 @@ func TestRunChecksTheAnswer(t *testing.T) {
 }
 
 func TestRunWithoutAModel(t *testing.T) {
-	if _, err := Run(context.Background(), llm.Disabled{}, chat); !errors.Is(err, llm.ErrNotConfigured) {
+	if _, err := Run(context.Background(), llm.Disabled{}, chat, org.Org{}); !errors.Is(err, llm.ErrNotConfigured) {
 		t.Fatalf("disabled: %v", err)
 	}
 	c := &llm.Claude{Config: llm.Config{APIKey: "test-key"}, Usage: noUsage{}, BaseURL: "http://127.0.0.1:1"}
-	if _, err := Run(context.Background(), c, chat); !errors.Is(err, llm.ErrNoModel) {
+	if _, err := Run(context.Background(), c, chat, org.Org{}); !errors.Is(err, llm.ErrNoModel) {
 		t.Fatalf("no extract model: %v", err)
 	}
 }

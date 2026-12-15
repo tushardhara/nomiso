@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/tushardhara/nomiso/internal/org"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -44,4 +46,5 @@ func golden(t *testing.T, path string, got []byte) {
 }
 
 // playableConfig selects the Playable profile.
-func playableConfig(*Config) {}
+// The golden files were written with the default zone, UTC.
+func playableConfig(c *Config) { c.Org = org.Playable }

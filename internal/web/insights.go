@@ -190,5 +190,5 @@ var _ = template.Must(pages.New("insights").Parse(`{{template "head" .}}
 <form class="inline" method="post" action="/insights/{{.ID}}/useful"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Useful</button></form>
 <form class="inline" method="post" action="/insights/{{.ID}}/not-useful"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Not useful</button></form>
 <form class="inline" method="post" action="/insights/{{.ID}}/dismiss"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Dismiss</button></form>
-</div>{{else}}<p>No open insights. Review runs every night at 02:00 India time.</p>{{end}}
+</div>{{else}}<p>No open insights. Review runs every night at 02:00 {{.Zone}}.</p>{{end}}
 {{template "foot"}}`))

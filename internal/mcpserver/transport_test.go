@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tushardhara/nomiso/internal/org"
 )
 
 // The instructions each mode serves are PRD Appendix A, word for word.
@@ -20,7 +22,7 @@ func TestInstructionsMatchPRD(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{ModeAsk, ModeAsked} {
-		m, _ := ModeFor(name)
+		m, _ := ModeFor(name, org.Playable)
 		if !strings.Contains(string(prd), "> "+m.Instructions+"\n") {
 			t.Errorf("mode %s: instructions are not in PRD Appendix A as written", name)
 		}
@@ -43,7 +45,7 @@ func TestRoundTripStatelessJSON(t *testing.T) {
 		t.Fatalf("stateless server issued a session id %q", sid)
 	}
 	result, _ := init["result"].(map[string]any)
-	ask, _ := ModeFor(ModeAsk)
+	ask, _ := ModeFor(ModeAsk, org.Org{})
 	if result["instructions"] != ask.Instructions {
 		t.Fatalf("initialize instructions = %v, want the ask-mode text", result["instructions"])
 	}
@@ -79,7 +81,7 @@ func TestRoundTripStatelessJSON(t *testing.T) {
 func TestSDKClientBothEras(t *testing.T) {
 	e := newEnv(t, "")
 	tok := e.connect("ada", "read write")
-	ask, _ := ModeFor(ModeAsk)
+	ask, _ := ModeFor(ModeAsk, org.Org{})
 	// The SDK's latest version (2026-07-28) uses server/discover; an older
 	// one uses initialize. Both get the ask-mode instructions by default.
 	for _, v := range []string{"", "2025-11-25"} {
@@ -191,7 +193,7 @@ func TestSchemaFollowsMode(t *testing.T) {
 	}{{"", false}, {ModeAsk, false}, {ModeAsked, true}} {
 		e := newEnv(t, c.mode)
 		cs := e.session(e.connect("ada", "read write"), "")
-		m, _ := ModeFor(c.mode)
+		m, _ := ModeFor(c.mode, org.Org{})
 		if cs.InitializeResult().Instructions != m.Instructions {
 			t.Fatalf("mode %q: wrong instructions", c.mode)
 		}
@@ -223,7 +225,7 @@ func TestSchemaFollowsMode(t *testing.T) {
 			}
 		}
 	}
-	if _, err := ModeFor("bogus"); err == nil {
+	if _, err := ModeFor("bogus", org.Org{}); err == nil {
 		t.Fatal("unknown mode accepted")
 	}
 }

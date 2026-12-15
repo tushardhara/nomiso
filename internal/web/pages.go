@@ -3,6 +3,9 @@ package web
 import (
 	"html/template"
 	"net/http"
+	"time"
+
+	"github.com/tushardhara/nomiso/internal/org"
 )
 
 // base is what every page's layout needs.
@@ -10,6 +13,8 @@ type base struct {
 	Title  string
 	Person string // the signed-in person's name, or ""
 	CSRF   string // for the sign-out form
+	Org    org.Org
+	Zone   string // the team's zone after a clock time, such as "UTC" (org.ZoneLabel)
 }
 
 var pages = template.Must(template.New("pages").Parse(`
@@ -53,7 +58,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 {{if .Older}}<p class="note">It had replaced entry #{{.Older}}, which is no longer marked as replaced and reads as current again. Withdraw that one too if it should go.</p>{{end}}
 {{if .Offer}}<p class="note">Entry #{{.Offer}} was in a digest already emailed to the team. Emails cannot be recalled. You can send everyone a one-line notice that it was withdrawn: its number and the digest's date, nothing of its text.</p>
 <form method="post" action="/entries/{{.Offer}}/correction"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Email the correction notice</button></form>{{end}}
-<p>Everything you share is visible to all three founders. <a href="/paste">Paste a chat</a> to share items from it. See what the team knows, topic by topic, in the <a href="/threads">research threads</a>.</p>
+<p>Everything you share is visible to {{.Org.Everyone}}. <a href="/paste">Paste a chat</a> to share items from it. See what the team knows, topic by topic, in the <a href="/threads">research threads</a>.</p>
 
 <h2>Capture status</h2>
 {{if .Captures}}<p class="note">Your last capture from each source, as the team sees it in the digest:</p>
@@ -143,7 +148,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 {{if $it.Problem}}<p class="err">{{$it.Problem}}</p>{{end}}
 <label for="kind_{{$it.Index}}">Kind</label><select id="kind_{{$it.Index}}" name="kind_{{$it.Index}}">{{range $.Kinds}}<option{{if eq . $it.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
 <label for="evidence_{{$it.Index}}">Evidence</label><select id="evidence_{{$it.Index}}" name="evidence_{{$it.Index}}">{{range $.Evidences}}<option{{if eq . $it.Evidence}} selected{{end}}>{{.}}</option>{{end}}</select>
-{{if eq $it.Kind "decision"}}<p class="note">A decision is shared as a proposed decision until a founder confirms it.</p>{{end}}
+{{if eq $it.Kind "decision"}}<p class="note">A decision is shared as a proposed decision until a {{$.Org.Member}} confirms it.</p>{{end}}
 <label for="title_{{$it.Index}}">Title (at most {{$.MaxTitle}} characters)</label><input type="text" id="title_{{$it.Index}}" name="title_{{$it.Index}}" value="{{$it.Title}}">
 <label for="body_{{$it.Index}}">Body (at most {{$.MaxBody}} characters)</label><textarea id="body_{{$it.Index}}" name="body_{{$it.Index}}" rows="4">{{$it.Body}}</textarea>
 <label for="detail_{{$it.Index}}">Detail (optional, at most {{$.MaxDetail}} characters)</label><textarea id="detail_{{$it.Index}}" name="detail_{{$it.Index}}" rows="3">{{$it.Detail}}</textarea>
@@ -162,10 +167,10 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 
 {{define "about"}}{{template "head" .}}
 <h1>About Nōmiso</h1>
-<p>Nōmiso is the shared research memory of the three Playable founders. It keeps findings, hypotheses, experiment results, proposed decisions and open questions from your AI chats and coding sessions, so the team knows what everyone has learned.</p>
+<p>Nōmiso is the shared research memory of {{if .Org.IsPlayable}}the three Playable founders{{else}}{{.Org.Team}}{{end}}. It keeps findings, hypotheses, experiment results, proposed decisions and open questions from your AI chats and coding sessions, so the team knows what everyone has learned.</p>
 
 <h2>Who sees what</h2>
-<p><strong>Everything shared is visible to all three founders.</strong> Nothing shared is private within the team. Each entry shows who shared it and when.</p>
+<p><strong>Everything shared is visible to {{.Org.Everyone}}.</strong> Nothing shared is private within the team. Each entry shows who shared it and when.</p>
 <p>A draft is visible only to its author, and is never sent to a language model. Drafts come only from saves nobody asked for (in the <code>asked</code> capture mode) and from repo hooks installed for review. A timer never shares a draft: it is deleted after 14 days unless its author shares it from My page.</p>
 
 <h2>How things get in</h2>
@@ -212,5 +217,9 @@ func (h *Handler) messageFor(w http.ResponseWriter, r request, status int, title
 }
 
 func (r request) base(title string) base {
-	return base{Title: title, Person: r.person.Name, CSRF: r.csrf}
+	zone := r.zone
+	if zone == nil {
+		zone = time.UTC
+	}
+	return base{Title: title, Person: r.person.Name, CSRF: r.csrf, Org: r.org, Zone: org.ZoneLabel(zone)}
 }

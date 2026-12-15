@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -243,9 +244,9 @@ var flows = []flow{
 
 // about is public: what Nōmiso stores, who sees what, and how to withdraw.
 func (h *Handler) about(w http.ResponseWriter, r *http.Request) {
-	b := base{Title: "About"}
+	b := base{Title: "About", Org: h.cfg.Org, Zone: org.ZoneLabel(h.cfg.Zone)}
 	if p, ok := h.cfg.Sessions.SessionPerson(r); ok {
-		b = request{Request: r, person: p, csrf: csrfToken(r)}.base("About")
+		b = request{Request: r, person: p, csrf: csrfToken(r), org: h.cfg.Org, zone: h.cfg.Zone}.base("About")
 	}
 	mode := h.cfg.CaptureMode
 	if mode == "" {

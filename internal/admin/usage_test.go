@@ -27,7 +27,13 @@ func runUsage(t *testing.T, db string, env map[string]string, args ...string) (i
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code := runWith(context.Background(), append([]string{"-db", db, "usage"}, args...), &out, &errOut,
-		func() time.Time { return usageNow }, func(k string) string { return env[k] })
+		func() time.Time { return usageNow }, func(k string) string {
+			// The team's zone is configuration; these reports are in India time.
+			if v, ok := env[k]; ok || k != "NOMISO_TIMEZONE" {
+				return v
+			}
+			return "Asia/Kolkata"
+		})
 	return code, out.String(), errOut.String()
 }
 

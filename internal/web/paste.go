@@ -110,7 +110,7 @@ func (h *Handler) paste(w http.ResponseWriter, r request) {
 		}
 	}()
 	ctx, cancel := context.WithTimeout(r.Context(), h.cfg.ExtractTimeout)
-	items, runErr := extract.Run(ctx, h.cfg.LLM, chat)
+	items, runErr := extract.Run(ctx, h.cfg.LLM, chat, h.cfg.Org)
 	cancel()
 	h.clearRawText(r, id)
 	cleared = true

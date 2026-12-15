@@ -9,7 +9,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -35,11 +34,13 @@ func usageCmd(ctx context.Context, dbPath string, args []string, stdout, stderr 
 		return 2
 	}
 
-	zone, err := time.LoadLocation(jobs.TeamZone)
+	s, cfg, err := openConfigured(ctx, dbPath, getenv)
 	if err != nil {
-		return fail(stderr, err)
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
-	caps, err := llm.CapsFromEnv(getenv, zone)
+	defer s.Close()
+	caps, err := llm.CapsFromEnv(getenv, cfg.Zone)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -47,12 +48,6 @@ func usageCmd(ctx context.Context, dbPath string, args []string, stdout, stderr 
 	if err != nil {
 		return fail(stderr, err)
 	}
-	s, err := openStore(ctx, dbPath)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	defer s.Close()
 
 	end := now()
 	today, _ := caps.Day(end)
@@ -69,7 +64,7 @@ func usageCmd(ctx context.Context, dbPath string, args []string, stdout, stderr 
 		}
 		urows = append(urows, llm.UsageRow{JobKind: r.JobKind, Model: r.Model, InTokens: r.InTokens, OutTokens: r.OutTokens, Created: created})
 	}
-	writeUsage(stdout, llm.Summarize(urows, prices, zone), caps, prices, *days, since, end.In(zone))
+	writeUsage(stdout, llm.Summarize(urows, prices, cfg.Zone), caps, prices, *days, since, end.In(cfg.Zone))
 	return 0
 }
 

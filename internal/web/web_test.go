@@ -22,6 +22,7 @@ import (
 
 	"github.com/tushardhara/nomiso/internal/extract"
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -194,7 +195,7 @@ func chat(t *testing.T, name string) string {
 // proposals are what the preview shows for a chat: the recorded answer.
 func proposals(t *testing.T, text string) []extract.Item {
 	t.Helper()
-	items, err := extract.Run(context.Background(), &llm.Fake{Dir: "testdata/recordings", Usage: nopUsage{}}, extract.Normalize(text))
+	items, err := extract.Run(context.Background(), &llm.Fake{Dir: "testdata/recordings", Usage: nopUsage{}}, extract.Normalize(text), org.Org{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -790,7 +791,7 @@ func TestAboutIsPublic(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"Everything shared is visible to all three founders", "Withdrawing", "Share this chat with Nōmiso? (yes / no)",
+	for _, want := range []string{"Everything shared is visible to everyone on the team", "the shared research memory of your team", "Withdrawing", "Share this chat with Nōmiso? (yes / no)",
 		`<code>ask</code> capture mode`, "Sign in"} {
 		if !strings.Contains(body, html.EscapeString(want)) && !strings.Contains(body, want) {
 			t.Errorf("About lacks %q", want)
