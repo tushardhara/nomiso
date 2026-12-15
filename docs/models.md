@@ -17,7 +17,12 @@ unverified.
 | `place` | Puts a newly shared entry in a thread, or starts one, and proposes links | The entry is saved and searchable, but stays unplaced. |
 | `refresh` | Rewrites a thread's cited understanding when its entries change | The thread keeps its last understanding, which may be none. |
 | `review` | Nightly: finds overlaps, conflicts and gaps across threads | No insights. |
-| `digest` | Writes the daily digest and the meeting brief | Both go out as the template, labelled "no LLM is configured for it". |
+
+The `digest` job kind is retired: nomisod no longer writes or emails a daily
+digest or a meeting brief, and no model is needed for them.
+`NOMISO_LLM_MODEL_DIGEST` and `NOMISO_LLM_DAILY_TOKENS_DIGEST` are not read;
+if still set, nomisod logs a warning at start-up. Usage rows of kind `digest`
+recorded before still show in `nomisod admin usage`.
 
 These need no model and never call one: capture (`sync_research`, the CLI),
 search (`search_brain`), team context (`get_team_context`), threads
@@ -94,7 +99,6 @@ drafts or withdrawn entries. The inputs are:
 - `place`: the new entry (title, body, detail, the assistant's thread hint), the open threads (title, objective, understanding) and the best-matching shared entries (title, body).
 - `refresh`: a thread's objective, its shared entries (each detail cut short), its previous understanding and the links between those entries.
 - `review`: the titles and the start of the bodies of shared entries in threads, without their detail.
-- `digest`: the period's shared entries, their threads' understandings, the links and open insights that touch them, and the titles of the earlier entries these cite.
 
 By provider, as each documents it (checked 15 Dec 2026; check again before
 relying on it):
