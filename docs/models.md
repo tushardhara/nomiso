@@ -4,10 +4,15 @@ nomisod runs a few background jobs on a language model. Everything else works
 without one. This page covers which provider to pick, what to set, what each
 provider is sent and what caps the spend.
 
-Nothing here has been checked against a live model. The adapters are tested
-against recorded API shapes (`internal/llm/*_test.go`) and not against real
-answers. Answer quality, latency and cost with any provider and model are
-unverified.
+The adapters are tested against recorded API shapes (`internal/llm/*_test.go`),
+not against real answers. There has been one live check. On 15 Dec 2026, job
+`extract` ran through the Ollama adapter on one fictional chat with a 1.5B
+local model (`TestLiveOllamaExtract`). All 4 runs passed the schema check,
+taking 1.5–3.1 s each with about 460 input and 110–230 output tokens. The
+content was uneven: one answer got the arithmetic wrong, and the evidence
+labels varied between runs. That shows the wiring works, not that the
+answers are good. Claude, OpenAI and Gemini have not been called live.
+Answer quality, latency and cost with any of them are unverified.
 
 ## What needs a model
 
