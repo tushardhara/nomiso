@@ -64,6 +64,22 @@ async function test(browser) {
   assert.match(await fallback.textContent("#report"), /#41/);
   await fallback.close();
 
+  const direct = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  });
+  await direct.goto(pathToFileURL("site/index.html").href + "#records");
+  await direct.click("#exchange");
+  await direct.waitForSelector("#replay", { timeout: 15000 });
+  await direct.click("#replay");
+  await direct.click("#exchange");
+  await direct.click(".crew button:last-child");
+  assert.match(await direct.textContent(".readout h2"), /Kenji/);
+  assert.equal(
+    await direct.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  await direct.close();
+
   for (const reducedMotion of ["reduce", "no-preference"]) {
     const page = await browser.newPage({ reducedMotion });
     const errors = [];
@@ -106,16 +122,24 @@ async function test(browser) {
       assert.match(await page.textContent("#goal"), new RegExp("#" + id));
       await page.click("#go");
     }
-    await page.click("#morph");
+    assert.ok(await page.isVisible("#records"));
     assert.equal(await page.isVisible("#stops"), false);
-    await page.click("#morph");
-    await page.click('#stops [data-person="1"]');
-    assert.match(await page.textContent("#chapter"), /#57/);
-    await page.click("#go");
+    await page.click("#exchange");
+    for (const [i, id] of [41, 57, 63].entries()) {
+      await page.locator(".aerials button").nth(i).click();
+      assert.equal(
+        await page.locator(".crew button").nth(i).getAttribute("aria-pressed"),
+        "true",
+      );
+      assert.match(await page.textContent(".readout h2"), /next step/);
+      await page.click("#compare");
+      assert.match(await page.textContent(".readout h2"), new RegExp("#" + id));
+      await page.click("#compare");
+    }
     await page.click("#return");
     assert.equal(await page.locator("#stops .saved").count(), 3);
     await page.click("#go");
-    await page.click("#go");
+    await page.click("#exchange");
     assert.equal(new URL(page.url()).hash, "#threads");
     await page.evaluate(() =>
       document.querySelector("#top").scrollIntoView({ behavior: "instant" }),

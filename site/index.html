@@ -32,7 +32,28 @@
     </div>
     <button class="btn launch" id="go"></button>
   </div>
-  <button id="morph" hidden>Form brain ✦</button>
+  <section id="records" hidden aria-label="Records room">
+    <div class="aerials" aria-hidden="true">
+      <button tabindex="-1" title="Mira"></button>
+      <button tabindex="-1" title="Tomás"></button>
+      <button tabindex="-1" title="Kenji"></button>
+    </div>
+    <div class="console">
+      <div class="crew" aria-label="Select a teammate">
+        <button data-person="0">Mira</button>
+        <button data-person="1">Tomás</button>
+        <button data-person="2">Kenji</button>
+      </div>
+      <div class="readout" aria-live="polite">
+        <small></small><h2></h2><p></p>
+      </div>
+      <div class="lever">
+        <button class="btn launch" id="exchange">Sync all three</button>
+        <button id="replay" hidden>Replay sync</button>
+        <button id="compare">Before sync</button>
+      </div>
+    </div>
+  </section>
   <button id="return" hidden>↶ Map</button>
 </section>
 <header id="top">
@@ -73,8 +94,9 @@
   <img loading="lazy" width="1536" height="1024" src="assets/scientist.webp" alt="Dr. Vegapunk beside a brain blueprint in his island lab">
   <div class="name-copy">
     <h2 id="name-title">Our own Punk Records</h2>
-    <p><span lang="ja">脳みそ</span> (nōmiso) is everyday Japanese for brains. We borrowed the idea from Dr. Vegapunk in <cite>One Piece</cite>. Thanks to the Brain-Brain Fruit, his brain grows with everything he learns. He keeps it in Punk Records, where his satellites can share what they discover.</p>
+    <p><span lang="ja">脳みそ</span> (nōmiso) is everyday Japanese for brains. We borrowed the idea from Dr. Vegapunk in <cite>One Piece</cite>. Thanks to the Brain-Brain Fruit, his brain grows with everything he learns. He keeps his brain in Punk Records. Once a day, his six satellites sync their separate experiences with it. Each can draw on what the others learned.</p>
     <p>We’re three founders working in different AI chats. We wanted to share discoveries the same way, with a brain small enough to run on one server.</p>
+    <a class="btn launch visit" href="#records" hidden>Visit the records room →</a>
     <p class="fine">A tribute only. Nōmiso is not affiliated with <cite>One Piece</cite> or its creators.</p>
   </div>
 </section>

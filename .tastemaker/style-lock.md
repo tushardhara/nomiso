@@ -1,6 +1,6 @@
 # Nōmiso landing page
 
-Open with a guided flight between three labs. Carry the crew colors into the interactive particle network. Keep the field guide usable on its own.
+Open with a guided flight between three labs. Carry the three satellite colors into the records chamber. The physical brain stays in place as findings move in and shared context returns to each teammate. Keep the field guide usable on its own.
 
 The island laboratory is a fan tribute to the shared brain in *One Piece*. Keep the science-fiction illustration and the scientist portrait as stills. The Three.js layer supplies the moving satellites and signals. Preserve the dome alignment, the sample flow without WebGL and the reduced motion setting.
 

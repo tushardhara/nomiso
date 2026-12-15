@@ -1,6 +1,6 @@
 import { pod, colors, movePods, orbitTime } from "./satellites.js";
 import { flightPath, fly } from "./route.js";
-import { memory } from "./memory.js";
+import { recordsRoom } from "./memory.js";
 import * as T from "three";
 import { aircraft, island, sea, v, horizon } from "./islands.js";
 
@@ -74,11 +74,24 @@ export function flight() {
     active = false,
     time = 0,
     last = 0;
-  let joined = false,
-    blend = 0;
-  let stars,
+  const records = $("#records"),
+    exchange = $("#exchange"),
+    compare = $("#compare");
+  const people = [...records.querySelectorAll(".crew button")];
+  const targets = [...records.querySelectorAll(".aerials button")];
+  targets.forEach((target, i) => (target.onclick = () => people[i].click()));
+  const received = [
+    "Tomás heard that invites were difficult. Kenji found a way past step 2. I’ll check how many people who skipped it reached the invite screen.",
+    "Mira’s numbers point to the invite screen. Kenji found a skipped step. I’ll ask people who left what they saw just before that step.",
+    "Mira traced the drop to invites. Tomás heard the same problem in interviews. I’ll test whether skipping step 2 blocks an invitation.",
+  ];
+  let room,
     entered,
-    pan = 0,
+    selected = 0,
+    synced = false,
+    started = null,
+    before = true;
+  let pan = 0,
     lift = 0;
   let at = -1,
     trip = null,
@@ -103,11 +116,74 @@ export function flight() {
     $("#clue").textContent = clue;
     go.textContent = action;
   }
+  function readout() {
+    const [name, tool, id, clue] = crew[selected];
+    const busy = started !== null;
+    const sending = busy && time - started < 1.45;
+    people.forEach((button, i) =>
+      button.setAttribute("aria-pressed", String(selected === i)),
+    );
+    $("#records small").textContent = busy
+      ? sending
+        ? "Sending three findings"
+        : "Returning shared context"
+      : before
+        ? "Sample data  /  Before sync"
+        : "Sample data  /  After sync";
+    $("#records h2").textContent = before
+      ? name + " · " + tool + "  #" + id
+      : name + "’s next step";
+    $("#records p").textContent = before ? clue : received[selected];
+    exchange.textContent = busy
+      ? "Skip animation"
+      : synced
+        ? "Read thread ↓"
+        : "Sync all three ↑";
+    compare.hidden = !synced;
+    $("#replay").hidden = !synced || paused;
+    compare.textContent = before ? "After sync" : "Before sync";
+  }
+  people.forEach(
+    (button, i) =>
+      (button.onclick = () => {
+        selected = i;
+        readout();
+        if (paused) draw();
+      }),
+  );
+  function complete() {
+    synced = true;
+    started = null;
+    before = false;
+    readout();
+  }
+  exchange.onclick = () => {
+    if (synced) {
+      location.hash = "threads";
+      return;
+    }
+    if (paused || started !== null) complete();
+    else {
+      started = time;
+      readout();
+    }
+    if (paused) draw();
+  };
+  $("#replay").onclick = () => {
+    synced = false;
+    before = true;
+    exchange.click();
+  };
+  compare.onclick = () => {
+    before = !before;
+    readout();
+  };
   function panel() {
     delete brief.dataset.person;
-    $("#morph").hidden = at !== 3;
+    records.hidden = at !== 3;
+    brief.hidden = at === 3;
     back.hidden = at === -1;
-    $("#stops").hidden = at !== -1 && at !== 3;
+    $("#stops").hidden = at !== -1;
     root.classList.toggle("inside", at === 3);
     markers.forEach((m, i) => {
       m.textContent = (saved.has(i) && at !== 3 ? "✓ " : "") + crew[i][0];
@@ -115,11 +191,11 @@ export function flight() {
     });
     if (at === -1) {
       message(
-        "Shared research memory  /  " + saved.size + " of 3 synced",
+        "Shared research memory  /  " + saved.size + " of 3 collected",
         "One team. One brain.",
         "Fly to three labs and connect your team’s findings on trial drop-off.",
         saved.size === 3
-          ? "Enter brain →"
+          ? "Enter records →"
           : saved.size
             ? "Resume →"
             : "Take off →",
@@ -128,19 +204,12 @@ export function flight() {
       const [name, tool, id, clue] = crew[at];
       brief.dataset.person = at;
       message(
-        "Sample data  /  " + saved.size + " of 3 synced",
+        "Sample data  /  " + saved.size + " of 3 collected",
         name + " · " + tool + "  #" + id,
         clue,
-        saved.has(at) ? "Continue →" : "Sync finding →",
+        saved.has(at) ? "Continue →" : "Collect finding →",
       );
-    } else {
-      message(
-        "Shared memory  /  3 of 3 synced",
-        "The invite flow is the first place to look.",
-        "Mira saw where people left, Tomás heard why, and Kenji found a step they could skip. Test that link before changing onboarding.",
-        "See sources ↓",
-      );
-    }
+    } else readout();
   }
   function destination(i) {
     if (i === -1) return home.clone();
@@ -159,9 +228,8 @@ export function flight() {
     trip = null;
     at = i;
     entered = time;
-    joined = false;
-    blend = 0;
-    $("#morph").textContent = "Form brain ✦";
+    started = null;
+    before = !synced;
     camera.position.copy(destination(i));
     look.copy(target(i));
     panel();
@@ -182,7 +250,7 @@ export function flight() {
     back.hidden = true;
     delete brief.dataset.person;
     message(
-      "In flight  /  " + saved.size + " of 3 synced",
+      "In flight  /  " + saved.size + " of 3 collected",
       i < 0
         ? "Returning to the islands"
         : i === 3
@@ -192,52 +260,30 @@ export function flight() {
       "Skip flight →",
     );
   }
-  markers.forEach(
-    (m, i) =>
-      (m.onclick = () => {
-        if (at !== 3) return travel(i);
-        if (brief.dataset.person === String(i)) return panel();
-        const [name, tool, id, clue] = crew[i];
-        brief.dataset.person = i;
-        message("Source #" + id, name + " · " + tool, clue, "Team answer →");
-      }),
-  );
-  $("#morph").onclick = () => {
-    panel();
-    joined = !joined;
-    $("#stops").hidden = joined;
-    $("#morph").textContent = joined ? "Show sources" : "Form brain ✦";
-    if (paused) draw();
-  };
+  markers.forEach((m, i) => (m.onclick = () => travel(i)));
   back.onclick = () => travel(-1);
   go.onclick = () => {
     if (trip) return arrive(trip.i);
-    if (at === 3) {
-      if (brief.dataset.person) return panel();
-      location.hash = "threads";
-      return;
-    }
     if (at >= 0) saved.add(at);
     const next = crew.findIndex((_, i) => !saved.has(i));
     travel(next < 0 ? 3 : next);
   };
   function draw() {
     if (at === 3) {
-      stars ??= memory();
-      const entry = paused ? 0 : Math.max(0, 1 - (time - entered) / 1.4) ** 3;
-      root.style.setProperty("--portal", String(entry));
-      blend = paused
-        ? Number(joined)
-        : blend + (Number(joined) - blend) * 0.075;
-      stars(
-        engine,
-        time,
-        pan,
-        lift,
-        entry,
-        markers,
-        blend * blend * (3 - 2 * blend),
+      room ??= recordsRoom(targets);
+      root.style.setProperty(
+        "--portal",
+        String(paused ? 0 : Math.max(0, 1 - (time - entered) / 0.75)),
       );
+      if (started !== null) {
+        if (paused || time - started >= 2.9) complete();
+        else if (before && time - started >= 1.45) {
+          before = false;
+          readout();
+        }
+      }
+      const progress = started === null ? 0 : (time - started) / 2.9;
+      room(engine, time, progress, selected, records.clientHeight);
       return;
     }
     body.visible = at === -1 || !!trip;
@@ -318,6 +364,7 @@ export function flight() {
   still.onclick = () => document.querySelector(".motion").click();
   document.addEventListener("nomiso-motion", (e) => {
     paused = e.detail;
+    if (at === 3) readout();
     update();
   });
   canvas.onpointermove = (e) => {
@@ -339,7 +386,19 @@ export function flight() {
   };
   root.append(canvas);
   root.hidden = false;
-  if (location.hash)
+  const visit = document.querySelector(".visit");
+  visit.hidden = false;
+  function openRoom() {
+    crew.forEach((_, i) => saved.add(i));
+    arrive(3);
+    root.scrollIntoView({ behavior: "instant" });
+  }
+  visit.onclick = (e) => {
+    e.preventDefault();
+    openRoom();
+  };
+  if (location.hash === "#records") openRoom();
+  else if (location.hash)
     document
       .getElementById(location.hash.slice(1))
       ?.scrollIntoView({ behavior: "instant" });

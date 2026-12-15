@@ -652,25 +652,92 @@ button { font:inherit; color:inherit; cursor:pointer; }
   .brief[data-person]:before { float:right; width:58px; height:58px; margin-left:10px; }
   #flight:before { background-size:cover; }
 }
-#flight.inside #stops button {
-  padding:0; width:76px; height:76px; transform:translate(-50%,-50%);
-  border:3px solid white; border-radius:50%; color:white;
-  background:url(assets/crew.webp) var(--face,0%) 40%/306% auto;
-  box-shadow:0 0 25px #fff7; line-height:176px; text-shadow:1px 2px 4px #04071e;
-}
-#flight.inside #stops button:hover { outline:3px solid #ffda68; }
-#flight.inside #stops button:after { display:none; }
 @media(max-width:700px){
-  #flight.inside #stops button { width:48px; height:48px; line-height:117px; }
-}
-#morph {
-  position:absolute; right:4%; top:98px; border:2px solid; border-radius:32px;
-  background:#ffda68; padding:9px 16px; font-weight:700; box-shadow:2px 3px;
-}
-@media(max-width:700px){
-  #return,#morph { top:68px; font-size:13px; padding:7px 12px; }
+  #return { top:68px; font-size:13px; padding:7px 12px; }
 }
 #flight:after {
   content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
   background:radial-gradient(ellipse,#fff,#ffccea 45%,#9057fa); opacity:var(--portal,0);
+}
+
+/* The room and the flight share a viewport and a transparent WebGL canvas. */
+#flight.inside { background:#0c1927; }
+#flight.inside:before { background:none; }
+#records { height:min(100%,65vw); }
+#records:before {
+  content:""; position:absolute; inset:0 0 auto; z-index:-2;
+  height:min(100%,65vw);
+  background:url(assets/records.webp) center top / 100% 100% no-repeat;
+}
+#flight.inside:after { z-index:3; }
+.visit { margin-top:20px; }
+.console {
+  position:absolute; bottom:3.5%; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:22px; width:min(94%,1030px);
+  padding:18px 24px; border-radius:20px; border:3px solid #162031;
+  box-shadow:inset 0 0 0 2px #f8d996,inset 0 0 0 6px #946530,0 8px 24px #040e1d99;
+  color:#fff7d9; background:linear-gradient(168deg,#2e4754,#0c1927);
+}
+.crew { display:flex; gap:10px; }
+.crew button {
+  padding:0; font-size:14px; font-weight:650; background:none; border:none;
+}
+.crew button:before {
+  content:""; display:block; width:64px; aspect-ratio:1;
+  background:url(assets/crew.webp) var(--face,0%) 38%/306% auto;
+  border:3px solid #64858b; border-radius:50%; margin:0 auto 4px;
+}
+.crew button[aria-pressed=true] { color:#ffda68; }
+.crew button[aria-pressed=true]:before { border-color:#ffda68; box-shadow:0 0 12px #ffbc4588; }
+.crew button:hover:before { border-color:white; }
+.readout { flex:1; border-left:1px solid #637f86; padding-left:20px; }
+.readout small { font:bold 12px var(--font-mono); color:#80f7db; text-transform:uppercase; letter-spacing:.08em; }
+.readout h2 { font-size:23px; margin:4px 0; }
+.readout p { font-size:16px; line-height:1.35; }
+.lever { display:grid; gap:9px; justify-items:center; }
+#exchange { font-size:16px; box-shadow:2px 3px #071524; }
+#compare,#replay { background:none; border:none; text-decoration:underline; text-underline-offset:3px; font-size:14px; }
+@media(max-aspect-ratio: 3/2) {
+  #records,#records:before { height:min(100%,124vw); }
+  #records:before { background-size:auto 100%; }
+}
+@media(max-width:860px) {
+  .console { padding:16px; gap:12px; }
+  .crew button:before { width:45px; }
+  .readout { padding-left:12px; }
+  .readout p { font-size:14px; }
+  #exchange { padding:8px 12px; }
+}
+@media(max-width:720px) {
+  .console { display:grid; gap:8px; bottom:1.5%; width:96%; }
+  .crew { justify-content:space-evenly; }
+  .crew button { display:flex; align-items:center; gap:5px; font-size:13px; }
+  .crew button:before { width:34px; margin:0; }
+  .readout { border:none; padding:0; }
+  .readout h2 { font-size:19px; }
+  .lever { display:flex; justify-content:space-between; }
+  #exchange { min-height:40px; font-size:14px; }
+  .readout small { font-size:10px; }
+}
+@media(max-aspect-ratio: 2/3) {
+  #records,#records:before { height:min(86%,155vw); }
+  #records:before { background-image:linear-gradient(transparent 73%,#0c1927),url(assets/records.webp); }
+}
+
+.aerials button {
+  position:absolute; transform:translate(-50%,-50%); aspect-ratio:1;
+  padding:0; border:none; background:none; border-radius:50%;
+}
+.aerials button:hover { outline:2px dashed #fff7ce; outline-offset:6px; }
+.crew button:focus-visible,.lever button:focus-visible { outline:2px solid #ffda68; }
+.console { z-index:1; }
+@media(max-width:720px) {
+  .lever { flex-wrap:wrap; gap:6px; }
+  #compare,#replay { padding:4px; font-size:12px; }
+  #exchange { font-size:13px; padding:6px 9px; }
+}
+
+@media(max-width:720px) {
+  #records,#records:before { max-height:calc((100% - 282px) * 1.4); }
+  #records:before { background-size:cover; }
 }
