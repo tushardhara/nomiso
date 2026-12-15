@@ -77,8 +77,6 @@ Run `docker compose up -d` to apply changes to `.env`. Then follow [connectors.m
 
    If `nomiso-data-copy` holds a `nomiso.db-wal` file, the server did not stop cleanly. Start and stop it once more, then copy again.
 
-   Or, without stopping it: `docker compose exec nomisod nomisod admin backup -out /data/before-upgrade.db`, a checked copy inside the volume ([backup-restore.md](backup-restore.md)). Copy it off the machine too.
-
 2. Move to the new version:
    - release image: set `NOMISO_VERSION` in `.env` to the new release, then run `docker compose pull`;
    - source build: run `git pull`, then `docker compose build`.

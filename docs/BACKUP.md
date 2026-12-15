@@ -226,7 +226,16 @@ Steps 4 and 5 replaced the earlier `sqlite3` checks on 15 Dec 2026. `nomisod adm
 
 1. If the old server can still be reached, stop its service, so that only one server replicates to the bucket.
 2. Set up a new server as in steps 4 and 5, with the **replication** token. Don't run `nomisod` or `nomisod admin` yet: either one creates an empty database (see [the start command](#litestream-runs-nomisod-the-start-command)).
-3. Restore and check, as in drill steps 4 and 5. The restore must succeed and the checks must pass before you go on. If you keep local backups too ([backup-restore.md](backup-restore.md)), the newest local file is the other way back.
+3. Restore to the configured path and check the result. The restore must succeed and the checks must pass before you go on:
+
+   ```sh
+   litestream restore -config /etc/nomiso/litestream.yml -integrity-check full "$NOMISO_DB"
+   sqlite3 "$NOMISO_DB" "PRAGMA integrity_check; PRAGMA foreign_key_check;"
+   sqlite3 "$NOMISO_DB" "INSERT INTO entries_fts (entries_fts, rank) VALUES ('integrity-check', 1);"
+   nomisod admin -db "$NOMISO_DB" person list
+   ```
+
+   With no `-o`, Litestream restores to the configured path ([restore](https://litestream.io/reference/restore/)); it refuses to write over an existing file. This direct restore is the path `make backup-test` covers with a local file replica ([What has been tested](#what-has-been-tested)); the drill's `nomisod admin restore` step is not used here, as it has not been run with Litestream yet. If you keep local backups too ([backup-restore.md](backup-restore.md)), the newest local file is the other way back.
    - If `restore` fails with `no matching backup files available`, stop. The bucket name or endpoint is wrong. The start command would treat that bucket as a first start ("no backup found, starting fresh") and begin with an empty database.
 4. Start the service. It finds the restored file and replicates from there.
 5. Point DNS at the new server ([DEPLOY.md](DEPLOY.md), step 10), then run the [health checks](#check-that-replication-is-healthy).

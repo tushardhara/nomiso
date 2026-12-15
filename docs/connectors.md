@@ -27,7 +27,7 @@ After you add it, connect it. A Nōmiso page opens: enter your email, then the n
 claude mcp add --transport http nomiso https://<server>/mcp
 ```
 
-Then type `/mcp` in Claude Code to sign in. Source: [Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp). To capture Claude Code sessions automatically, use the `nomiso` CLI below instead of, or as well as, the connector.
+Then type `/mcp` in Claude Code to sign in. Source: [Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp). Not yet tested against nomisod: Claude Code as an MCP client. Its sign-in redirect is a loopback address, which nomisod allows. To capture Claude Code sessions automatically, use the `nomiso` CLI below instead of, or as well as, the connector.
 
 ## ChatGPT
 
@@ -35,10 +35,12 @@ Add Nōmiso as a **custom MCP server** with the URL `https://<server>/mcp` and O
 
 - How to add it: [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) and [Connect a custom MCP server](https://developers.openai.com/api/docs/guides/custom-mcp-server).
 - Plans: the help page lists custom MCP servers for ChatGPT Business and Enterprise/Edu workspaces on the web, and admins may have to allow them. Check the page for your plan before you rely on it.
+- The founding team connected ChatGPT in December 2026 through **Developer mode** (Settings, Apps & Connectors, Advanced settings). The help page checked on 15 Dec 2026 does not describe that path for other plans, so it may no longer be offered.
+- ChatGPT may ask you to confirm each save. Click **Confirm**.
 
 ## Codex
 
-Add the server as described in [Model Context Protocol](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) (the old `developers.openai.com/codex/mcp` link redirects there), then sign in with `codex mcp login <server-name>`.
+Add the server as described in [Model Context Protocol](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) (the old `developers.openai.com/codex/mcp` link redirects there), then sign in with `codex mcp login <server-name>`. Not yet tested against nomisod.
 
 ## The `nomiso` CLI (Claude Code and Codex sessions)
 
