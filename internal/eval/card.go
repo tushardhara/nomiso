@@ -89,8 +89,7 @@ func (r *run) score(ctx context.Context, f *facts) (Scorecard, error) {
 		plantedCheck(f, before, "superseded_finding", "superseded", "the superseded finding is found (e43 supersedes e04) and stated as replaced", "", synthDone),
 		citeUnderstandings(before, done[StageRefresh]),
 		citeInsights(before, done[StageReview]),
-		citeWritten("cite-digest", "daily digest", digestOf(before, false), before, done[StageDigest]),
-		citeWritten("cite-brief", "meeting brief", digestOf(before, true), before, done[StageBrief]),
+		meetingCheck(f, before, calls),
 		withdrawalCheck(f, after, calls, done[StageWithdraw]),
 		inputsCheck(f, calls),
 		decisionsCheck(f, after),
@@ -120,16 +119,6 @@ func (r *run) score(ctx context.Context, f *facts) (Scorecard, error) {
 	card.Usage = llm.Summarize(urows, r.cfg.Prices, r.cfg.Zone)
 	card.Priced = len(r.cfg.Prices) > 0
 	return card, nil
-}
-
-func digestOf(s *snapshot, brief bool) *store.Digest {
-	if s == nil {
-		return nil
-	}
-	if brief {
-		return s.brief
-	}
-	return s.digest
 }
 
 // pipelineCheck: every stage finished, no job failed, nothing is left in

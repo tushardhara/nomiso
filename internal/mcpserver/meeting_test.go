@@ -11,7 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tushardhara/nomiso/internal/jobs"
-	"github.com/tushardhara/nomiso/internal/mail"
+	"github.com/tushardhara/nomiso/internal/store"
 )
 
 // prepare_meeting returns the template brief built now, since the previous
@@ -82,15 +82,15 @@ func TestPrepareMeeting(t *testing.T) {
 	e.mu.Lock()
 	e.now = due
 	e.mu.Unlock()
-	d := &jobs.Digester{Store: e.st, Mailer: &mail.Fake{}, Zone: loc, Now: func() time.Time { return due }}
-	res, err := d.RunBrief(ctx, due)
-	if err != nil || res.Sent != 3 {
-		t.Fatalf("brief = %+v, %v", res, err)
+	old, _, err := e.st.CreateDigest(ctx, store.NewDigest{Kind: store.DigestMeeting, End: due, FirstPeriod: 7 * 24 * time.Hour,
+		Synthesis: jobs.DigestSynthesis, Render: func(store.DigestInput) (string, error) { return "The brief emailed before the upgrade.", nil }})
+	if err != nil {
+		t.Fatal(err)
 	}
 	e.advance(time.Hour)
 	ada = e.session(e.connect("ada", "read write"), "") // the first token has expired
 	out = ok[MeetingOutput](t, ada, "prepare_meeting", map[string]any{})
-	if out.Source != meetingBuiltNow || out.Brief == res.Digest.BodyMD || out.Meeting != "2026-12-10T10:00:00+05:30" ||
+	if out.Source != meetingBuiltNow || out.Brief == old.BodyMD || out.Meeting != "2026-12-10T10:00:00+05:30" ||
 		out.PeriodStart != "2026-12-03T10:00:00+05:30" || !slices.Equal(out.EntryIDs, []int64{quota}) ||
 		!strings.Contains(out.Brief, quotaLine) || !strings.Contains(out.Brief, "Meeting now") {
 		t.Fatalf("during the meeting = %+v", out)

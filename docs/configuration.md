@@ -66,13 +66,13 @@ A few background jobs use a language model. Capture, search, team context, threa
 | `NOMISO_LLM_MODEL_PLACE` | empty: off | Model for `place`: filing a shared entry in a thread | No | no |
 | `NOMISO_LLM_MODEL_REFRESH` | empty: off | Model for `refresh`: rewriting a thread's cited understanding | No | no |
 | `NOMISO_LLM_MODEL_REVIEW` | empty: off | Model for `review`: the nightly search for conflicts and duplicates | No | no |
-| `NOMISO_LLM_MODEL_DIGEST` | empty | **Retired.** The LLM digest and meeting brief are no longer written or emailed. Set, it only logs a warning; remove it | No | no |
+| `NOMISO_LLM_MODEL_DIGEST` | empty | **Retired.** There is no digest job: nomisod no longer writes or emails a digest or meeting brief. Not read; set, it only logs a warning. Remove it | No | no |
 | `NOMISO_LLM_DAILY_TOKENS` | `300000` | Daily token cap across all kinds, input and output together, per day in `NOMISO_TIMEZONE`. A call that could pass a cap is refused before it is sent | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_EXTRACT` | empty: none | That kind's own daily cap, within the one above | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_PLACE` | empty: none | As above, for `place` | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_REFRESH` | empty: none | As above, for `refresh` | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_REVIEW` | empty: none | As above, for `review` | No | no |
-| `NOMISO_LLM_DAILY_TOKENS_DIGEST` | empty | **Retired** with `NOMISO_LLM_MODEL_DIGEST`. Set, it only logs a warning, but a value that is not a whole number still stops start-up; remove it | No | no |
+| `NOMISO_LLM_DAILY_TOKENS_DIGEST` | empty | **Retired** with `NOMISO_LLM_MODEL_DIGEST`. Not read; set, whatever its value, it only logs a warning. Remove it | No | no |
 | `NOMISO_LLM_PRICES` | empty: tokens without cost | Prices for `nomisod admin usage`, in US dollars per million input/output tokens, such as `model-a=0.10/0.50,>100000=0.50/2.50; model-b=2/10`. An unknown price never lifts a cap | No | no |
 | `NOMISO_DEV_LLM_REPLAY` | empty | Development only: a directory of recorded model outputs, replayed by provider `replay` | No | no |
 
@@ -143,4 +143,4 @@ The summariser command and its timeout are in `$XDG_CONFIG_HOME/nomiso/config.js
 | Name | Since | What to do |
 |---|---|---|
 | `NOMISO_LLM_MODEL_DIGEST` | the pull-based release (no scheduled email) | Remove it. Set, it logs a warning |
-| `NOMISO_LLM_DAILY_TOKENS_DIGEST` | the same | Remove it. Set, it logs a warning; a value that is not a whole number still stops start-up |
+| `NOMISO_LLM_DAILY_TOKENS_DIGEST` | the same | Remove it. Set, it logs a warning |

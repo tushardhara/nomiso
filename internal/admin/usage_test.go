@@ -77,7 +77,7 @@ func TestUsageReport(t *testing.T) {
 		usageRow{time.Date(2026, 12, 10, 1, 0, 0, 0, india), "refresh", "claude-sonnet-5-5", 6_000, 800},
 		usageRow{time.Date(2026, 12, 10, 2, 0, 0, 0, india), "review", "claude-sonnet-5-5", 10_000, 1_500},
 		usageRow{time.Date(2026, 12, 10, 3, 0, 0, 0, india), "extract", "claude-haiku-5-5", 120_000, 2_000},
-		usageRow{time.Date(2026, 12, 10, 20, 0, 0, 0, india), "digest", "claude-haiku-5-5", 99, 1}, // after now: still a row
+		usageRow{time.Date(2026, 12, 10, 20, 0, 0, 0, india), "digest", "claude-haiku-5-5", 99, 1}, // after now: still a row; and of the retired digest kind, still shown
 	)
 	env := map[string]string{"NOMISO_LLM_PRICES": prices, "NOMISO_LLM_DAILY_TOKENS_REFRESH": "80000"}
 	code, out, errOut := runUsage(t, db, env)

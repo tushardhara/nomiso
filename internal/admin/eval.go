@@ -18,7 +18,7 @@ import (
 )
 
 // evalKinds are the job kinds an eval run calls; each needs a model.
-var evalKinds = []llm.JobKind{llm.Place, llm.Refresh, llm.Review, llm.Digest}
+var evalKinds = []llm.JobKind{llm.Place, llm.Refresh, llm.Review}
 
 // newEvalLLM is the model a live eval calls: the Claude API with the
 // configured models. Tests replace it with recordings.
