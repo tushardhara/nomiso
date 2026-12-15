@@ -1,0 +1,17 @@
+# Island laboratory
+
+Open `index.html` directly. All assets are local. The demo uses fictional findings and makes no network requests. The lab and Dr. Vegapunk illustrations are generated fan art. The satellites are original 3D models made from primitives. The Claude, OpenAI and GitHub marks come from Simple Icons. License files for Outfit and Three.js are beside the assets.
+
+## Development
+
+Edit `orbit.js` for the 3D layer. The checked-in bundle lets a static host or a local file run without installing packages. From the repository root, use a temporary directory to rebuild and test with installed Chrome.
+
+```sh
+deps=$(mktemp -d)
+npm install --prefix "$deps" three@0.187.0 esbuild@0.28.2 playwright@1.66.0
+export NODE_PATH="$deps/node_modules"
+"$NODE_PATH/.bin/esbuild" site/orbit.js --bundle --minify --supported:template-literal=false --outfile=site/assets/orbit.min.js
+node scripts/site-test.cjs
+```
+
+The [orthographic camera](https://threejs.org/docs/pages/OrthographicCamera.html) matches the island artwork. A [depth-only material](https://threejs.org/docs/pages/Material.html#colorWrite) hides the rear orbit. The [renderer](https://threejs.org/docs/pages/WebGLRenderer.html) runs only while the scene is in view and motion is enabled. The HTML demo also works without WebGL.
