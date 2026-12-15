@@ -4,8 +4,8 @@
 #   cp env.example .env     # optional; every setting has a default
 #   docker compose up -d
 #
-# With no keys set, nothing leaves the machine: email (sign-in codes, the
-# digest) is written to /data/mail inside the volume, and no LLM is called.
+# With no keys set, nothing leaves the machine: email (sign-in codes) is
+# written to /data/mail inside the volume, and no LLM is called.
 #
 # The image: NOMISO_VERSION in .env picks a release (1.2.3 for tag v1.2.3).
 # Compose pulls it and builds this checkout only if the pull fails;

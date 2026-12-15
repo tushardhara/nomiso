@@ -40,10 +40,11 @@ curl -fsS "$base/healthz" | grep -q '"status":"ok"' || fail "/healthz"
 echo "== no keys, no outside services"
 logs=$(dc logs --no-color nomisod)
 for want in "profile default (from default)" \
-	"mail: development mode, writing emails to /data/mail" \
-	"llm: ANTHROPIC_API_KEY not set"; do
+	"mail: development mode, writing emails to /data/mail"; do
 	printf '%s\n' "$logs" | grep -qF "$want" || fail "start-up log lacks: $want"
 done
+# The wording names more variables once providers can be chosen; "not set" stays.
+printf '%s\n' "$logs" | grep -qE '^.*llm: .*not set' || fail "start-up log does not say no LLM is set"
 [ "$(dc exec -T nomisod id -u)" = 10101 ] || fail "nomisod does not run as UID 10101"
 
 echo "== sign in through the development mailbox"
