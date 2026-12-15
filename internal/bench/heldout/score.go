@@ -330,6 +330,21 @@ func (r Results) Write(w io.Writer, t Thresholds, withTimes bool) {
 		fmt.Fprintln(w, row+" |")
 	}
 	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Top-1 by team, all known-thread placements, then the collision-pair ones only:")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "| team | "+strings.Join(Modes, " | ")+" | collision: "+strings.Join(Modes, " | ")+" |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|---|")
+	for _, name := range names {
+		row := "| " + name
+		for _, sub := range []Results{r.team(name), r.team(name).tagged("collision")} {
+			for _, m := range Modes {
+				c := sub.topK(m, 1)
+				row += fmt.Sprintf(" | %d/%d", c.K, c.N)
+			}
+		}
+		fmt.Fprintln(w, row+" |")
+	}
+	fmt.Fprintln(w)
 	for _, m := range []string{Vector, Hybrid} {
 		win, loss := r.pairedTop1(m)
 		fmt.Fprintf(w, "Paired placement top-1, %s against fts: %d better, %d worse (sign test p = %.3f).\n", m, win, loss, SignP(win, loss))
@@ -422,6 +437,17 @@ func tagged(qs []QueryOutcome, tag string) []QueryOutcome {
 	for _, q := range qs {
 		if slices.Contains(q.Tags, tag) {
 			out = append(out, q)
+		}
+	}
+	return out
+}
+
+func (r Results) team(name string) Results {
+	out := r
+	out.Places = nil
+	for _, p := range r.Places {
+		if p.Team == name {
+			out.Places = append(out.Places, p)
 		}
 	}
 	return out

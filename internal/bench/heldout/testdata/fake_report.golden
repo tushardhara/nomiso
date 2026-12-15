@@ -84,6 +84,13 @@ Top-1 by placement tag:
 | contradiction | 4/4 = 100% [51–100] | 3/4 = 75% [30–95] | 4/4 = 100% [51–100] |
 | noisy | 4/8 = 50% [22–78] | 4/8 = 50% [22–78] | 5/8 = 62% [31–86] |
 
+Top-1 by team, all known-thread placements, then the collision-pair ones only:
+
+| team | fts | vector | hybrid | collision: fts | vector | hybrid |
+|---|---|---|---|---|---|---|
+| fernway | 19/21 | 12/21 | 16/21 | 4/4 | 2/4 | 3/4 |
+| saltmarsh | 16/21 | 9/21 | 11/21 | 4/4 | 2/4 | 2/4 |
+
 Paired placement top-1, vector against fts: 3 better, 17 worse (sign test p = 0.003).
 Paired placement top-1, hybrid against fts: 2 better, 10 worse (sign test p = 0.039).
 
@@ -150,6 +157,15 @@ Top-1 by placement tag:
 | duplicate | 11/13 = 85% [58–96] | 9/13 = 69% [42–87] | 11/13 = 85% [58–96] |
 | contradiction | 8/8 = 100% [68–100] | 7/8 = 88% [53–98] | 8/8 = 100% [68–100] |
 | noisy | 10/15 = 67% [42–85] | 6/15 = 40% [20–64] | 9/15 = 60% [36–80] |
+
+Top-1 by team, all known-thread placements, then the collision-pair ones only:
+
+| team | fts | vector | hybrid | collision: fts | vector | hybrid |
+|---|---|---|---|---|---|---|
+| copperleaf | 16/21 | 14/21 | 15/21 | 4/4 | 3/4 | 3/4 |
+| lanternfish | 17/21 | 11/21 | 10/21 | 7/7 | 4/7 | 4/7 |
+| northbeam | 18/21 | 13/21 | 19/21 | 4/5 | 1/5 | 4/5 |
+| tidepool | 13/21 | 10/21 | 13/21 | 2/4 | 1/4 | 2/4 |
 
 Paired placement top-1, vector against fts: 5 better, 21 worse (sign test p = 0.002).
 Paired placement top-1, hybrid against fts: 6 better, 13 worse (sign test p = 0.167).
