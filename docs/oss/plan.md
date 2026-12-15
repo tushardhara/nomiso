@@ -21,23 +21,28 @@ Baseline and audit: [`baseline.md`](baseline.md).
 
 ## Pull requests
 
-| Milestone | Branch | What |
-|---|---|---|
-| M0 | `oss/m0-baseline` | This plan, the baseline and audit, the PRD in the repo, AGENTS.md updated |
-| M1 | `oss/m1-config` | `internal/config` (typed, validated, versioned), `internal/org` profiles, `NOMISO_TIMEZONE`, Playable upgrade marker, golden files, DST tests |
-| M1 | `oss/m1-license` | Apache-2.0 LICENSE and NOTICE, rights review, CONTRIBUTING, SECURITY, issue/PR templates, CHANGELOG |
-| M1 | `oss/m1-site` | Original artwork in place of the fan art; no franchise references |
-| M1 | `oss/m1-compose` | Root `Dockerfile`, `compose.yaml`, `.env.example`; CI compose smoke test with no paid account; release workflow (multi-arch images, CLI binaries, checksums, SBOM) |
-| M2 | `oss/m2-pull` | No scheduled digest or meeting emails, no synthesis for them; start-up cleanup of queued notification jobs; on-demand `prepare_meeting` from a look-back window; docs and pages updated |
-| M3 | `oss/m3-mail` | `NOMISO_MAIL_PROVIDER=smtp|resend|dev|disabled`, SMTP with TLS and auth |
-| M3 | `oss/m3-admin` | Admin role, bootstrap command, invitations (single-use, expiring), disable/enable from the web, setup status page |
-| M3 | `oss/m3-portability` | Consistent local backup and restore with verification; versioned JSON export and import |
-| M3 | `oss/m3-cli-linux` | CLI on Linux: protected credential file, systemd user timer, `xdg-open`, doctor |
-| M4 | `oss/m4-providers` | Provider registry: Anthropic and OpenAI, `NOMISO_LLM_PROVIDER`, per-kind models, capability status, no-model paths |
-| M4 | `oss/m4-ollama-gemini` | Ollama and Gemini adapters |
-| M5 | `oss/m5-hybrid` | Embedding provider interface, embeddings in SQLite, FTS + vector hybrid candidates, public held-out benchmark and scorer |
-| M6 | `oss/m6-cloud` | Per-workspace isolated instances on one host: provisioning script and Compose template, quotas, isolation tests |
-| M7 | `oss/docs` | README, configuration, architecture, deployment, connectors, restore guides; `examples/playable`; M0-era documents archived |
+Merge them in this order. Each later PR already has the earlier ones it conflicts with merged in, so every merge in this order is clean; merging all of them in order was checked on 15 Dec 2026: `make check`, the compose smoke test and the cloud isolation test pass.
+
+| # | PR | Milestone | Branch | What | Merge after |
+|---|---|---|---|---|---|
+| 1 | #38 | M0 | `oss/m0-baseline` | This plan, the baseline and audit, the PRD in the repo, AGENTS.md updated | — |
+| 2 | #39 | M1 | `oss/m1-config` | `internal/config` (typed, validated, versioned), `internal/org` profiles, `NOMISO_TIMEZONE`, Playable upgrade marker (migration 0012), golden files, DST tests | — |
+| 3 | #45 | M1 | `oss/m1-site` | Original artwork in place of the fan art; no franchise references | — |
+| 4 | #40 | M1 | `oss/m1-license` | Apache-2.0 LICENSE and NOTICE, rights review, CONTRIBUTING, SECURITY, issue/PR templates, CHANGELOG | #45 |
+| 5 | #41 | M3 | `oss/m3-cli-linux` | CLI on Linux: protected credential file, systemd user timer, `xdg-open`, doctor | — |
+| 6 | #42 | M2 | `oss/m2-pull` | No scheduled digest, meeting or correction emails; queued ones retired at start-up; on-demand `prepare_meeting` | #39 |
+| 7 | #43 | M3 | `oss/m3-mail` | `NOMISO_MAIL_PROVIDER=smtp|resend|dev|disabled`, SMTP with TLS and auth | #42 |
+| 8 | #44 | M3 | `oss/m3-admin` | Admin role, bootstrap, invitations (single-use, expiring), `/admin` (migration 0013) | #42 |
+| 9 | #46 | M3 | `oss/m3-portability` | Verified backup and restore; versioned JSON export and import; personal export | #44 |
+| 10 | #47 | M4 | `oss/m4-providers` | `NOMISO_LLM_PROVIDER`, OpenAI adapter, capability status | #43 |
+| 11 | #48 | M4 | `oss/m4-ollama-gemini` | Ollama and Gemini adapters, opt-in live Ollama check | #47 |
+| 12 | #49 | M1 | `oss/m1-compose` | Root `Dockerfile`, `compose.yaml`, CI compose smoke test, release workflow | #39 |
+| 13 | #50 | M5 | `oss/m5-hybrid` | Opt-in hybrid retrieval (migration 0014), public held-out benchmark | #49 (and #44) |
+| 14 | #51 | M2 | `oss/m2-retire-digest` | LLM digest and brief code deleted, digest job kind retired, eval scores `prepare_meeting` | #50 |
+| 15 | #52 | M6 | `oss/m6-cloud` | Supervised cloud kit: one isolated nomisod per workspace, `NOMISO_MAX_PEOPLE`, isolation tests | #51 |
+| 16 | #53 | M7 | `oss/docs` | README, configuration, architecture, connectors, deployment; `examples/playable`; M0-era documents archived | #52 |
+
+Migrations must reach a database in number order: the runner skips any version at or below the highest one applied, so 0013 (#44) must be applied before 0014 (#50).
 
 ## Needs the owner
 
@@ -45,4 +50,6 @@ Baseline and audit: [`baseline.md`](baseline.md).
 - Replacement or confirmation of the remaining AI-generated site stills.
 - Live model runs (Anthropic, OpenAI, Gemini) need keys on the machine that runs them; Ollama runs locally.
 - Any step on the live server, including the upgrade to these PRs.
-- Free-cloud launch: host, region, limits and opening registration.
+- Free-cloud launch: host, region, limits, the data and provider policy (`docs/cloud.md` placeholders), budget approval, and opening registration. #52 is a supervised kit only.
+- GitHub settings: private vulnerability reporting (SECURITY.md points to it) and the first `v*` tag, which is the release workflow's first real run.
+- The upgrade of the live installation: back it up first; migrations 0012 to 0014 run on start, in order.
