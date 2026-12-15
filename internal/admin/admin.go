@@ -30,6 +30,8 @@ const usage = `usage: nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] review
        nomisod admin [-db FILE] backup -out FILE
        nomisod admin restore -from FILE [-db TARGET] [-force]
+       nomisod admin [-db FILE] export -out FILE.json
+       nomisod admin import -in FILE.json [-db TARGET]
 
 commands:
   person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
@@ -77,6 +79,11 @@ commands:
                           database is refused unless -force, which keeps it (and its -wal/-shm) as
                           TARGET.before-restore-<time>. Until a restore succeeds, TARGET.restore-failed
                           exists and nomisod refuses to start.
+  export -out FILE.json   the team export (docs/export-format.md): people, shared entries, withdrawn
+                          entries as ids without text, threads, links, insights, settings. No drafts,
+                          no sign-in credentials. Never overwrites a file.
+  import -in FILE.json    a team export into a new or empty database (-db), in one transaction,
+                          keeping ids and times. Everyone signs in again afterwards.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -159,6 +166,10 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 			return runBackup(ctx, *dbPath, rest[1:], stdout, stderr)
 		case "restore":
 			return runRestore(ctx, *dbPath, rest[1:], stdout, stderr, now)
+		case "export":
+			return runExport(ctx, *dbPath, rest[1:], stdout, stderr)
+		case "import":
+			return runImport(ctx, *dbPath, rest[1:], stdout, stderr)
 		}
 	}
 	if len(rest) >= 1 && rest[0] == "eval" {
