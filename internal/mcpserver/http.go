@@ -27,6 +27,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tushardhara/nomiso/internal/embed"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/oauth"
 	"github.com/tushardhara/nomiso/internal/org"
@@ -55,6 +56,10 @@ type Config struct {
 	// Meetings are the team's weekly meetings ($NOMISO_MEETINGS), for
 	// prepare_meeting's next meeting. None is fine.
 	Meetings jobs.Meetings
+	// Embedder, set only with hybrid retrieval (NOMISO_RETRIEVAL=hybrid),
+	// embeds search_brain's query text so search ranks by meaning as well
+	// as words (store.SearchHybrid). Nil: FTS5 only, nothing sent.
+	Embedder embed.Embedder
 	Now      func() time.Time
 	Logf     func(format string, args ...any)
 }
@@ -88,7 +93,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		return nil, fmt.Errorf("mcpserver: public URL %q must be scheme://host[:port]", cfg.PublicURL)
 	}
 	t := &tools{store: cfg.Store, mode: mode, org: cfg.Org, meetings: cfg.Meetings, zone: cfg.Zone, now: cfg.Now, logf: cfg.Logf,
-		resourceMetadataURL: cfg.Auth.ResourceMetadataURL()}
+		embedder: cfg.Embedder, resourceMetadataURL: cfg.Auth.ResourceMetadataURL()}
 	if t.zone == nil {
 		t.zone = time.UTC
 	}

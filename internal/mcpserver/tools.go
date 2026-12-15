@@ -15,6 +15,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tushardhara/nomiso/internal/embed"
 	"github.com/tushardhara/nomiso/internal/entrycheck"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/oauth"
@@ -261,6 +262,7 @@ type tools struct {
 	zone                *time.Location
 	now                 func() time.Time
 	logf                func(string, ...any)
+	embedder            embed.Embedder // nil: FTS5 only
 	resourceMetadataURL string
 }
 
@@ -621,7 +623,7 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchI
 		}
 		q.AuthorID = p.ID
 	}
-	hits, err := t.store.Search(ctx, q)
+	hits, err := t.store.SearchHybrid(ctx, q, t.queryVector(ctx, q.Text))
 	if err != nil {
 		return nil, SearchOutput{}, t.failed("search", err)
 	}
@@ -650,6 +652,28 @@ func (t *tools) search(ctx context.Context, req *mcp.CallToolRequest, in SearchI
 		out.Note = "Newest first."
 	}
 	return nil, out, nil
+}
+
+// SearchEmbedTimeout bounds embedding a search query. Past it, or on any
+// embedding error, search is FTS5 only.
+const SearchEmbedTimeout = 3 * time.Second
+
+// queryVector embeds a search query with hybrid retrieval on, else returns
+// none, which makes SearchHybrid exactly Search. The query text goes to the
+// embedding provider (docs/retrieval-benchmark.md, data disclosure); a
+// query with no searchable words is not sent. The log line never holds it.
+func (t *tools) queryVector(ctx context.Context, text string) store.QueryVector {
+	if t.embedder == nil || store.FTSQuery(text) == "" {
+		return store.QueryVector{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, SearchEmbedTimeout)
+	defer cancel()
+	vecs, _, err := t.embedder.Embed(ctx, []string{text})
+	if err != nil {
+		t.logf("search: embedding the query failed, FTS5 only: %v", err)
+		return store.QueryVector{}
+	}
+	return store.QueryVector{Model: t.embedder.Model(), Version: embed.Version, Vec: vecs[0]}
 }
 
 // parseSince reads a date (YYYY-MM-DD, midnight in the team's zone) or an

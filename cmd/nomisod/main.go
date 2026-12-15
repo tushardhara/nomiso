@@ -17,6 +17,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/admin"
 	"github.com/tushardhara/nomiso/internal/api"
 	"github.com/tushardhara/nomiso/internal/config"
+	"github.com/tushardhara/nomiso/internal/embed"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
@@ -91,6 +92,19 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// Embeddings (internal/embed): nothing is embedded or sent unless
+	// NOMISO_RETRIEVAL=hybrid with a provider; a bad setting stops start-up.
+	embedCfg, err := embed.Load(getenv)
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+	log.Printf("%s", embedCfg.Describe())
+	var embedder embed.Embedder
+	if embedCfg.Hybrid() {
+		embedder = embedCfg.New("nomisod/" + version.Version)
+	}
+
 	// The team's meetings (PRD 14; NOMISO_MEETINGS): a brief is emailed 30
 	// minutes before each.
 	meetings := cfg.Meetings
@@ -99,7 +113,7 @@ func main() {
 	// The MCP endpoint (PRD sections 5 and 8). The capture mode decides what
 	// assistants are told about saving: "ask" (the default) or "asked".
 	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: cfg.PublicURL,
-		Mode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Meetings: meetings})
+		Mode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Meetings: meetings, Embedder: embedder})
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
@@ -122,7 +136,7 @@ func main() {
 	queue.Handle(jobs.KindCorrection, (&jobs.Corrector{Store: st, Mailer: mailer, Zone: team, Logf: log.Printf}).Handle)
 	// Job place (PRD 7.2), on the capped LLM: a token cap postpones a
 	// placement to the cap's reset.
-	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: log.Printf}
+	placer := &jobs.Placer{Store: st, LLM: brain, Embed: embedder, Queue: queue, Logf: log.Printf}
 	queue.Handle(jobs.KindPlace, placer.Handle)
 	// Job refresh (PRD 7.2), one job per stale thread, on the stronger
 	// model (NOMISO_LLM_MODEL_REFRESH) through the same caps: a token cap
@@ -147,6 +161,11 @@ func main() {
 		log.Printf("place: %d shared entries waiting to be placed were queued", n)
 	}
 	sched := &jobs.Scheduler{Queue: queue, Schedules: schedules(team, meetings)}
+	if embedder != nil {
+		// Job embed: vectors for shared entries, every few minutes.
+		queue.Handle(jobs.KindEmbed, (&jobs.Embedder{Store: st, Embed: embedder, Logf: log.Printf}).Handle)
+		sched.Schedules = append(sched.Schedules, jobs.EmbedSchedule())
+	}
 
 	srv := &http.Server{
 		Addr: *listen,
