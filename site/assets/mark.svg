@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Nōmiso">
+  <path d="M15 3.5a12.5 12.5 0 0 0 0 25Z" fill="#b0284f"/>
+  <path d="M17 3.5a12.5 12.5 0 0 1 0 25Z" fill="#b0284f"/>
+  <g fill="none" stroke="#f5f0e6" stroke-width="1.6" stroke-linecap="round">
+    <path d="M6.2 10.4c2.2-1.6 4.4 1.2 6.6-.4"/>
+    <path d="M3.9 16c2.6 1.7 4.4-1.9 7.6.2 1 .6 1.6.3 1.9-.1"/>
+    <path d="M6.4 22.2c1.9-1.1 3.9 1 6.1-.3"/>
+    <path d="M25.8 10.4c-2.2-1.6-4.4 1.2-6.6-.4"/>
+    <path d="M28.1 16c-2.6 1.7-4.4-1.9-7.6.2-1 .6-1.6.3-1.9-.1"/>
+    <path d="M25.6 22.2c-1.9-1.1-3.9 1-6.1-.3"/>
+  </g>
+</svg>
