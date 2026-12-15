@@ -1,0 +1,10 @@
+# For the root Dockerfile (deploy/nomisod/Dockerfile has its own). An
+# allowlist: only what the image needs enters the build context, so no .env,
+# database or dev mailbox can be copied in by mistake.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+**/*_test.go
+**/testdata/

@@ -151,7 +151,11 @@ On Linux, steps 3 to 8 are the same. Install Go from your package manager or fro
 
 ## Run the server (admin)
 
-`nomisod` is one Go program with one SQLite file. It is backed up continuously to Cloudflare R2.
+`nomisod` is one Go program with one SQLite file.
+
+To try it on your own machine with nothing but Docker (no domain, email service or API key), see [docs/quickstart.md](docs/quickstart.md): `docker compose up -d` from a clone.
+
+The team's live install is backed up continuously to Cloudflare R2.
 
 It needs:
 - a host with Docker;
@@ -184,7 +188,9 @@ Read [AGENTS.md](AGENTS.md) before changing code, and [docs/PRD.md](docs/PRD.md)
 cmd/nomisod/        the server
 cmd/nomiso/         the CLI
 internal/           everything else: store, sign-in, OAuth, MCP tools, jobs, web pages
-deploy/nomisod/     Docker image, Compose file and Caddy block for the server
+Dockerfile, compose.yaml, env.example
+                    the standalone install (docs/quickstart.md)
+deploy/nomisod/     Docker image, Compose file and Caddy block for the live install
 deploy/litestream/  backup config
 site/               the landing page: static HTML, CSS and JS, no build step
 docs/               product spec, runbooks, test results

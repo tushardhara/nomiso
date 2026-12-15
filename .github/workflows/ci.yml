@@ -1,3 +1,5 @@
+# Actions are pinned by commit; the comment names the release tag.
+# go-version: the Dockerfile's Go (deploy/nomisod/standalone_test.go checks).
 name: ci
 on:
   push:
@@ -9,10 +11,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test ./...
-      - run: go build ./...
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+      - run: make check
+  # A clean standalone launch (compose.yaml) with no keys: no R2, Resend or
+  # Anthropic; sign-in mail goes to the development mailbox.
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/compose-smoke.sh
