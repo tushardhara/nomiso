@@ -195,6 +195,15 @@ func TestCreateRollsBack(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(k.state, "lock")); !os.IsNotExist(err) {
 		t.Fatal("lock left behind")
 	}
+
+	// A create killed part way leaves a "creating" row; delete clears it.
+	row := "w0123456789abcde\tcreating\t1\t2026-12-15T00:00:00Z\tAcme\n"
+	if err := os.WriteFile(filepath.Join(k.state, "inventory"), []byte(row), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := k.run(nil, "delete", "w0123456789abcde", "-no-export"); code != 0 || !strings.HasPrefix(out, "deleted w0123456789abcde") {
+		t.Fatalf("delete a creating row: %d %q %q", code, out, errOut)
+	}
 }
 
 func TestExportDeleteAndPurge(t *testing.T) {
@@ -209,8 +218,14 @@ func TestExportDeleteAndPurge(t *testing.T) {
 		t.Fatal("a refused delete changed the workspace")
 	}
 
+	// A one-off container that does not run is not taken for an old image.
+	if code, _, errOut := k.run([]string{"STUB_ADMIN_USAGE=Error response from daemon: no such image"}, "export", id); code != 1 ||
+		!strings.Contains(errOut, "could not run nomisod admin in a one-off container") {
+		t.Fatalf("export when the one-off container fails: %d %q", code, errOut)
+	}
+
 	// With it, export writes a private file.
-	backup := []string{"STUB_ADMIN_USAGE=nomisod admin [-db FILE] backup -out FILE"}
+	backup := []string{"STUB_ADMIN_USAGE=usage: nomisod admin [-db FILE] backup -out FILE"}
 	code, out, errOut := k.run(backup, "export", id)
 	files, _ := filepath.Glob(filepath.Join(k.state, "exports", id, "*.db"))
 	if code != 0 || len(files) != 1 || !strings.Contains(out, "exported "+id) {

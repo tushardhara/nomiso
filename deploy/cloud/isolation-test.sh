@@ -14,7 +14,8 @@
 #
 #   sh deploy/cloud/isolation-test.sh
 #
-# Needs docker with compose 2.24+, curl, and port 127.0.0.1:${E2E_PORT:-18443}.
+# Needs docker with compose 2.24+, curl, and ports 127.0.0.1:${E2E_PORT:-18443}
+# and 127.0.0.1:${E2E_HTTP_PORT:-18080}.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,6 +23,7 @@ root=$(cd "$here/../.." && pwd)
 run=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 work=$(mktemp -d "${TMPDIR:-/tmp}/nomiso-cloud-e2e.XXXXXX")
 port=${E2E_PORT:-18443}
+http_port=${E2E_HTTP_PORT:-18080}
 caddy_image=${E2E_CADDY_IMAGE:-caddy:2.11-alpine}
 domain=example.test
 
@@ -80,7 +82,7 @@ chmod 600 "$NOMISO_CLOUD_SHARED_ENV"
 	cat "$here/Caddyfile.example"
 } >"$work/Caddyfile"
 chmod 644 "$work/Caddyfile"
-docker run -d --name "$proxy" -p "127.0.0.1:$port:443" -e NOMISO_CLOUD_DOMAIN=$domain \
+docker run -d --name "$proxy" -p "127.0.0.1:$port:443" -p "127.0.0.1:$http_port:80" -e NOMISO_CLOUD_DOMAIN=$domain \
 	-v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$NOMISO_CLOUD_STATE/routes:/etc/caddy/workspaces:ro" \
 	"$caddy_image" >/dev/null
 docker exec "$proxy" caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1 || fail "caddy validate rejected Caddyfile.example"
@@ -109,6 +111,11 @@ for host in "w0000000000000000.$domain" "nope.$domain" "x.$a.$domain"; do
 	*) [ "$s" = 404 ] || fail "$host answered $s, want 404" ;;
 	esac
 	ok "unknown host $host: $s"
+done
+for host in "$ha" "nope.$domain" other.test; do
+	got=$(curl -s --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $host" "http://127.0.0.1:$http_port/healthz")
+	[ "$got" = "308 https://$host/healthz" ] || fail "plain HTTP for $host answered '$got'"
+	ok "plain HTTP for $host: $got (nothing is proxied over HTTP)"
 done
 docker logs "nomiso-ws-$a" 2>&1 | grep -qF "organization Ada's Lab & Co.," || fail "A's organization name did not arrive intact"
 ok "A's organization name arrived intact: Ada's Lab & Co."
@@ -192,6 +199,7 @@ ok "A's session after stop and start: GET / $s"
 
 echo "== delete and purge B"
 if out=$(ws delete "$b" 2>&1); then fail "delete without an export passed"; fi
+printf '%s\n' "$out" | grep -qF "has no 'nomisod admin backup'" || fail "delete refused for another reason: $out"
 ok "delete without an export refused: $out"
 ws delete "$b" -no-export
 s=$(status_of "$hb" /healthz || :)

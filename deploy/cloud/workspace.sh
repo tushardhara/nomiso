@@ -293,9 +293,16 @@ cmd_start() {
 # export ID: a verified copy of the workspace's database, by nomisod admin
 # backup in a one-off container on the same volume (safe while it runs).
 export_ws() {
-	if ! compose "$1" run --rm --no-deps -T nomisod admin 2>&1 | grep -q 'backup -out'; then
-		die "this image has no 'nomisod admin backup', so nothing can be exported yet (docs/cloud.md, Export); delete -no-export keeps the volume for the recovery window"
-	fi
+	# nomisod admin with no command prints its usage; a failed run does not.
+	usage_text=$(compose "$1" run --rm --no-deps -T nomisod admin 2>&1 || :)
+	case $usage_text in
+	*"usage: nomisod admin"*) ;;
+	*) die "could not run nomisod admin in a one-off container for $1; nothing exported" ;;
+	esac
+	case $usage_text in
+	*"backup -out"*) ;;
+	*) die "this image has no 'nomisod admin backup', so nothing can be exported yet (docs/cloud.md, Export); delete -no-export keeps the volume for the recovery window" ;;
+	esac
 	mkdir -p "$EXPORTS/$1"
 	out=$EXPORTS/$1/$(date -u +%Y%m%dT%H%M%SZ).db
 	# shortcut: the copy goes through the volume, so the volume needs room for a second copy of the database.
@@ -322,7 +329,8 @@ cmd_delete() {
 	[ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = -no-export ]; } || usage
 	need_compose
 	lock
-	known "$1" active stopped
+	# creating: a create that was killed part way; it holds no data yet.
+	known "$1" active stopped creating
 	[ $# -eq 2 ] || export_ws "$1"
 	unroute "$1"
 	reload_proxy

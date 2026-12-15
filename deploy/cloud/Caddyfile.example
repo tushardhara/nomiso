@@ -5,7 +5,12 @@
 # change. No global options here: put them in a { } block above this one.
 # Directives checked against https://caddyserver.com/docs on 15 Dec 2026
 # (Caddy 2.11): caddyfile/concepts#addresses, caddyfile/directives/import,
-# caddyfile/directives/handle, caddyfile/directives/tls, automatic-https.
+# caddyfile/directives/handle, caddyfile/directives#sorting-algorithm (named
+# matchers keep their order; a handle with none goes last),
+# caddyfile/directives/request_header (no prefix overwrites the client's
+# value), caddyfile/directives/tls, caddyfile/options, automatic-https and
+# command-line#caddy-reload (needs the admin endpoint, on by default).
+# Port 80 answers every host with a 308 to https and proxies nothing.
 #
 # One site for every workspace: *.<domain> matches exactly one label, so
 # a.b.<domain> and the bare domain are not served here.
