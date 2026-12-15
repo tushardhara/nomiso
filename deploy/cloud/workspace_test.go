@@ -1,7 +1,8 @@
 // Package cloud holds tests for the cloud provisioning kit next to them
 // (docs/cloud.md). There is no Go code here. workspace.sh runs against a
 // stub docker that logs its calls, so validation, capacity, pause,
-// rollback, delete and purge are checked without Docker.
+// rollback, delete and purge are checked without Docker;
+// isolation-test.sh checks the same on a real Docker host.
 package cloud
 
 import (
@@ -315,7 +316,7 @@ func TestTemplate(t *testing.T) {
 }
 
 func TestScriptsParse(t *testing.T) {
-	for _, s := range []string{"workspace.sh"} {
+	for _, s := range []string{"workspace.sh", "isolation-test.sh"} {
 		if out, err := exec.Command("sh", "-n", s).CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", s, err, out)
 		}
