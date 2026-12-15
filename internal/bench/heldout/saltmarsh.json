@@ -1,0 +1,799 @@
+{
+  "team": "saltmarsh",
+  "split": "dev",
+  "domain": "Saltmarsh is a fictional five-person B2B analytics startup that sells dashboards to small logistics firms.",
+  "authors": [
+    "mira",
+    "oskar",
+    "lena"
+  ],
+  "threads": [
+    {
+      "slug": "ingest-pipeline",
+      "title": "Data ingestion pipeline",
+      "objective": "Keep customers' shipment and vehicle feeds loading into the warehouse on time every night, with bad rows handled."
+    },
+    {
+      "slug": "sales-pipeline",
+      "title": "Sales pipeline review",
+      "objective": "Track open deals by stage each week and find where prospects stall before they sign."
+    },
+    {
+      "slug": "pricing-tiers",
+      "title": "Pricing tiers and packaging",
+      "objective": "Decide how we package and charge for the product so small and larger fleets both see fair value."
+    },
+    {
+      "slug": "security-review",
+      "title": "Security questionnaire and audit",
+      "objective": "Answer prospect security questionnaires quickly and collect the evidence our first external audit needs."
+    },
+    {
+      "slug": "onboarding-docs",
+      "title": "Customer onboarding docs",
+      "objective": "Write the guides and messages that get a new customer from signed contract to a working dashboard."
+    },
+    {
+      "slug": "churn-renewals",
+      "title": "Churn and renewals",
+      "objective": "Understand why customers cancel and run renewals so fewer accounts lapse."
+    }
+  ],
+  "entries": [
+    {
+      "key": "e-01",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Carrier status jobs stuck behind the GPS backfill",
+      "body": "Since Monday the nightly load finished after 07:00 on three of four nights. The queue shows carrier status jobs stuck waiting behind the GPS ping backfill, which runs 2h40m on its own. Backlog peaked at 41 pending jobs on Wednesday.",
+      "thread": "ingest-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-02",
+      "author": "lena",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Backfill moved to its own worker",
+      "body": "Put the GPS backfill on a second worker capped at 2 concurrent jobs. Throughput went from about 1.1M to 2.6M rows per hour and the nightly run was done by 04:50 all five nights.",
+      "thread": "ingest-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-03",
+      "author": "mira",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Quarantine unparseable timestamps instead of failing the batch",
+      "body": "One customer's CSV with day-first dates killed the whole Tuesday run. From now on rows with timestamps we cannot parse go to a rejects table and the rest keeps loading; the rejects count shows up in the morning check.",
+      "thread": "ingest-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-04",
+      "author": "oskar",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Alert on slow stages, not only on failed jobs?",
+      "body": "We only page when a job errors. Twice this month one stage of the pipeline ran 3x slower than usual and nobody noticed until customers saw stale numbers. Assistant suggests a per-stage duration alert at 2x the 7-day median; is the noise worth it?",
+      "thread": "ingest-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-05",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Demo to trial conversion fell to 18% in October",
+      "body": "4 of 22 October demos became trials, versus 9 of 25 in September. Most of the drop-off is firms with fewer than 20 trucks.",
+      "thread": "sales-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-06",
+      "author": "lena",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Deals untouched for 14 days get a next step or go to closed-lost",
+      "body": "Agreed in Thursday's weekly review. 11 of 31 open opportunities had no activity in two weeks; that backlog was inflating the forecast and hiding our real throughput.",
+      "thread": "sales-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-07",
+      "author": "oskar",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Deals get stuck at the Proposal stage because ops managers sign off late",
+      "body": "Median time in Proposal is 23 days, against about 6 for every other stage. Guess: the buyer waits for their ops manager to approve, so sending the ROI sheet before the proposal might shorten it.",
+      "thread": "sales-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-08",
+      "author": "mira",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Recap email within 4 hours of every demo",
+      "body": "For three weeks lena sent a recap and one proposed next step within 4 hours of each demo. 7 of 15 deals moved forward a stage within a week, compared with 4 of 16 in the three weeks before.",
+      "thread": "sales-pipeline",
+      "status": "shared"
+    },
+    {
+      "key": "e-09",
+      "author": "lena",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Three plans: Starter, Fleet, Network",
+      "body": "Starter covers up to 10 vehicles and 2 dashboards, Fleet up to 75 vehicles, Network has no cap. Paying a year up front gets two months free.",
+      "thread": "pricing-tiers",
+      "status": "shared"
+    },
+    {
+      "key": "e-10",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Prospects compare us with per-seat tools",
+      "body": "Three prospects said the alternatives they looked at charge per user, roughly 40 a seat per month. Next to that our per-vehicle price looks expensive for firms with many trucks and only two or three office staff.",
+      "thread": "pricing-tiers",
+      "status": "shared"
+    },
+    {
+      "key": "e-11",
+      "author": "mira",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Per-vehicle or per-location pricing?",
+      "body": "Charging per vehicle punishes customers as their fleet grows. Charging per depot is easier to quote, but a firm running everything from one big yard would pay almost nothing.",
+      "thread": "pricing-tiers",
+      "status": "shared"
+    },
+    {
+      "key": "e-12",
+      "author": "lena",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Annual price shown first on the pricing page",
+      "body": "Ran for 4 weeks. 31% of new signups chose annual billing, up from 19%; monthly signups dipped from 42 to 38.",
+      "thread": "pricing-tiers",
+      "status": "shared"
+    },
+    {
+      "key": "e-13",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Same 60 questions in every security questionnaire",
+      "body": "Went through the last five questionnaires from prospects. Around 60 questions repeat almost word for word: encryption at rest, access reviews, backup restore tests, incident response, subprocessors.",
+      "thread": "security-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-14",
+      "author": "mira",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "One shared answer library for questionnaires",
+      "body": "lena owns a single answer sheet. Every new questionnaire starts from it and any new answer goes back in. Goal: return a standard questionnaire in under two working days.",
+      "thread": "security-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-15",
+      "author": "lena",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Auditor wants signed quarterly access reviews",
+      "body": "On the readiness call the auditor said evidence of quarterly user access reviews is required for the audit window. A screenshot of the admin panel is not enough; they want a dated record signed by the reviewer.",
+      "thread": "security-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-16",
+      "author": "oskar",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Restore drill from last night's backup",
+      "body": "Restored the production database snapshot into a scratch instance: 38 minutes, all 412 tables present, row counts matched. Saved the log as backup evidence.",
+      "thread": "security-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-17",
+      "author": "lena",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "New customers stall on the column mapping step",
+      "body": "In 6 of the last 9 onboardings the customer needed a call to match their shipment export columns to our fields. The guide shows a screenshot with column names nobody actually has.",
+      "thread": "onboarding-docs",
+      "status": "shared"
+    },
+    {
+      "key": "e-18",
+      "author": "mira",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "One setup page per source system",
+      "body": "Each of the three source systems our customers use most gets its own short setup page with the exact export menu path. The generic guide stays as a fallback for everything else.",
+      "thread": "onboarding-docs",
+      "status": "shared"
+    },
+    {
+      "key": "e-19",
+      "author": "oskar",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "A short walkthrough video could replace most kickoff calls",
+      "body": "Kickoff calls repeat the same tour: filters, saved views, sharing a dashboard with a depot manager. A 3-minute recorded walkthrough might cut first-week support tickets by half.",
+      "thread": "onboarding-docs",
+      "status": "shared"
+    },
+    {
+      "key": "e-20",
+      "author": "lena",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Day-one checklist email",
+      "body": "Sent a five-item checklist on the first day to 8 new accounts. 6 of 8 connected their first data source within 48 hours, against 3 of 7 the month before.",
+      "thread": "onboarding-docs",
+      "status": "shared"
+    },
+    {
+      "key": "e-21",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Churned accounts rarely built a second dashboard",
+      "body": "Of 9 cancellations this year, 7 had exactly one dashboard and fewer than 3 active users in their last month.",
+      "thread": "churn-renewals",
+      "status": "shared"
+    },
+    {
+      "key": "e-22",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Exit call: they only used the weekly email",
+      "body": "The ops lead at a 12-truck firm said the weekly emailed report was the only thing they opened, and they can rebuild it in a spreadsheet. He said price was not the reason.",
+      "thread": "churn-renewals",
+      "status": "shared"
+    },
+    {
+      "key": "e-23",
+      "author": "lena",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Renewal outreach begins 60 days out",
+      "body": "The account owner books a usage review 60 days before the renewal date instead of two weeks. Two October renewals lapsed because the invoice arrived before anyone had spoken to the customer.",
+      "thread": "churn-renewals",
+      "status": "shared"
+    },
+    {
+      "key": "e-24",
+      "author": "mira",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Offer a pause instead of a cancellation?",
+      "body": "Seasonal hauliers leave us every winter and some sign up again in spring. A paid pause at a small monthly fee would keep their data and history. Worth trying?",
+      "thread": "churn-renewals",
+      "status": "shared"
+    },
+    {
+      "key": "e-25",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Meeting room wifi drops every 20 minutes",
+      "body": "The access point in the meeting room disconnects roughly every 20 minutes. Use the wired dock for customer demos.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-26",
+      "author": "lena",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Booth at the regional freight fair in spring?",
+      "body": "The organisers say about 600 small carriers and brokers attended last year and a small booth costs 2,400. Is that a good use of money for five people?",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-27",
+      "author": "lena",
+      "kind": "decision",
+      "evidence": "ai_suggestion",
+      "title": "Start renewal conversations with customers 30 days before",
+      "body": "Proposal: the account owner emails each customer about a month before their renewal with a short usage summary. Needs a template before we agree.",
+      "thread": "churn-renewals",
+      "status": "draft"
+    },
+    {
+      "key": "e-28",
+      "author": "oskar",
+      "kind": "decision",
+      "evidence": "ai_suggestion",
+      "title": "Outline for the dashboard sharing help page",
+      "body": "Sections: invite a viewer, set the refresh schedule, revoke access. Screenshots still to capture; not reviewed yet.",
+      "thread": "onboarding-docs",
+      "status": "draft"
+    },
+    {
+      "key": "e-29",
+      "author": "oskar",
+      "kind": "hypothesis",
+      "evidence": "observation",
+      "title": "Nightly load finishing late because the warehouse disk is full",
+      "body": "The nightly load keeps finishing late. Disk use on the warehouse volume hits 95% around 03:00 and writes slow to a crawl.",
+      "thread": "ingest-pipeline",
+      "status": "withdrawn"
+    },
+    {
+      "key": "e-30",
+      "author": "lena",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Starter tier limited to 5 vehicles",
+      "body": "A Starter customer can have up to 5 vehicles and one dashboard; anything bigger moves to Fleet.",
+      "thread": "pricing-tiers",
+      "status": "withdrawn"
+    }
+  ],
+  "placements": [
+    {
+      "key": "p-01",
+      "author": "lena",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "4% of rows drop off between raw and clean stages",
+      "body": "Weekly review of row counts: about 4% of rows drop off between the raw stage and the clean stage. Nearly all of it comes from the date conversion on one carrier's feed, which sends local time without an offset.",
+      "thread": "ingest-pipeline",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-02",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Transform stage backlog hit 120 jobs",
+      "body": "Tuesday's queue had 120 jobs stuck in the transform stage. Conversion of the raw JSON files to our table format is the slowest step at roughly 9 minutes per customer file, so throughput there caps the whole run.",
+      "thread": "ingest-pipeline",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-03",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Overnight refresh late because the location backfill hogs the queue",
+      "body": "The long vehicle-location backfill occupies the queue for hours, so the carrier updates wait and the overnight refresh only lands after seven.",
+      "thread": "ingest-pipeline",
+      "tags": [
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-04",
+      "author": "oskar",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Consider incremental loads instead of full nightly reloads",
+      "body": "It may be worth noting that, based on the current setup, the nightly job appears to reload every customer's full shipment history each time it runs, rather than only the records that changed since the previous run. A few points that might be relevant here:\n\n- Full reloads could plausibly account for a large share of the run time, especially for the bigger accounts with several years of history.\n- An incremental approach, for example keyed on a last-modified timestamp, would potentially reduce the rows processed each night by a significant margin.\n- There may be some edge cases to think about, such as late-arriving corrections from carriers or deleted shipments, which would likely need a periodic full refresh as a safety net.\n\nOverall, it might be a good idea to measure how many rows actually change per night before committing to anything, since the benefit depends heavily on that number.",
+      "thread": "ingest-pipeline",
+      "tags": [
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-05",
+      "author": "lena",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Only 3 deals changed stage this week",
+      "body": "In the weekly review the backlog of untouched opportunities grew to 14 and pipeline throughput was 3 stage moves all week. Demo-to-trial conversion is where the drop-off is.",
+      "thread": "sales-pipeline",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-06",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Deals stall in Trial, not Proposal",
+      "body": "Re-ran the stage timing using closed deals only: median 19 days stuck in Trial, while Proposal is 8 days. The earlier 23-day Proposal figure was skewed by two dormant deals that never closed.",
+      "thread": "sales-pipeline",
+      "tags": [
+        "contradiction",
+        "collision"
+      ]
+    },
+    {
+      "key": "p-07",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Prospects go quiet after the product walkthrough",
+      "body": "After we show the product, buyers often stop replying for two or three weeks. The people who answer fast are usually dispatchers, not the owners who sign the contract.",
+      "thread": "sales-pipeline",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-08",
+      "author": "lena",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Network plan quote for a 240-vehicle firm",
+      "body": "Quoted Network as a flat annual fee plus a per-vehicle rate above 200 vehicles. The prospect accepted the structure; we should add it to the Network tier description.",
+      "thread": "pricing-tiers",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-09",
+      "author": "mira",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Add a three-year option to the price list?",
+      "body": "Two customers asked whether committing for three years would get them a lower rate. A multi-year option at 15% off could sit alongside the yearly and monthly choices.",
+      "thread": "pricing-tiers",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-10",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Rival tools bill by headcount",
+      "body": "Several buyers mentioned that other products charge for each office user every month, which makes our by-truck fee look steep for lean teams running large fleets.",
+      "thread": "pricing-tiers",
+      "tags": [
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-11",
+      "author": "lena",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Possible free tier for very small fleets",
+      "body": "It might be worth exploring whether a free tier could help with the smallest prospects, although there are some trade-offs to consider. Some thoughts, in no particular order:\n\n- A free plan limited to, say, 3 vehicles and a single dashboard could potentially lower the barrier for owner-operators who currently find Starter too expensive.\n- On the other hand, it may attract accounts that never upgrade, and support costs for those users would presumably still be real.\n- It could be helpful to set a clear upgrade trigger, for example crossing the vehicle cap or wanting more than one dashboard, so the step up to Starter feels natural rather than forced.\n- It is also worth keeping in mind that a free plan is hard to take away later once customers rely on it.\n\nIn summary, a small, time-boxed test with a handful of prospects might be a reasonable first step before changing the published plans.",
+      "thread": "pricing-tiers",
+      "tags": [
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-12",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "140-question security questionnaire from a warehouse prospect",
+      "body": "New security questionnaire, 140 questions, due Friday. About 90 are already covered by the answer library; the rest are mostly about subprocessors and incident response.",
+      "thread": "security-review",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-13",
+      "author": "lena",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "All team laptops now lock their drives at boot",
+      "body": "Turned on full-drive protection with a boot password on all five laptops and kept a dated photo of each setting as proof for whoever checks us next.",
+      "thread": "security-review",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-14",
+      "author": "oskar",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Full restore takes over three hours",
+      "body": "Repeated the restore drill including the archived telemetry tables: 3h10m end to end, and 4 tables came back empty. The earlier 38-minute run skipped the archive, so it does not prove we can recover in under an hour.",
+      "thread": "security-review",
+      "tags": [
+        "contradiction"
+      ]
+    },
+    {
+      "key": "p-15",
+      "author": "mira",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Is the customer upload bucket encrypted?",
+      "body": "A prospect's questionnaire asks how raw shipment files are protected at rest before we load them. As far as I can tell the upload bucket has default settings and no access logging, so we cannot answer yes today.",
+      "thread": "security-review",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-16",
+      "author": "lena",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Setup page for the second source system is live",
+      "body": "Wrote the setup page for our second most common source system: export menu path, required columns and a sample file. Linked it from the onboarding guide.",
+      "thread": "onboarding-docs",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-17",
+      "author": "oskar",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Downloadable column template for new customers",
+      "body": "Add a spreadsheet template to the onboarding guide so customers can line up their export columns with our fields before the first import. Fewer mismatches should mean fewer failed first loads.",
+      "thread": "onboarding-docs",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-18",
+      "author": "mira",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Ideas for a smoother first fortnight after a firm signs",
+      "body": "It may be worth stepping back and looking at what happens in the first two weeks after a firm signs with us, since that period seems to shape whether they ever get value. A few possibilities that could be considered:\n\n- A single welcome message that lays out, in plain language, the three or four things they need to do before their numbers appear, perhaps with rough time estimates for each.\n- Short how-to articles written for the person who will actually pull the files out of their own software, who is often an office administrator rather than the buyer.\n- A named contact for the first fortnight, so questions do not get lost in a shared inbox.\n- Possibly a brief check-in on day five to catch anyone who has not got going.\n\nNone of these are tested yet, and some may overlap with what we already send, but it might be helpful to agree on one written path that every new firm follows.",
+      "thread": "onboarding-docs",
+      "tags": [
+        "noisy",
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-19",
+      "author": "lena",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Another cancellation: one dashboard, two active users",
+      "body": "A 30-truck customer cancelled at renewal. Same pattern as the others: one dashboard in use and only two active users in the last month.",
+      "thread": "churn-renewals",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-20",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Customers who leave mostly kept to a single view",
+      "body": "Looking back over this year's lost customers, nearly all of them only ever set up one screen of charts and had a couple of people logging in.",
+      "thread": "churn-renewals",
+      "tags": [
+        "duplicate",
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-21",
+      "author": "mira",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Thoughts on discounts for at-risk renewals",
+      "body": "It may be worth noting that several upcoming renewals look at risk based on low usage, and one option that is sometimes suggested is offering a discount to keep them. Some considerations:\n\n- A one-off renewal discount, perhaps 10-20%, could potentially save accounts that are on the fence, but it might also teach customers to threaten to leave in order to get a lower price.\n- Our exit calls so far suggest price is not usually the main reason people leave, so a discount may not address the real problem.\n- It could be more effective to tie any concession to a usage review, for example helping them set up a second dashboard before the renewal date.\n- It would probably be sensible to track which saved accounts actually renew again a year later.\n\nOn balance, discounts might be best kept as a last resort rather than the default response to a renewal that looks shaky.",
+      "thread": "churn-renewals",
+      "tags": [
+        "noisy",
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-22",
+      "author": "lena",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Support hire: 30 applicants, 5 phone screens",
+      "body": "The recruiting pipeline for the part-time support role has 30 applicants; 5 made it to the phone screen stage. Conversion from screen to trial task is low because the take-home is too long. Should we shorten it?",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-23",
+      "author": "oskar",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Customers ask for a dark theme on wall screens",
+      "body": "Three customers asked for a dark theme because they run the dashboard on a wall-mounted screen in the dispatch office all night. The bright background is hard on night-shift staff.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-24",
+      "author": "mira",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Office lease renewal due in March",
+      "body": "The landlord wants 8% more at renewal. We will look at a smaller room or co-working desks before signing anything.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-25",
+      "author": "lena",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Our bookkeeping tool moved us to a higher tier",
+      "body": "The accounting software we use for our own invoices and expenses moved us to its next tier, now priced per seat, which triples what we pay. Compare two alternatives before the next billing date.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-26",
+      "author": "oskar",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "A quarterly team offsite might help planning",
+      "body": "It may be worth considering a short quarterly offsite for the five of us, since day-to-day work seems to leave little room for longer-term planning. Some points that could be relevant:\n\n- A single day away from the office, perhaps somewhere inexpensive nearby, might make it easier to step back from daily tasks.\n- It could be useful to agree on a rough agenda beforehand, for example reviewing the last quarter, choosing two or three priorities, and noting open risks.\n- Costs would presumably be modest for a team this size, though travel and a meeting room would still need a budget line.\n- It is also possible that a structured half-day in our own office would achieve much the same at lower cost.\n\nOverall, trying it once and asking everyone afterwards whether it was worthwhile seems like a reasonable approach.",
+      "thread": "",
+      "tags": [
+        "novel",
+        "noisy"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-01",
+      "text": "why does the nightly load keep finishing late?",
+      "entries": [
+        "e-01"
+      ],
+      "thread": "ingest-pipeline",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-02",
+      "text": "when do we start renewal conversations with customers",
+      "entries": [
+        "e-23"
+      ],
+      "thread": "churn-renewals",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-03",
+      "text": "how many vehicles can a Starter customer have?",
+      "entries": [
+        "e-09"
+      ],
+      "thread": "pricing-tiers",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-04",
+      "text": "which stage are deals stuck in the longest?",
+      "entries": [
+        "e-07"
+      ],
+      "thread": "sales-pipeline",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "id": "q-05",
+      "text": "how much did pipeline throughput improve after the worker change",
+      "entries": [
+        "e-02"
+      ],
+      "thread": "ingest-pipeline",
+      "tags": [
+        "collision",
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-06",
+      "text": "did putting the yearly cost first change what new customers pick?",
+      "entries": [
+        "e-12"
+      ],
+      "thread": "pricing-tiers",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-07",
+      "text": "what do the firms that dropped us have in common",
+      "entries": [
+        "e-21"
+      ],
+      "thread": "churn-renewals",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-08",
+      "text": "How long would it take to get our data back if the main server died?",
+      "entries": [
+        "e-16"
+      ],
+      "thread": "security-review",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-09",
+      "text": "where do new clients get confused when linking their own systems in week one?",
+      "entries": [
+        "e-17"
+      ],
+      "thread": "onboarding-docs",
+      "tags": [
+        "paraphrase",
+        "near-neighbour"
+      ]
+    },
+    {
+      "id": "q-10",
+      "text": "per-vehicle vs per-location pricing",
+      "entries": [
+        "e-11"
+      ],
+      "thread": "pricing-tiers",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-11",
+      "text": "what did the auditor say about quarterly access reviews?",
+      "entries": [
+        "e-15"
+      ],
+      "thread": "security-review",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-12",
+      "text": "should seasonal customers be able to pause instead of cancel?",
+      "entries": [
+        "e-24"
+      ],
+      "thread": "churn-renewals",
+      "tags": [
+        "keyword"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,688 @@
+{
+  "team": "fernway",
+  "split": "dev",
+  "domain": "Fernway runs a fictional fleet of rentable e-bikes and e-scooters in the mid-size city of Harlow Bay and researches its operations, riders and business.",
+  "authors": ["maya", "jonas", "priya"],
+  "threads": [
+    {
+      "slug": "battery-swaps",
+      "title": "Battery swap operations",
+      "objective": "Keep vehicles on the street charged with the fewest van trips and the smallest stock of spare packs."
+    },
+    {
+      "slug": "dock-zones",
+      "title": "Dock and parking zone placement",
+      "objective": "Decide where docks and painted parking bays go so rides end tidily and the council stays on side."
+    },
+    {
+      "slug": "rider-onboarding",
+      "title": "Rider app onboarding",
+      "objective": "Get people who install the app through registration to their first ride with as few quitting as possible."
+    },
+    {
+      "slug": "pricing-passes",
+      "title": "Pricing and passes",
+      "objective": "Set unlock fees, per-minute rates and pass products that riders accept and that cover the cost of each trip."
+    },
+    {
+      "slug": "vandalism-theft",
+      "title": "Vandalism and theft",
+      "objective": "Cut the number of vehicles stolen or damaged and recover more of the ones that go missing."
+    },
+    {
+      "slug": "mechanic-hiring",
+      "title": "Mechanic hiring and training",
+      "objective": "Recruit workshop mechanics and bring new staff up to full repair speed quickly and safely."
+    }
+  ],
+  "entries": [
+    {
+      "key": "e-01",
+      "author": "maya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Swap van averages 38 swaps per shift",
+      "body": "Over the last three weeks the single van averaged 38 battery swaps per 8-hour shift. The swap itself takes about 90 seconds; most of the shift goes on driving between scattered low scooters on the east side.",
+      "thread": "battery-swaps",
+      "status": "shared"
+    },
+    {
+      "key": "e-02",
+      "author": "jonas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Trigger swaps at 25% instead of 15%",
+      "body": "If the swap threshold moves up to 25%, more vehicles qualify at once and the van can clear whole clusters instead of chasing single scooters. Fewer stranded riders, at the cost of swapping packs that still had some range.",
+      "thread": "battery-swaps",
+      "status": "shared"
+    },
+    {
+      "key": "e-03",
+      "author": "priya",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Two weeks of night-only swapping",
+      "body": "Moved all swapping to 22:00-06:00 for two weeks. Swaps per hour rose from 4.8 to 6.9 on empty roads, but morning availability in the old town fell because vehicles drained in the evening peak sat dead until the night run.",
+      "thread": "battery-swaps",
+      "status": "shared"
+    },
+    {
+      "key": "e-04",
+      "author": "maya",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "Hold 120 charged spare packs at the depot",
+      "body": "Depot keeps 120 charged spares. Below ~90 the van left half-loaded on Fridays.",
+      "thread": "battery-swaps",
+      "status": "shared"
+    },
+    {
+      "key": "e-05",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Parking complaints cluster around Central station",
+      "body": "62% of the parking complaints the city passed to us in October came from within 300 m of Harlow Bay Central. Riders leave scooters on the pavement by the taxi rank because the nearest marked bay is across a busy road.",
+      "thread": "dock-zones",
+      "status": "shared"
+    },
+    {
+      "key": "e-06",
+      "author": "jonas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Painted bays on the promenade",
+      "body": "Painted 8 parking bays along the waterfront promenade. Over 4 weeks, end-of-ride photos showing a scooter blocking the footpath fell from 19% to 7%.",
+      "thread": "dock-zones",
+      "status": "shared"
+    },
+    {
+      "key": "e-07",
+      "author": "maya",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Hospital or university for the two free dock sites?",
+      "body": "The council is offering two free dock sites for spring. Hospital staff ride at shift changes; students ride all day but in short hops. Which one gets more trips per dock?",
+      "thread": "dock-zones",
+      "status": "shared"
+    },
+    {
+      "key": "e-08",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Council: every new bay must leave 1.5 m of clear footway",
+      "body": "The city transport office says any new parking zone has to leave 1.5 m of footway clear. That rules out most of the narrow old town streets.",
+      "thread": "dock-zones",
+      "status": "shared"
+    },
+    {
+      "key": "e-09",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "51% of November accounts had no first ride a week later",
+      "body": "Of people who registered in November, 51% had not taken a first ride after 7 days. The biggest drop-off is the payment card step, where 34% quit.",
+      "thread": "rider-onboarding",
+      "status": "shared"
+    },
+    {
+      "key": "e-10",
+      "author": "priya",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Skippable safety training raised first-ride rate",
+      "body": "Made the 6-screen safety training skippable for half of new users. First ride within 24 hours went from 41% to 49%, and reported falls in the first week did not change.",
+      "thread": "rider-onboarding",
+      "status": "shared"
+    },
+    {
+      "key": "e-11",
+      "author": "maya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Free first unlock before adding a card",
+      "body": "Letting new riders unlock once before they add a card might keep the people we lose at the payment step. Risk: more throwaway accounts and fraud.",
+      "thread": "rider-onboarding",
+      "status": "shared"
+    },
+    {
+      "key": "e-12",
+      "author": "jonas",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "New installs land on the live map, not the sign-up form",
+      "body": "From version 3.0 the app opens on the live vehicle map. People see a scooter within walking distance first and only sign up when they tap unlock.",
+      "thread": "rider-onboarding",
+      "status": "shared"
+    },
+    {
+      "key": "e-13",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Monthly pass holders ride 3.2x more often",
+      "body": "Pass holders averaged 14 rides a month against 4.4 for pay-per-minute riders. Their trips are shorter though: 9 minutes on average versus 16.",
+      "thread": "pricing-passes",
+      "status": "shared"
+    },
+    {
+      "key": "e-14",
+      "author": "maya",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Raising the unlock fee to 1.20 lost few rides",
+      "body": "Raised the unlock fee from 1.00 to 1.20 in the north district for three weeks. Rides fell 3% while revenue per ride rose 11%.",
+      "thread": "pricing-passes",
+      "status": "shared"
+    },
+    {
+      "key": "e-15",
+      "author": "jonas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Student day pass to fill the midday lull",
+      "body": "a cheap day pass for students could fill the 11:00-15:00 dip when commuters aren't riding. test near the university before term ends?",
+      "thread": "pricing-passes",
+      "status": "shared"
+    },
+    {
+      "key": "e-16",
+      "author": "priya",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Would a flat fare per zone feel fairer than per-minute?",
+      "body": "Support tickets keep saying per-minute pricing punishes riders stuck at red lights. Would a flat fare per zone cut those complaints without losing revenue?",
+      "thread": "pricing-passes",
+      "status": "shared"
+    },
+    {
+      "key": "e-17",
+      "author": "maya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Most e-bike thefts happen between 01:00 and 04:00",
+      "body": "Of 23 e-bikes reported missing this quarter, 17 sent their last GPS ping between 01:00 and 04:00, and most of those were on the industrial estate.",
+      "thread": "vandalism-theft",
+      "status": "shared"
+    },
+    {
+      "key": "e-18",
+      "author": "jonas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Alarm on tilt cut tipped-over scooters",
+      "body": "Turned on the buzzer that sounds when a parked scooter is tilted past 45 degrees. Scooters found knocked over or thrown in a month dropped from 140 to 85.",
+      "thread": "vandalism-theft",
+      "status": "shared"
+    },
+    {
+      "key": "e-19",
+      "author": "priya",
+      "kind": "decision",
+      "evidence": "external_claim",
+      "title": "Attach frame serial and last GPS fix to every theft report",
+      "body": "Harlow Bay police say they only open a theft case when we give them the frame serial and the last GPS location. Ops now attaches both automatically.",
+      "thread": "vandalism-theft",
+      "status": "shared"
+    },
+    {
+      "key": "e-20",
+      "author": "maya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Better lighting at the canal dock could cut damage",
+      "body": "The canal-side dock has the highest repair bill per vehicle of any dock, mostly snapped brake levers and kicked-in lights. Brighter street lighting, or moving the dock 100 m to the bridge, might help.",
+      "thread": "vandalism-theft",
+      "status": "shared"
+    },
+    {
+      "key": "e-21",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "New mechanics need about three weeks to reach full repair speed",
+      "body": "September hires averaged 5 repairs per shift in their first week and 11 by week three; experienced mechanics do 13. Two of the seven quit during their first week.",
+      "thread": "mechanic-hiring",
+      "status": "shared"
+    },
+    {
+      "key": "e-22",
+      "author": "jonas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Laminated checklist for first-week mechanics cut repeat repairs",
+      "body": "Gave new hires a laminated brake-and-battery checklist for their first week. Vehicles sent back to the workshop within 7 days fell from 18% to 9%.",
+      "thread": "mechanic-hiring",
+      "status": "shared"
+    },
+    {
+      "key": "e-23",
+      "author": "maya",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Pair every new mechanic with a senior for two weeks",
+      "body": "Shadowing worked better than the video course for the autumn intake. From January each new mechanic shadows a senior for their first two weeks before working alone.",
+      "thread": "mechanic-hiring",
+      "status": "shared"
+    },
+    {
+      "key": "e-24",
+      "author": "priya",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Require the trade college e-bike certificate when hiring?",
+      "body": "The local trade college says its 6-week e-bike repair course covers motors and battery diagnostics. Do we ask for it at hiring, or train in-house and pay for the course later?",
+      "thread": "mechanic-hiring",
+      "status": "shared"
+    },
+    {
+      "key": "e-25",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Depot wifi drops when the charging racks run",
+      "body": "Office network cuts out most evenings around 19:00 when all the charging racks are on. Maybe a shared circuit. IT ticket open.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-26",
+      "author": "maya",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Should we publish a quarterly public ride-data report?",
+      "body": "A short public summary of trip counts and estimated emissions avoided might help the council relationship. Worth the effort?",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-27",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Share of new sign-ups that never take a ride, by phone type",
+      "body": "Rough cut: new sign-ups on phones older than four years never take a ride more often than those on newer phones (55% vs 46%). Not checked for duplicate accounts yet.",
+      "thread": "rider-onboarding",
+      "status": "draft"
+    },
+    {
+      "key": "e-28",
+      "author": "priya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "More spare packs for winter?",
+      "body": "Cold weather drains packs faster, so we may need about 160 spare packs at the depot from December. Need to check last January's swap numbers first.",
+      "thread": "battery-swaps",
+      "status": "draft"
+    },
+    {
+      "key": "e-29",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Unlock fee increase cut rides in the north district by 15%",
+      "body": "Early numbers suggest the unlock fee increase cut rides in the north district by 15% in its first week.",
+      "thread": "pricing-passes",
+      "status": "withdrawn"
+    },
+    {
+      "key": "e-30",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Stolen e-bikes mostly go missing from the station dock at night",
+      "body": "Looks like most stolen e-bikes go missing at night from the dock outside Central station.",
+      "thread": "vandalism-theft",
+      "status": "withdrawn"
+    }
+  ],
+  "placements": [
+    {
+      "key": "p-01",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Commuters finding empty scooters by the old market at 07:30",
+      "body": "Several people heading to work at half seven found every vehicle near the old market almost out of juice. The overnight crew doesn't reach those streets until after eight.",
+      "thread": "battery-swaps",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-02",
+      "author": "priya",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "Never start the day with fewer than 120 ready packs",
+      "body": "Rule we agreed: the shelves hold at least 120 full packs each morning. When stock was nearer 90, the van went out on Fridays only partly loaded.",
+      "thread": "battery-swaps",
+      "tags": ["duplicate"]
+    },
+    {
+      "key": "p-03",
+      "author": "maya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Some thoughts on optimizing the battery swap schedule",
+      "body": "It may be worth noting that the current swap schedule could potentially be improved in a few ways. Based on the information shared so far, here are some considerations:\n\n- **Clustering:** Grouping low-battery scooters by neighbourhood before the van leaves the depot might reduce the time spent driving between isolated vehicles.\n- **Timing:** Starting the first swap run slightly earlier, perhaps around 05:00, could help ensure that more vehicles are charged before the morning commute.\n- **Stock levels:** It might also be helpful to double-check that enough charged packs are available at the start of each shift.\n\nOf course, these are only suggestions, and the actual impact would likely depend on traffic, staffing and other local factors. It could be worthwhile to trial one change at a time and compare swaps per shift before and after.",
+      "thread": "battery-swaps",
+      "tags": ["noisy"]
+    },
+    {
+      "key": "p-04",
+      "author": "priya",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Painted parking bay outside the central library",
+      "body": "Library staff asked for a marked parking bay because scooters get left across the entrance ramp. The footway there is 2.4 m, so a bay would still leave the 1.5 m clear.",
+      "thread": "dock-zones",
+      "tags": ["keyword"]
+    },
+    {
+      "key": "p-05",
+      "author": "maya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Promenade bays haven't reduced footpath blocking",
+      "body": "Rechecked 8 weeks of end-of-ride photos along the promenade: about 17% still show a scooter across the footpath, close to the level before the bays were painted.",
+      "thread": "dock-zones",
+      "tags": ["contradiction"]
+    },
+    {
+      "key": "p-06",
+      "author": "jonas",
+      "kind": "hypothesis",
+      "evidence": "observation",
+      "title": "Parking bays only show on the map when zoomed in",
+      "body": "Riders ending a trip near the station can't see the nearest marked bay unless they zoom right in, so they leave the scooter where they stand. Showing bays at every zoom level might cut pavement parking.",
+      "thread": "dock-zones",
+      "tags": ["near-neighbour"]
+    },
+    {
+      "key": "p-07",
+      "author": "priya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "First-week checklist inside the app for new riders",
+      "body": "Idea: a short in-app checklist for a rider's first week (add a card, take one ride, end it in a bay) with 10 free minutes for finishing it. Could cut the drop-off we see after sign-up.",
+      "thread": "rider-onboarding",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-08",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "New accounts quitting during the how-to-ride training video",
+      "body": "Session recordings show many new accounts close the app during the 90-second training video, before their first unlock.",
+      "thread": "rider-onboarding",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-09",
+      "author": "maya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Lots of installs after the radio spot, hardly any trips",
+      "body": "Downloads jumped after the radio ad aired, but very few of those phones went on to use a vehicle in the following fortnight.",
+      "thread": "rider-onboarding",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-10",
+      "author": "priya",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "First screen is nearby vehicles; registration comes later",
+      "body": "People who have just installed now see the scooters around them straight away and are only asked to register once they try to unlock one.",
+      "thread": "rider-onboarding",
+      "tags": ["duplicate"]
+    },
+    {
+      "key": "p-11",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Pass holders ride about as often as pay-per-minute riders",
+      "body": "With duplicate accounts removed, December data shows monthly pass holders took 5 rides a month against 4.6 for pay-per-minute riders, nowhere near three times as many.",
+      "thread": "pricing-passes",
+      "tags": ["contradiction", "keyword"]
+    },
+    {
+      "key": "p-12",
+      "author": "maya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Overview of possible pass options",
+      "body": "Great question! There are several pricing structures that could be considered for passes, and each comes with its own trade-offs. It is worth keeping in mind that rider behaviour can vary quite a bit.\n\n- **Weekly pass:** A shorter commitment might appeal to visitors or people trying the service for the first time.\n- **Shared pass:** Allowing two or three accounts to share one pass could potentially increase loyalty.\n- **Off-peak pass:** A cheaper pass valid only outside rush hours may help spread demand across the day.\n\nThat said, it would generally be advisable to look at how existing monthly pass holders actually ride before adding new tiers, since too many options can sometimes confuse riders at checkout. I hope this helps as a starting point!",
+      "thread": "pricing-passes",
+      "tags": ["noisy"]
+    },
+    {
+      "key": "p-13",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Short hops feel overpriced because of the fixed start charge",
+      "body": "People going less than a kilometre say the amount we take just for starting makes a four-minute trip cost more than it's worth, so they walk instead.",
+      "thread": "pricing-passes",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-14",
+      "author": "maya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Concealed second locator inside the frame",
+      "body": "Thieves rip out the visible tracker first. A second unit hidden inside the frame would keep reporting where the bike was taken.",
+      "thread": "vandalism-theft",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-15",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Packs taken from parked scooters overnight",
+      "body": "Three times this month a scooter was found with its battery door forced open and the pack gone. All three were parked overnight near the industrial estate.",
+      "thread": "vandalism-theft",
+      "tags": ["near-neighbour"]
+    },
+    {
+      "key": "p-16",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Scooters that beep when shoved get knocked down less",
+      "body": "Since parked scooters started beeping when someone pushes them over, the number we find lying on the ground fell from about 140 a month to 85.",
+      "thread": "vandalism-theft",
+      "tags": ["duplicate"]
+    },
+    {
+      "key": "p-17",
+      "author": "maya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Possible measures to reduce vehicle damage and theft",
+      "body": "It may be helpful to approach this from a few different angles, as vandalism and theft often have quite different causes.\n\n- **Deterrence:** Visible stickers stating that every vehicle is GPS-tracked could potentially discourage some opportunistic thieves.\n- **Community reporting:** Offering a small ride credit to people who report damaged or abandoned scooters might surface problems sooner.\n- **Hotspot review:** It might be worth reviewing which locations see repeated incidents and considering whether vehicles should be kept away from them overnight.\n\nPlease note that the effectiveness of these measures is uncertain and would ideally be validated with a small pilot before rolling anything out across the whole city.",
+      "thread": "vandalism-theft",
+      "tags": ["noisy"]
+    },
+    {
+      "key": "p-18",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Job application loses half the mechanic applicants",
+      "body": "Our workshop job application takes about 25 minutes on a phone, and half the people who start it drop off before the last step. A shorter sign-up for mechanic roles could widen the pool.",
+      "thread": "mechanic-hiring",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-19",
+      "author": "priya",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Onboarding video for new workshop staff",
+      "body": "Record a 10-minute onboarding video on torque settings and battery safety so new mechanics can watch it before their first day, instead of a senior repeating it for every intake.",
+      "thread": "mechanic-hiring",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-20",
+      "author": "maya",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Add pack handling to the mechanic trial day",
+      "body": "Two of the autumn hires dropped battery packs in their first shifts and one pack had to be scrapped. Candidates should show safe pack handling before we make an offer.",
+      "thread": "mechanic-hiring",
+      "tags": ["near-neighbour"]
+    },
+    {
+      "key": "p-21",
+      "author": "jonas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Ideas for improving how we recruit workshop mechanics",
+      "body": "Recruiting skilled mechanics can be challenging, so it may be worth considering a combination of approaches. Here are a few ideas that might be relevant:\n\n- **Practical trial shift:** Inviting shortlisted candidates for a paid half-day in the workshop could give a clearer picture of their repair skills than an interview alone.\n- **Referral bonus:** Existing mechanics may know suitable people, and a modest bonus could encourage referrals.\n- **Clear progression:** Candidates might be more likely to accept an offer if there is a visible path from junior to senior mechanic.\n\nIt is also worth noting that the local pool of bike mechanics may be quite small, so some flexibility on prior e-bike experience could help. These suggestions would of course need to be adapted to Fernway's budget and workshop capacity.",
+      "thread": "mechanic-hiring",
+      "tags": ["noisy"]
+    },
+    {
+      "key": "p-22",
+      "author": "priya",
+      "kind": "hypothesis",
+      "evidence": "observation",
+      "title": "Hiring a part-time bookkeeper",
+      "body": "Invoices and quarterly tax filings have been behind since spring. A bookkeeper two days a week would cover it; we'd need to train them on our invoicing tool in their first week.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-23",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "App rating fell after version 3.2",
+      "body": "Our average app rating dropped from 4.5 to 3.9 since 3.2 shipped. Most one-star reviews say the app freezes mid-ride on older phones when the map redraws.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-24",
+      "author": "maya",
+      "kind": "experiment",
+      "evidence": "ai_suggestion",
+      "title": "Estimate car journeys replaced for the council",
+      "body": "The council wants a monthly figure for car journeys our rides replace. A 200-person survey asking riders how they would otherwise have travelled is the cheapest way to get one.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-25",
+      "author": "priya",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Rides drop about 40% on rainy days",
+      "body": "Days with more than 5 mm of rain had roughly 40% fewer rides across November. A forecast feed could help plan staff rotas a few days ahead.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-26",
+      "author": "maya",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Considerations for the upcoming insurance renewal",
+      "body": "It might be useful to start preparing for the liability insurance renewal well ahead of the deadline, as insurers may ask for quite detailed information.\n\n- **Claims history:** A summary of the number and type of rider injury claims over the past year would likely be requested.\n- **Excess level:** Choosing a higher excess could potentially lower the premium, although it would increase the out-of-pocket cost of each claim.\n- **Broker quotes:** It may be worth asking more than one broker for quotes so that cover and price can be compared.\n\nPlease keep in mind that I don't have access to the current policy, so these points are general and would need to be checked against the actual terms before any decision is made.",
+      "thread": "",
+      "tags": ["novel", "noisy"]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-01",
+      "text": "how many battery swaps does the van manage per shift?",
+      "entries": ["e-01"],
+      "thread": "battery-swaps",
+      "tags": ["keyword"]
+    },
+    {
+      "id": "q-02",
+      "text": "did the unlock fee increase cut rides in the north district?",
+      "entries": ["e-14"],
+      "thread": "pricing-passes",
+      "tags": ["trap", "keyword"]
+    },
+    {
+      "id": "q-03",
+      "text": "what share of new sign-ups never take a ride?",
+      "entries": ["e-09"],
+      "thread": "rider-onboarding",
+      "tags": ["trap"]
+    },
+    {
+      "id": "q-04",
+      "text": "where do stolen e-bikes go missing at night",
+      "entries": ["e-17"],
+      "thread": "vandalism-theft",
+      "tags": ["trap"]
+    },
+    {
+      "id": "q-05",
+      "text": "How long before a fresh workshop recruit is as quick as our veterans?",
+      "entries": ["e-21"],
+      "thread": "mechanic-hiring",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-06",
+      "text": "do subscribers use us more than casual users?",
+      "entries": ["e-13"],
+      "thread": "pricing-passes",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-07",
+      "text": "Which part of town gets the most grumbling about badly left vehicles?",
+      "entries": ["e-05"],
+      "thread": "dock-zones",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-08",
+      "text": "does letting newcomers bypass the how-to walkthrough get them out the door faster",
+      "entries": ["e-10"],
+      "thread": "rider-onboarding",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-09",
+      "text": "does the first-week checklist for new hires help?",
+      "entries": ["e-22"],
+      "thread": "mechanic-hiring",
+      "tags": ["collision"]
+    },
+    {
+      "id": "q-10",
+      "text": "at which step do new users drop off before their first ride?",
+      "entries": ["e-09"],
+      "thread": "rider-onboarding",
+      "tags": ["collision", "keyword"]
+    },
+    {
+      "id": "q-11",
+      "text": "how many new hires quit in the first week?",
+      "entries": ["e-21"],
+      "thread": "mechanic-hiring",
+      "tags": ["collision"]
+    },
+    {
+      "id": "q-12",
+      "text": "which dock costs us the most in repairs?",
+      "entries": ["e-20"],
+      "thread": "vandalism-theft",
+      "tags": ["near-neighbour", "keyword"]
+    }
+  ]
+}

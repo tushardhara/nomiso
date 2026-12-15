@@ -174,3 +174,17 @@ func TestBenchmarkGuard(t *testing.T) {
 		t.Fatal("benchmark for an unknown dataset")
 	}
 }
+
+func TestBenchmarkHeldoutFlags(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "unused.db")
+	if code, _, _ := run(t, db, "benchmark", "-fake"); code != 2 {
+		t.Fatalf("-fake without -heldout: code %d", code)
+	}
+	t.Setenv("NOMISO_EMBED_PROVIDER", "")
+	if code, _, errOut := run(t, db, "benchmark", "-heldout"); code != 2 || !strings.Contains(errOut, "NOMISO_EMBED_PROVIDER") {
+		t.Fatalf("no provider: code %d, %q", code, errOut)
+	}
+	if _, err := os.Stat(db); err == nil {
+		t.Fatal("-heldout created the -db file")
+	}
+}
