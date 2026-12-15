@@ -207,6 +207,8 @@ m0/, m0-results/    the first feasibility milestone (old, not used by the server
 | [docs/PRD.md](docs/PRD.md) | What the product must do. The source of truth |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Installing the server |
 | [docs/BACKUP.md](docs/BACKUP.md) | Backups and restore |
+| [docs/backup-restore.md](docs/backup-restore.md) | Local backup and restore with `nomisod admin`; the restore-failed marker |
+| [docs/export-format.md](docs/export-format.md) | Team and personal export, and import |
 | [docs/M3-eval.md](docs/M3-eval.md) | End-to-end checks, and how to run the live one |
 | [docs/M2-benchmark.md](docs/M2-benchmark.md) | Search benchmark and the embeddings question |
 | [docs/M1-notes.md](docs/M1-notes.md) | Notes on the outside services we rely on, with sources |
