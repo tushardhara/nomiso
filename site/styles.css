@@ -421,7 +421,6 @@ h3 { font-size: var(--text-h3); line-height: 1.3; font-weight: 600; }
 }
 .name img { height: auto; rotate: -2deg; }
 .name-copy p { margin-top: var(--s-5); font-size: 1.0625rem; text-wrap: pretty; }
-.name-copy .fine { font-size: var(--text-sm); color: var(--muted); }
 .name-copy [lang="ja"] { font-family: var(--font-jp); font-weight: 600; }
 
 /* ---------- run (C2) ---------- */

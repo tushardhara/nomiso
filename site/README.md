@@ -1,6 +1,6 @@
 # Island laboratory
 
-Open `index.html` directly. All assets are local. The demo uses fictional findings and makes no network requests. The lab and Dr. Vegapunk illustrations are generated fan art. The satellites are original 3D models made from primitives. The Claude, OpenAI and GitHub marks come from Simple Icons. License files for Outfit and Three.js are beside the assets.
+Open `index.html` directly. All assets are local. The demo uses fictional findings and makes no network requests. See [Assets](#assets) for where each image and font comes from.
 
 ## Flight
 
@@ -10,7 +10,7 @@ Choose a lab or use Take off for the manual route. Move the pointer or use arrow
 
 The flight gets first access to WebGL. On touch devices the guide uses Canvas 2D. If WebGL 2 is unavailable or the flight [loses its graphics context](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/webglcontextlost_event), a lightweight renderer uses [drawImage](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/drawImage) with views of the original models. It follows the same flight route and exchange timeline. Append `?lite` to force this mode, or `?lite#records` for the room. Without any canvas support the guide and portrait controls still work.
 
-The sky, crew panels and records chamber are generated still illustrations. The room adapts the [daily exchange in chapter 1067](https://onepiece.fandom.com/wiki/Chapter_1067) for three fictional teammates. The sample group sync illustrates the story. It does not change how the service saves individual findings. The aircraft follows a [Catmull-Rom spline](https://threejs.org/docs/pages/CatmullRomCurve3.html). Its nose tracks the [path tangent](https://threejs.org/docs/pages/Curve.html#getTangentAt) while the camera follows independently. The return leg loops beyond the map viewpoint for a forward approach. The flight and guide share satellite models, orbital phase and pause state.
+In the records room, three fictional teammates send their findings to one shared brain at once, and each gets back what the others learned. The sample group sync illustrates the idea. It does not change how the service saves individual findings. The aircraft follows a [Catmull-Rom spline](https://threejs.org/docs/pages/CatmullRomCurve3.html). Its nose tracks the [path tangent](https://threejs.org/docs/pages/Curve.html#getTangentAt) while the camera follows independently. The return leg loops beyond the map viewpoint for a forward approach. The flight and guide share satellite models, orbital phase and pause state.
 
 The flight uses [perspective projection](https://threejs.org/docs/pages/PerspectiveCamera.html), geometry built in `islands.js`, and a water shader. `flight.js` handles the guided route. `memory.js` animates the same three satellite models and uses [quadratic curves](https://threejs.org/docs/pages/QuadraticBezierCurve3.html) for the two directions of the exchange. The anatomy is stylized.
 
@@ -32,3 +32,11 @@ node scripts/site-test.cjs --webkit
 ```
 
 The [orthographic camera](https://threejs.org/docs/pages/OrthographicCamera.html) matches the island artwork. A [depth-only material](https://threejs.org/docs/pages/Material.html#colorWrite) hides the rear orbit. The [renderer](https://threejs.org/docs/pages/WebGLRenderer.html) runs only while the scene is in view and motion is enabled. The HTML demo also works without WebGL.
+
+## Assets
+
+- Made for this project and covered by the repository's license: `mark.svg`, `shared-brain.svg`, the 3D models in `islands.js` and `satellites.js`, and `flight.webp`, which `scripts/flight-sprites.cjs` renders from those models.
+- AI-generated still illustrations: `island.webp` (hero), `records.webp` (records room), `crew.webp` (teammate portraits) and `sky.webp` (flight backdrop).
+- `logos/`: the Claude, OpenAI and GitHub marks come from Simple Icons. They are trademarks of their owners and appear only to name the tools Nōmiso works with. Nōmiso is not affiliated with or endorsed by them.
+- `outfit.woff2`: the Outfit typeface, under the SIL Open Font License 1.1 in `outfit-LICENSE.txt`.
+- `orbit.min.js` bundles three.js, under the MIT License in `three-LICENSE.txt`.
