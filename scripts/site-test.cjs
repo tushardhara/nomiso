@@ -48,6 +48,23 @@ async function testRoutes() {
   }
 }
 
+async function testTour(browser) {
+  const page = await browser.newPage({
+    ...devices["iPhone 13"],
+    reducedMotion: "reduce",
+  });
+  await page.goto(pathToFileURL("site/index.html").href + "?lite");
+  await page.waitForSelector('#still[aria-label="Pause flight"]');
+  for (const id of [41, 57, 63])
+    await page.locator("#goal").filter({ hasText: "#" + id }).waitFor();
+  await page.getByText("Sending three findings").waitFor();
+  await page.getByText("Returning shared context").waitFor();
+  await page.waitForSelector("#replay");
+  assert.match(await page.textContent(".readout h2"), /next step/);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.close();
+}
+
 async function testPhone(browser) {
   for (const mode of ["native", "no-webgl", "context-lost"]) {
     const page = await browser.newPage({
@@ -179,6 +196,8 @@ async function test(browser) {
       });
       assert.ok(fits, "layout at " + width);
     }
+    assert.equal(await page.getAttribute("#still", "aria-label"), "Pause flight");
+    if (reducedMotion === "reduce") await page.click("#still");
     await page.click('#stops [data-person="2"]');
     if (reducedMotion !== "reduce") {
       await page.click("#still");
@@ -263,7 +282,7 @@ async function test(browser) {
         args: ["--enable-unsafe-swiftshader"],
       });
   try {
-    await testPhone(browser);
+    await Promise.all([testTour(browser), testPhone(browser)]);
     await test(browser);
   } finally {
     await browser.close();

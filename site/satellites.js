@@ -31,16 +31,14 @@ export const colors = [0xff394b, 0xffbf12, 0x008ce4];
 
 // One clock keeps the map and close-up in phase when scrolling between them.
 let origin = performance.now(),
-  frozen = matchMedia("(prefers-reduced-motion: reduce)").matches
-    ? origin
-    : null;
+  frozen = null;
 export function orbitTime() {
   return ((frozen ?? performance.now()) - origin) / 1000;
 }
 export function toggleMotion() {
   pauseOrbit(frozen === null);
 }
-export function pauseOrbit(paused) {
+function pauseOrbit(paused) {
   const now = performance.now();
   if (paused) frozen ??= now;
   else if (frozen !== null) {
