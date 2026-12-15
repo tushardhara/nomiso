@@ -43,6 +43,9 @@ type Env struct {
 	// Launchctl runs /bin/launchctl with args and returns its combined
 	// output and exit code; err is set only when it could not run.
 	Launchctl func(ctx context.Context, args ...string) (out []byte, code int, err error) // nil: the real one
+	// Systemctl runs `systemctl --user` with args, as Launchctl does; it
+	// only ever reaches the person's own service manager.
+	Systemctl func(ctx context.Context, args ...string) (out []byte, code int, err error) // nil: the real one
 	// GOOS picks the credential store and the scheduler; the CLI runs on
 	// darwin and linux only.
 	GOOS string // empty: runtime.GOOS
@@ -68,8 +71,9 @@ commands:
   hook uninstall [--repo PATH]
                          remove exactly what hook install added, and the opt-in
   schedule install [--every 15m]
-                         run nomiso flush from launchd every 15 minutes and at login
-  schedule uninstall     stop and remove that launchd job
+                         run nomiso flush every 15 minutes and at login: a launchd job
+                         on macOS, a systemd user timer on Linux
+  schedule uninstall     stop and remove that job
   doctor [--clean-parked]
                          check sign-in, hooks, Codex trust, the schedule and the
                          queue; --clean-parked deletes parked segments
@@ -214,6 +218,9 @@ func (e Env) withDefaults() Env {
 	}
 	if e.Launchctl == nil {
 		e.Launchctl = runLaunchctl
+	}
+	if e.Systemctl == nil {
+		e.Systemctl = runSystemctl
 	}
 	if e.GOOS == "" {
 		e.GOOS = runtime.GOOS
