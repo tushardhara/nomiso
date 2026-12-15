@@ -43,6 +43,6 @@
 | [M3-eval.md](M3-eval.md) | The end-to-end checks on the fictional dataset, and how to run the live one |
 | [HOSTING.md](HOSTING.md) | How the M0 stub was hosted on a shared server (historical; documents `deploy/vps/`) |
 | [prompts/](prompts/) | The prompts the milestones were built from |
-| [archive/](archive/) | The M0 feasibility experiment: matrix, notes, report and runbook |
+| [archive/](archive/) | The M0 feasibility experiment: matrix, notes, report, runbook and its prompts |
 
 Elsewhere in the repository: [README](../README.md), [CONTRIBUTING](../CONTRIBUTING.md), [SECURITY](../SECURITY.md), [CHANGELOG](../CHANGELOG.md) and [examples/playable](../examples/playable/), the founding team's profile.
