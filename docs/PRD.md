@@ -10,11 +10,11 @@ Markers used in this document:
 - **CONFLICT**: sources disagree. Must be tested.
 - **TEST**: unknown until tested. M0 tested what one person could. The rest waits for the deferred founder run (section 17).
 - **PILOT**: worked in Tushar's M0 solo pilot (Claude Ultra, ChatGPT Pro). Not yet tried on the other two founders' accounts.
-- **TESTED**: tested in M0, with evidence in `m0-results/` or `docs/M0-notes.md`.
+- **TESTED**: tested in M0, with evidence in `m0-results/` or `docs/archive/M0-notes.md`.
 
 ## Changes in v0.3
 
-v0.3 applies what M0 found (`docs/M0-notes.md`, `docs/M0-report.md`, `m0-results/hooks.md`) and the decisions Tushar made on 9 Dec 2026. Section numbers are unchanged.
+v0.3 applies what M0 found (`docs/archive/M0-notes.md`, `docs/archive/M0-report.md`, `m0-results/hooks.md`) and the decisions Tushar made on 9 Dec 2026. Section numbers are unchanged.
 
 | v0.2 | v0.3 | Why |
 |---|---|---|
@@ -88,7 +88,7 @@ v0.1 was reviewed externally. Each point was assessed on its merits. This sectio
 
 ## 4. Provider compatibility matrix
 
-Filled in M0 on 9 Dec 2026. The "Docs say" column is what was found on 8 Dec 2026, corrected where the pages had changed by 9 Dec (`docs/M0-notes.md`). The founder run is deferred, so the results hold only for Tushar's accounts (Claude Ultra, ChatGPT Pro). The full matrix with evidence is `docs/M0-matrix.md`.
+Filled in M0 on 9 Dec 2026. The "Docs say" column is what was found on 8 Dec 2026, corrected where the pages had changed by 9 Dec (`docs/archive/M0-notes.md`). The founder run is deferred, so the results hold only for Tushar's accounts (Claude Ultra, ChatGPT Pro). The full matrix with evidence is `docs/archive/M0-matrix.md`.
 
 | Capability | Docs say | Status | M0 result |
 |---|---|---|---|
@@ -109,7 +109,7 @@ Filled in M0 on 9 Dec 2026. The "Docs say" column is what was found on 8 Dec 202
 
 Libraries, also checked in M0 (TESTED): the official Go MCP SDK v1.9.1 has Streamable HTTP, tool annotations and resource-server auth helpers, but no authorization server. modernc.org/sqlite v1.64.0 has FTS5 and needs Go 1.26.
 
-Sources: claude.com/docs/connectors/building/authentication, claude.com/docs/connectors/custom/add-unlisted, support.claude.com/en/articles/11175166, developers.openai.com/api/docs/guides/custom-mcp-server (formerly …/guides/developer-mode), developers.openai.com/plugins/build/auth, help.openai.com/en/articles/12584461, code.claude.com/docs/en/hooks, learn.chatgpt.com/docs/hooks (formerly developers.openai.com/codex/hooks). The full list with check dates is in `docs/M0-notes.md`.
+Sources: claude.com/docs/connectors/building/authentication, claude.com/docs/connectors/custom/add-unlisted, support.claude.com/en/articles/11175166, developers.openai.com/api/docs/guides/custom-mcp-server (formerly …/guides/developer-mode), developers.openai.com/plugins/build/auth, help.openai.com/en/articles/12584461, code.claude.com/docs/en/hooks, learn.chatgpt.com/docs/hooks (formerly developers.openai.com/codex/hooks). The full list with check dates is in `docs/archive/M0-notes.md`.
 
 ## 5. Architecture and data flows
 
@@ -449,7 +449,7 @@ Built in M1 (choices for `nomiso login` this section left open): each login regi
 
 ### 9.1 Sign-in by email
 
-Decided by Tushar on 9 Dec 2026 (`docs/M0-report.md`). It replaces passphrases. It is only the step where a person proves who they are. OAuth between the assistants and Nōmiso does not change, and the connectors, `nomiso login` and the web interface all use this same step.
+Decided by Tushar on 9 Dec 2026 (`docs/archive/M0-report.md`). It replaces passphrases. It is only the step where a person proves who they are. OAuth between the assistants and Nōmiso does not change, and the connectors, `nomiso login` and the web interface all use this same step.
 
 - The person enters their email on the Nōmiso sign-in page. Only the three registered founder addresses are accepted. Any other address gets the same "check your email" page and no mail, so the page does not reveal who is registered.
 - One email, sent through Resend, carries a link and a 6-digit code. Either one completes the sign-in.
@@ -463,7 +463,7 @@ Considered and not chosen: Google sign-in (no email service needed, but a Google
 
 ### 9.2 OAuth server and tokens
 
-The Go MCP SDK has resource-server helpers only, so the server has its own minimal OAuth 2.1 authorization server. The M0 stub has one to port. These requirements come from the providers' docs and the stub (`docs/M0-notes.md` sections 1 to 3, `docs/M0-report.md`).
+The Go MCP SDK has resource-server helpers only, so the server has its own minimal OAuth 2.1 authorization server. The M0 stub has one to port. These requirements come from the providers' docs and the stub (`docs/archive/M0-notes.md` sections 1 to 3, `docs/archive/M0-report.md`).
 
 **Discovery**
 
@@ -859,7 +859,7 @@ Build a throwaway stub: an MCP server with `sync_research` and `search_brain` ov
 
 **Gate**: proceed if every founder has at least one route that works at least 8 times out of 10 and takes under 30 seconds, counting any confirmation click the client shows. If ChatGPT cannot write, route B is the ChatGPT route. If no route passes for someone, evaluate route E before daily use.
 
-**Status.** Done: docs verified (`docs/M0-notes.md`), stub built, tested and hosted, Claude Code and Codex hooks verified, test kit written, and Tushar's solo pilot (one Claude and one ChatGPT connector, one sync in each). Not done: the founder run with Akshay and Akhil (`docs/M0-runbook.md` steps 1 to 6, on the hosted stub or on M1). So the gate is not evaluated yet. Results: `docs/M0-report.md` and `docs/M0-matrix.md`.
+**Status.** Done: docs verified (`docs/archive/M0-notes.md`), stub built, tested and hosted, Claude Code and Codex hooks verified, test kit written, and Tushar's solo pilot (one Claude and one ChatGPT connector, one sync in each). Not done: the founder run with Akshay and Akhil (`docs/archive/M0-runbook.md` steps 1 to 6, on the hosted stub or on M1). So the gate is not evaluated yet. Results: `docs/archive/M0-report.md` and `docs/archive/M0-matrix.md`.
 
 ### M1: secure capture and a plain digest (about 1 week)
 

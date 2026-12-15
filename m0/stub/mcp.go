@@ -284,7 +284,7 @@ func (a *AuthServer) verifier(_ context.Context, tok string, _ *http.Request) (*
 // with rejected calls logged to calls.jsonl.
 func MCPHandler(srv *mcp.Server, a *AuthServer, calls *JSONL) http.Handler {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
-		// Cloudflare quick tunnels do not support SSE (docs/M0-notes.md), so
+		// Cloudflare quick tunnels do not support SSE (docs/archive/M0-notes.md), so
 		// answer every POST with plain JSON and refuse the GET stream (405).
 		Stateless:    true,
 		JSONResponse: true,

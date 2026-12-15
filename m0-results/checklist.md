@@ -1,6 +1,6 @@
 # M0 manual test checklist
 
-Fill this in while following `docs/M0-runbook.md`. Write `yes`, `no`, `blocked`, or the exact message you saw. Put any screenshots in `screens/`.
+Fill this in while following `docs/archive/M0-runbook.md`. Write `yes`, `no`, `blocked`, or the exact message you saw. Put any screenshots in `screens/`.
 
 Test date: 2026-12-09 (Tushar's pilot)
 

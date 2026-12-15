@@ -1,6 +1,6 @@
 # Prompt: test capture with no typing (M0 follow-up)
 
-You are working in the `nomiso` repository. Read `AGENTS.md`, `docs/PRD.md` (sections 5, 8, 10 and 19), `docs/M0-report.md`, `docs/M0-runbook.md`, `m0/stub/README.md` and `docs/HOSTING.md` first.
+You are working in the `nomiso` repository. Read `AGENTS.md`, `docs/PRD.md` (sections 5, 8, 10 and 19), `docs/archive/M0-report.md`, `docs/archive/M0-runbook.md`, `m0/stub/README.md` and `docs/HOSTING.md` first.
 
 ## Why
 

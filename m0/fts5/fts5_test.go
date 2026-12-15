@@ -1,6 +1,6 @@
 // Package fts5 proves that modernc.org/sqlite ships with FTS5 compiled in.
 //
-// M0 throwaway: never imported by cmd/ or internal/. See docs/M0-notes.md.
+// M0 throwaway: never imported by cmd/ or internal/. See docs/archive/M0-notes.md.
 package fts5
 
 import (

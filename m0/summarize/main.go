@@ -1,4 +1,4 @@
-// Command summarize turns M0 test records into the tables of docs/M0-matrix.md.
+// Command summarize turns M0 test records into the tables of docs/archive/M0-matrix.md.
 //
 // It reads m0-results/sync-timings.csv and m0-results/paste-route.csv (filled
 // in by the founders) and m0-results/raw/calls.jsonl and oauth.jsonl (written

@@ -8,7 +8,7 @@ How to read the quotes:
 - "Not documented" means no official page I checked says it.
 - "Inference" marks a conclusion of mine, not a statement from a source.
 
-Already covered in `docs/M0-notes.md` and not repeated here: Claude discovery rules, plans, and network rules; ChatGPT plan eligibility, mobile and write confirmation.
+Already covered in `docs/archive/M0-notes.md` and not repeated here: Claude discovery rules, plans, and network rules; ChatGPT plan eligibility, mobile and write confirmation.
 
 ---
 

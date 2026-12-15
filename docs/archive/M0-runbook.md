@@ -13,7 +13,7 @@ This covers the steps only a person can do: signing in, adding connectors and ty
 
 The stub also logs every request by itself. The hosted stub keeps its logs on the server, and Finish copies them into `m0-results/raw/`. The quick-tunnel fallback writes there directly.
 
-When you're done, tell the agent **"tests done"**. It runs `go run ./m0/summarize`, fills in `docs/M0-matrix.md` and `docs/M0-report.md`, and updates the pull request.
+When you're done, tell the agent **"tests done"**. It runs `go run ./m0/summarize`, fills in `docs/archive/M0-matrix.md` and `docs/archive/M0-report.md`, and updates the pull request.
 
 ---
 
@@ -44,7 +44,7 @@ Done on 9 Dec 2026 (`reason: prompt_input_exit`, see `m0-results/hooks.md`). To 
 
 ### 0.3 Make sure the stub is up
 
-**Main route: the hosted stub.** Since 9 Dec 2026 the stub runs on a fixed HTTPS address on a shared server ([`docs/HOSTING.md`](HOSTING.md)). The address and the passphrases are private, because this repo is public.
+**Main route: the hosted stub.** Since 9 Dec 2026 the stub runs on a fixed HTTPS address on a shared server ([`docs/HOSTING.md`](../HOSTING.md)). The address and the passphrases are private, because this repo is public.
 
 Tushar sends each founder two things privately, outside any AI chat:
 - the **connector URL**, `https://<host>/mcp`;

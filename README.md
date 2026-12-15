@@ -222,4 +222,4 @@ m0/, m0-results/    the first feasibility milestone (old, not used by the server
 | [docs/M2-benchmark.md](docs/M2-benchmark.md) | Search benchmark and the embeddings question |
 | [docs/M1-notes.md](docs/M1-notes.md) | Notes on the outside services we rely on, with sources |
 | [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan and its status |
-| [docs/M0-report.md](docs/M0-report.md) | Results of the first feasibility milestone |
+| [docs/archive/M0-report.md](docs/archive/M0-report.md) | Results of the first feasibility milestone |

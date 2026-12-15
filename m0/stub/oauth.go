@@ -28,7 +28,7 @@ const (
 
 // supportedScopes are the resource scopes (PRD section 6). The authorization
 // server also lists offline_access: Claude appends it when listed, and
-// ChatGPT may lose access after expiry without it (docs/M0-notes.md).
+// ChatGPT may lose access after expiry without it (docs/archive/M0-notes.md).
 var (
 	supportedScopes = []string{"read", "write"}
 	asScopes        = []string{"read", "write", "offline_access"}

@@ -201,7 +201,7 @@ Models do not answer the same way twice, so record the models with the result. P
 
 | Milestone | Criterion or step | Needs | Where |
 |---|---|---|---|
-| M0 | The gate, per founder | The deferred founder run with all three founders (`docs/M0-runbook.md` steps 1 to 6). After it, the user removes the hosted stub (`docs/HOSTING.md`) | PRD 17 M0 |
+| M0 | The gate, per founder | The deferred founder run with all three founders (`docs/archive/M0-runbook.md` steps 1 to 6). After it, the user removes the hosted stub (`docs/HOSTING.md`) | PRD 17 M0 |
 | M0, M1 | Which plans the founders have, and whether ChatGPT Plus can add a custom MCP server | The founder run | PRD 19 Q1, Q7 |
 | M1 | All three founders share real entries daily | The founder run, a deployed server, daily use. When daily use and the trial start is open | PRD 17 M1, Q9 |
 | M1 | The founder test of no-typing capture, whose result decides the capture default in v0.4 | The founders, `docs/prompts/M0-no-typing.md` | PRD 19 risks |

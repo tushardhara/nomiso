@@ -270,7 +270,7 @@ type tools struct {
 // annotations: Claude's directory requires a title and the applicable hints
 // (claude.com/docs/connectors/building/review-criteria, checked 10 Dec
 // 2026), and the SDK reads an unset destructiveHint or openWorldHint as
-// true (docs/M0-notes.md section 1).
+// true (docs/archive/M0-notes.md section 1).
 func (t *tools) register(s *mcp.Server) error {
 	sync, err := syncSchema(t.mode)
 	if err != nil {

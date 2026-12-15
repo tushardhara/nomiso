@@ -7,7 +7,7 @@
 - test kit written,
 - Tushar's solo pilot (runbook step 0): one Claude and one ChatGPT connector, one sync in each.
 
-Tushar decided on 9 Dec 2026 to build M1 to M3 first and run the founder tests later (`docs/M0-runbook.md` steps 1 to 6, on the hosted stub or on M1). The founder run with Akshay and Akhil has not happened. **Rows marked Yes hold for Tushar's account and plans only** (Claude Ultra, ChatGPT Pro). Everything else that depends on the run is marked untested. The gate verdict and the go/no-go decision come after that run.
+Tushar decided on 9 Dec 2026 to build M1 to M3 first and run the founder tests later (`docs/archive/M0-runbook.md` steps 1 to 6, on the hosted stub or on M1). The founder run with Akshay and Akhil has not happened. **Rows marked Yes hold for Tushar's account and plans only** (Claude Ultra, ChatGPT Pro). Everything else that depends on the run is marked untested. The gate verdict and the go/no-go decision come after that run.
 
 ## Summary
 
@@ -18,7 +18,7 @@ Tushar decided on 9 Dec 2026 to build M1 to M3 first and run the founder tests l
 
 ## Matrix
 
-The source of truth is `docs/M0-matrix.md`. Its state today:
+The source of truth is `docs/archive/M0-matrix.md`. Its state today:
 
 | # | Capability | Result | Evidence |
 |---|---|---|---|
@@ -36,7 +36,7 @@ The source of truth is `docs/M0-matrix.md`. Its state today:
 | 12 | Claude Code Stop hook | **Yes** | `m0-results/hooks.md` |
 | 13 | Claude Code SessionEnd hook | **Yes**, for `-p` and for an interactive `/exit` | `m0-results/hooks.md` |
 | 14 | Codex hooks | **Yes** in a plain clone. Not loaded from a linked worktree | `m0-results/hooks.md` |
-| 15 | Go MCP SDK | **Yes** (v1.9.1) | `docs/M0-notes.md` §1 |
+| 15 | Go MCP SDK | **Yes** (v1.9.1) | `docs/archive/M0-notes.md` §1 |
 | 16 | modernc.org/sqlite FTS5 | **Yes** (v1.64.0) | `m0/fts5/fts5_test.go` |
 
 Sync reliability, the paste route and the gate per founder are all **untested**. After the run, `go run ./m0/summarize` produces those tables from `m0-results/`.
@@ -53,7 +53,7 @@ The pilot was one untimed sync per tool, so it adds nothing to the sync-reliabil
 
 ## PRD statements that turned out wrong
 
-Items 1 to 12 are in `docs/M0-notes.md` under "PRD corrections", with sources. In short:
+Items 1 to 12 are in `docs/archive/M0-notes.md` under "PRD corrections", with sources. In short:
 
 1. ChatGPT custom MCP servers are documented only for Business and Enterprise/Edu. "Developer mode" is no longer a step (§3, §4). In the pilot, Pro could add one and write to it.
 2. The auth spec is missing several requirements:
