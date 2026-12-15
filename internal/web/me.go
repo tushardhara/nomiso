@@ -29,9 +29,9 @@ type meData struct {
 	// before nomiso stopped sending them: the page says the email cannot be
 	// recalled. Older is an entry it had superseded, now current again.
 	Mailed, Older int64
-	Captures     []captureRow
-	Drafts       []entryRow
-	Shared       []entryRow
+	Captures      []captureRow
+	Drafts        []entryRow
+	Shared        []entryRow
 }
 
 // doneMessages are the notes My page shows after an action. The query only

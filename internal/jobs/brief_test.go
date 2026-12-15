@@ -581,7 +581,7 @@ func TestPrepareMeeting(t *testing.T) {
 	twice, _ := ParseMeetings("thu 10:00, mon 10:00")
 	weekly, _ := ParseMeetings("thu 10:00")
 	mon7 := time.Date(2026, 12, 7, 4, 30, 0, 0, time.UTC)   // Mon 10:00 India time
-	thu3 := thu10.AddDate(0, 0, -7)                          // the Thursday before
+	thu3 := thu10.AddDate(0, 0, -7)                         // the Thursday before
 	mon14 := time.Date(2026, 12, 14, 4, 30, 0, 0, time.UTC) // the Monday after
 	shared := []int64{w.oldSafari, w.decision, w.wal, w.locks, w.question, w.safari}
 	writes := func() int {

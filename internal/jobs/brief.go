@@ -106,6 +106,10 @@ func (m Meeting) lastStart(t time.Time, loc *time.Location) time.Time {
 	return s
 }
 
+// shortcut: nomisod no longer runs it (docs/PRD-oss.md section 4); only
+// `nomisod admin eval` does, on a scratch database with a fake mailer.
+// Remove it once the eval scores prepare_meeting instead.
+//
 // Schedule is due MeetingBriefLead before each meeting, in loc (TeamZone).
 // Do not call it for no meetings: there is nothing to schedule.
 func (ms Meetings) Schedule(loc *time.Location) Schedule {
