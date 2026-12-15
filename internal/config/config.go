@@ -274,7 +274,7 @@ func publicURL(v string) (string, []string, error) {
 	}
 	var warn []string
 	if u.Scheme == "http" && !loopback(u.Hostname()) {
-		warn = append(warn, fmt.Sprintf("%s is http on a remote host: browsers, Claude and ChatGPT need https; put nomisod behind a TLS reverse proxy (docs/deploy.md)", EnvPublicURL))
+		warn = append(warn, fmt.Sprintf("%s is http on a remote host: browsers, Claude and ChatGPT need https; put nomisod behind a TLS reverse proxy (docs/DEPLOY.md)", EnvPublicURL))
 	}
 	return v, warn, nil
 }

@@ -9,7 +9,9 @@
 //     writes;
 //   - the Dockerfile's Go and Litestream versions match go.mod and
 //     litestream.yml, and its UID is the one docs/DEPLOY.md prepares;
-//   - the shell scripts parse.
+//   - the shell scripts parse;
+//   - docs/configuration.md lists every variable nomisod and the CLI read
+//     (docs_test.go).
 package nomisod
 
 import (
@@ -106,11 +108,31 @@ var dynamic = map[string]func() []string{
 // imports, and from litestream.yml.
 func readVariables(t *testing.T) map[string]string {
 	t.Helper()
+	vars := scanVariables(t, "./cmd/nomisod")
+	b, err := os.ReadFile(filepath.Join(root, "deploy/litestream/litestream.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue // the comments mention ${VAR} in general
+		}
+		for _, m := range yamlVar.FindAllStringSubmatch(line, -1) {
+			vars[m[1]] = "deploy/litestream/litestream.yml"
+		}
+	}
+	return vars
+}
+
+// scanVariables returns every environment variable the non-test Go files of
+// pkg, and each package of this module it imports, read.
+func scanVariables(t *testing.T, pkg string) map[string]string {
+	t.Helper()
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}", "./cmd/nomisod")
+	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{if .Module.Main}}{{.Dir}}{{end}}{{end}}", pkg)
 	cmd.Dir = absRoot
 	out, err := cmd.Output()
 	if err != nil {
@@ -149,18 +171,6 @@ func readVariables(t *testing.T) map[string]string {
 					vars[name] = rel
 				}
 			}
-		}
-	}
-	b, err := os.ReadFile(filepath.Join(root, "deploy/litestream/litestream.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "#") {
-			continue // the comments mention ${VAR} in general
-		}
-		for _, m := range yamlVar.FindAllStringSubmatch(line, -1) {
-			vars[m[1]] = "deploy/litestream/litestream.yml"
 		}
 	}
 	return vars
