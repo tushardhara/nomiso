@@ -11,7 +11,8 @@ import (
 )
 
 // docs/configuration.md gives every environment variable nomisod, `nomisod
-// admin`, litestream.yml and the nomiso CLI read a table row of its own
+// admin`, litestream.yml, the nomiso CLI and deploy/cloud/workspace.sh read
+// a table row of its own
 // (a mention in prose does not count), and marks the retired ones as
 // retired on that row.
 func TestConfigurationDocListsEveryVariable(t *testing.T) {
@@ -19,6 +20,15 @@ func TestConfigurationDocListsEveryVariable(t *testing.T) {
 	vars := readVariables(t)
 	for name, where := range scanVariables(t, "./cmd/nomiso") {
 		vars[name] = where
+	}
+	ws := read(t, filepath.Join(root, "deploy/cloud/workspace.sh"))
+	n := 0
+	for _, m := range regexp.MustCompile(`\$\{(NOMISO_CLOUD_[A-Z_]+)`).FindAllStringSubmatch(ws, -1) {
+		vars[m[1]] = "deploy/cloud/workspace.sh"
+		n++
+	}
+	if n == 0 {
+		t.Fatal("found no NOMISO_CLOUD_ variable in deploy/cloud/workspace.sh; the scan is broken")
 	}
 	var missing []string
 	for name, where := range vars {
