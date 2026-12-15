@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tushardhara/nomiso/internal/config"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/store"
 )
 
 // Without NOMISO_CLIENT_IP_HEADER, the per-IP limits key on the TCP peer,
@@ -41,11 +44,7 @@ func TestChooseClientIP(t *testing.T) {
 
 // NOMISO_MEETINGS: unset is no brief by email (and says so); set adds the
 // brief's schedule; a typo stops start-up.
-func TestChooseMeetings(t *testing.T) {
-	team, err := time.LoadLocation(jobs.TeamZone)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestMeetingsConfig(t *testing.T) {
 	kinds := func(ss []jobs.Schedule) []string {
 		var out []string
 		for _, s := range ss {
@@ -61,21 +60,64 @@ func TestChooseMeetings(t *testing.T) {
 		"mon 10:00,thu 4:30": {[]string{jobs.KindRetention, jobs.KindDigest, jobs.KindRefreshNightly, jobs.KindReview, jobs.KindMeetingBrief}, "mon 10:00, thu 04:30 India time"},
 	} {
 		var logs []string
-		ms, err := chooseMeetings(func(k string) string { return map[string]string{jobs.EnvMeetings: value}[k] },
-			func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
+		cfg, _, err := config.Load(func(k string) string { return map[string]string{jobs.EnvMeetings: value}[k] }, "playable")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := kinds(schedules(team, ms)); strings.Join(got, " ") != strings.Join(want.kinds, " ") {
+		describeMeetings(cfg.Meetings, cfg.Zone, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
+		if got := kinds(schedules(cfg.Zone, cfg.Meetings)); strings.Join(got, " ") != strings.Join(want.kinds, " ") {
 			t.Errorf("%q: schedules %v, want %v", value, got, want.kinds)
 		}
 		if len(logs) != 1 || !strings.Contains(logs[0], want.log) {
 			t.Errorf("%q: logs %q", value, logs)
 		}
 	}
-	if _, err := chooseMeetings(func(string) string { return "mon 10am" }, func(string, ...any) {}); err == nil ||
+	if _, _, err := config.Load(func(k string) string { return map[string]string{jobs.EnvMeetings: "mon 10am"}[k] }, ""); err == nil ||
 		!strings.Contains(err.Error(), jobs.EnvMeetings) {
 		t.Fatalf("a bad value = %v", err)
+	}
+}
+
+// The live Playable installation upgrades with its environment unchanged
+// (the variables of deploy/nomisod/config.env.example and
+// secrets.env.example, none of the new ones): its database had people, so it
+// keeps the Playable profile, its texts and India time.
+func TestUpgradeKeepsPlayable(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "live.db")
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A database made before migration 0012 cannot be built from here
+	// (store tests cover the marker on an old schema); writing the marker as
+	// the migration does stands in for it.
+	if _, err := st.DB.ExecContext(ctx, `INSERT INTO install_settings (key, value, note, set_at) VALUES ('profile', 'playable', 'test', '2026-12-15T00:00:00.000Z')`); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]string{
+		"NOMISO_PUBLIC_URL": "https://nomiso.example.com", "NOMISO_MAIL_FROM": "Nomiso <signin@mail.example.com>",
+		"NOMISO_CAPTURE_MODE": "", "NOMISO_LLM_MODEL_PLACE": "test-model-small", "NOMISO_MEETINGS": "mon 09:00",
+		"NOMISO_CLIENT_IP_HEADER": "Nomiso-Client-IP", "RESEND_API_KEY": "re_test", "ANTHROPIC_API_KEY": "sk-test",
+	}
+	var logs []string
+	cfg, err := loadConfig(ctx, func(k string) string { return live[k] }, st, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Org.IsPlayable() || cfg.ProfileFrom != "database" || cfg.Zone.String() != "Asia/Kolkata" || cfg.CaptureMode != "ask" ||
+		cfg.PublicURL != "https://nomiso.example.com" || cfg.ClientIPHeader != "Nomiso-Client-IP" || len(cfg.Meetings) != 1 {
+		t.Fatalf("upgraded config = %+v", cfg)
+	}
+	for _, l := range logs {
+		if strings.Contains(l, "re_test") || strings.Contains(l, "sk-test") {
+			t.Fatalf("a secret reached the log: %q", l)
+		}
+	}
+	// NOMISO_PROFILE overrides the marker.
+	live["NOMISO_PROFILE"] = "default"
+	if cfg, err = loadConfig(ctx, func(k string) string { return live[k] }, st, func(string, ...any) {}); err != nil || cfg.Org.IsPlayable() || cfg.Zone != time.UTC {
+		t.Fatalf("override: %+v, %v", cfg, err)
 	}
 }
 

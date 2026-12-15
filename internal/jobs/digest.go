@@ -17,6 +17,7 @@ import (
 
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -551,8 +552,8 @@ func renderTemplate(in store.DigestInput, loc *time.Location, fallback, note str
 }
 
 func writePeriod(b *strings.Builder, in store.DigestInput, loc *time.Location) {
-	fmt.Fprintf(b, "Entries shared from %s to %s, India time.\n",
-		in.Start.In(loc).Format("Mon 2 Jan 15:04"), in.End.In(loc).Format("Mon 2 Jan 15:04"))
+	fmt.Fprintf(b, "Entries shared from %s to %s, %s.\n",
+		in.Start.In(loc).Format("Mon 2 Jan 15:04"), in.End.In(loc).Format("Mon 2 Jan 15:04"), org.ZoneLabel(loc))
 }
 
 // writeByAuthor lists entries grouped by author, decisions first, each

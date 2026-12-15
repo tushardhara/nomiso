@@ -448,7 +448,7 @@ func TestMigration0011(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 11 {
+	if v, _ := s.SchemaVersion(ctx); v < 11 {
 		t.Fatalf("schema version %d", v)
 	}
 	if ftsHolds(t, s, "thoquill") || ftsHolds(t, s, "orbelline") {
