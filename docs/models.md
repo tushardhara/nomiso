@@ -1,0 +1,141 @@
+# Models and providers
+
+nomisod runs a few background jobs on a language model. Everything else works
+without one. This page covers which provider to pick, what to set, what each
+provider is sent and what caps the spend.
+
+Nothing here has been checked against a live model. The adapters are tested
+against recorded API shapes (`internal/llm/*_test.go`) and not against real
+answers. Answer quality, latency and cost with any provider and model are
+unverified.
+
+## What needs a model
+
+| Job kind (`NOMISO_LLM_MODEL_<KIND>`) | What it does | Without a model |
+| --- | --- | --- |
+| `extract` | Turns a chat pasted on the web page into proposed entries | The paste box says extraction is not available. Entries can still be saved from the assistant. |
+| `place` | Puts a newly shared entry in a thread, or starts one, and proposes links | The entry is saved and searchable, but stays unplaced. |
+| `refresh` | Rewrites a thread's cited understanding when its entries change | The thread keeps its last understanding, which may be none. |
+| `review` | Nightly: finds overlaps, conflicts and gaps across threads | No insights. |
+| `digest` | Writes the daily digest and the meeting brief | Both go out as the template, labelled "no LLM is configured for it". |
+
+These need no model and never call one: capture (`sync_research`, the CLI),
+search (`search_brain`), team context (`get_team_context`), threads
+(`get_thread`), `prepare_meeting`, corrections and withdrawals.
+
+When a job kind is off, its jobs fail at once and are not retried: a job
+whose provider or model is missing is marked failed and sends nothing.
+Unplaced entries are queued again when nomisod restarts. At start-up nomisod
+logs one line saying which kinds are on, with their provider and model, and
+why each other kind is off. For example:
+
+```
+llm: jobs: extract off: no model (set NOMISO_LLM_MODEL_EXTRACT); place on (openai gpt-example-mini); ...
+```
+
+## Settings
+
+| Variable | File | Meaning |
+| --- | --- | --- |
+| `NOMISO_LLM_PROVIDER` | config.env | `anthropic`, `openai`, `replay` (development only) or `disabled`. `ollama` and `gemini` are named but refused by this version. |
+| `NOMISO_LLM_MODEL_<KIND>` | config.env | The model for each job kind, as the provider names it. There are no defaults. |
+| `ANTHROPIC_API_KEY` | secrets.env | Claude API key, for provider `anthropic`. |
+| `OPENAI_API_KEY` | secrets.env | OpenAI API key, for provider `openai`. |
+| `NOMISO_LLM_BASE_URL` | config.env | Provider `openai` only: another endpoint that serves the OpenAI Responses API. |
+| `NOMISO_HOSTED` | config.env | `1` on a hosted installation: no custom endpoint is allowed. |
+| `NOMISO_LLM_DAILY_TOKENS`, `NOMISO_LLM_DAILY_TOKENS_<KIND>` | config.env | Token caps (see below). |
+| `NOMISO_LLM_PRICES` | config.env | Prices for the cost report (see below). |
+
+With `NOMISO_LLM_PROVIDER` unset, nomisod chooses the way it did before
+providers existed: the Claude API when `ANTHROPIC_API_KEY` is set, otherwise
+recorded outputs when `NOMISO_DEV_LLM_REPLAY` is set, otherwise nothing.
+Setting `OPENAI_API_KEY` alone does nothing; you must also name the provider.
+
+nomisod refuses to start, with a message that names the variable, when:
+
+- the provider value is unknown;
+- a named provider has no key (`openai` with a custom endpoint may run without one);
+- a named provider has no model for any job kind;
+- the endpoint is malformed, is plain http to anything other than this machine, or is set for a provider other than `openai` or on a hosted installation;
+- `NOMISO_HOSTED` is not a yes/no value.
+
+The point is that a typo neither turns the jobs off silently nor sends text
+somewhere unexpected. `disabled` sends nothing, whatever keys are set.
+
+### Endpoints and why they are narrow
+
+`NOMISO_LLM_BASE_URL` decides where research text and the key go. On a
+self-hosted install the person who sets it already runs the machine, so any
+https endpoint is theirs to choose. Plain http would expose the key and the
+text to the network, so it is allowed only to `localhost`, `127.0.0.1` or
+`::1`. A host name other than `localhost` is not trusted to stay local,
+because DNS can change. No user, query or fragment is allowed in the URL.
+nomisod never follows a redirect from a model endpoint, because a 307 would
+re-send the request to a host nobody configured.
+
+On a hosted installation (`NOMISO_HOSTED=1`), the people who configure a
+workspace do not run the machine. An endpoint they chose could point at
+addresses only the server can reach (server-side request forgery), so no
+custom endpoint is accepted there. Every request keeps TLS (outside
+loopback), its key header and a per-attempt timeout of 5 minutes.
+
+Many servers called "OpenAI-compatible" serve only Chat Completions. This
+client speaks the Responses API (`POST <base>/responses`), which OpenAI
+recommends for new projects, so the endpoint must serve it.
+
+## What each provider is sent
+
+Every call sends the job's instructions, its JSON output schema and its input
+as one JSON document in a delimited data block, marked as data and not
+instructions. Entries carry their author's name. No call ever includes
+drafts or withdrawn entries. The inputs are:
+
+- `extract`: the pasted chat text. The paste is shown to its author before anything is shared.
+- `place`: the new entry (title, body, detail, the assistant's thread hint), the open threads (title, objective, understanding) and the best-matching shared entries (title, body).
+- `refresh`: a thread's objective, its shared entries (each detail cut short), its previous understanding and the links between those entries.
+- `review`: the titles and the start of the bodies of shared entries in threads, without their detail.
+- `digest`: the period's shared entries, their threads' understandings, the links and open insights that touch them, and the titles of the earlier entries these cite.
+
+By provider, as each documents it (checked 15 Dec 2026; check again before
+relying on it):
+
+- **anthropic**: sent to the Claude API (`api.anthropic.com`). Retention and training terms: the provider's commercial terms and privacy pages.
+- **openai**: sent to the OpenAI API (`api.openai.com`) or your endpoint. nomisod sends `store: false`, so the response is not kept for later retrieval. OpenAI says API data is not used for training by default and that abuse-monitoring logs, which may contain prompts and responses, are kept for up to 30 days (https://developers.openai.com/api/docs/guides/your-data).
+- **openai with `NOMISO_LLM_BASE_URL`**: sent to that endpoint and nowhere else. Its terms are those of whoever runs it.
+- **replay**: nothing leaves the machine. Recorded answers are read from disk.
+- **disabled**: nothing leaves the machine.
+
+## Output checks
+
+Every answer is checked on the server against the job's full JSON schema,
+whatever the provider promises. That includes the length, count and range
+limits that are left out of the schema sent to the API. The job then checks
+every id the answer cites against what it was sent. An answer that fails
+either check is rejected and is never stored. Its tokens are still counted.
+
+- Claude: the schema is sent as structured output (`output_config.format`).
+- OpenAI: the schema is sent as `text.format` with `strict: true` when strict mode can take it (every property required, no `allOf`, `not`, `if`/`then`/`else`, `dependentRequired`, `dependentSchemas` or `patternProperties`). Otherwise the request uses JSON mode, and the schema goes in the instructions. All current job schemas qualify for strict mode.
+
+A refusal, an answer cut off at the output limit, a content-filter stop or an
+answer that is not JSON is an error, never a result.
+
+## Caps and prices
+
+The caps count tokens, not money, and they are always on. With nothing set,
+the daily cap across all kinds is 300,000 tokens. Each call reserves its
+input estimate plus its whole output allowance before it is sent, and is
+refused if that could pass a cap. A refused place or refresh job waits for
+the cap to reset. A cap value that does not parse stops start-up.
+
+An unknown price never lifts a cap. `NOMISO_LLM_PRICES` is used only by
+`nomisod admin usage` to turn tokens into dollars. A model missing from it is
+listed as unpriced, and its tokens still count against the caps. If an
+endpoint does not report usage, the call is counted at its full reservation,
+so it cannot slip past the caps.
+
+Usage is stored per call (`llm_usage`: job kind, the model that answered,
+input and output tokens). Input tokens include cached input. OpenAI's
+`cached_tokens` and both providers' reasoning or thinking tokens fall inside
+the input and output totals and are not split out. Prices change, so take
+them from the provider's own pricing page on the day you set them. The
+example in `deploy/nomisod/config.env.example` shows the format.
