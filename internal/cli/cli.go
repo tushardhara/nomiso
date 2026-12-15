@@ -74,8 +74,9 @@ commands:
                          queue; --clean-parked deletes parked segments
   version                print the version
 
-Tokens are kept in the macOS Keychain. Set NOMISO_CREDENTIALS=file to keep them
-in ~/.config/nomiso/credentials.json (mode 0600) instead.
+Tokens are kept in the macOS Keychain on macOS, and in
+~/.config/nomiso/credentials.json (mode 0600) on Linux. Set NOMISO_CREDENTIALS=file
+to use that file on macOS too.
 
 Capture works only in repos listed in ~/.config/nomiso/repos.json, and keeps its
 queue in ~/.local/state/nomiso/. The summariser sends redacted transcript text to
@@ -150,7 +151,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return 2
 	}
 	if env.Creds == nil {
-		st, err := chooseStore(env.Getenv)
+		st, err := chooseStore(env.Getenv, env.GOOS)
 		if err != nil {
 			return fail(env.Stderr, err)
 		}
@@ -260,6 +261,9 @@ func runLogin(ctx context.Context, env Env, server string) error {
 		return fmt.Errorf("signed in to %s and saved the tokens, but checking who failed: %w", c.Server, err)
 	}
 	fmt.Fprintf(env.Stdout, "Signed in to %s as %s.\n", c.Server, me)
+	if fs, ok := env.Creds.(*FileStore); ok {
+		fmt.Fprintf(env.Stdout, "The tokens are kept in %s (mode 0600).\n", fs.Path)
+	}
 	return nil
 }
 

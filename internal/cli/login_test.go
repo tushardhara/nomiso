@@ -18,7 +18,8 @@ func TestLoginEndToEnd(t *testing.T) {
 	c := s.newCLI()
 	cr := c.login()
 
-	if got := c.stdout.String(); got != "Signed in to "+s.URL+" as ada <ada@example.com> (scope: offline_access read write).\n" {
+	if got := c.stdout.String(); got != "Signed in to "+s.URL+" as ada <ada@example.com> (scope: offline_access read write).\n"+
+		"The tokens are kept in "+c.store.Path+" (mode 0600).\n" {
 		t.Fatalf("stdout %q", got)
 	}
 	if !strings.Contains(c.stderr.String(), s.URL+"/authorize?") {

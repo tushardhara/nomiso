@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -57,28 +56,33 @@ type CredStore interface {
 
 // Where credentials go: NOMISO_CREDENTIALS picks the store.
 const (
-	EnvCredentials  = "NOMISO_CREDENTIALS" // "keychain" (default on macOS) or "file"
+	EnvCredentials  = "NOMISO_CREDENTIALS" // "keychain" (default on macOS) or "file" (default on Linux)
 	keychainService = "nomiso"
 	keychainAccount = "credentials"
 )
 
-// chooseStore picks the credential store: the macOS Keychain by default; a
-// file only when NOMISO_CREDENTIALS=file asks for it (PRD 9: tokens live in
-// the Keychain; the file is for other systems and tests).
-func chooseStore(getenv func(string) string) (CredStore, error) {
+// chooseStore picks the credential store for goos: the macOS Keychain by
+// default on macOS (PRD 9), a file only the person can read on Linux, and
+// the file on macOS too when NOMISO_CREDENTIALS=file asks for it.
+//
+// Linux has no store as universal as the Keychain: libsecret's secret-tool
+// needs a desktop session's D-Bus and an unlocked keyring, which a server
+// over SSH lacks, and so may the scheduled flush; so the file it is.
+func chooseStore(getenv func(string) string, goos string) (CredStore, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("credentials: %w", err)
 	}
-	switch v := getenv(EnvCredentials); v {
-	case "", "keychain":
-		if runtime.GOOS != "darwin" {
-			return nil, fmt.Errorf("credentials: no macOS Keychain on %s; set %s=file to keep them in %s (mode 0600)",
-				runtime.GOOS, EnvCredentials, credentialsFile(getenv, home))
+	v := getenv(EnvCredentials)
+	switch {
+	case v == "file", v == "" && goos != "darwin":
+		return &FileStore{Path: credentialsFile(getenv, home)}, nil
+	case v == "" || v == "keychain":
+		if goos != "darwin" {
+			return nil, fmt.Errorf("credentials: %s=keychain needs the macOS Keychain, which %s does not have; unset it to keep the tokens in %s (mode 0600)",
+				EnvCredentials, goos, credentialsFile(getenv, home))
 		}
 		return &Keychain{LockPath: filepath.Join(stateDir(getenv, home), "credentials.lock")}, nil
-	case "file":
-		return &FileStore{Path: credentialsFile(getenv, home)}, nil
 	default:
 		return nil, fmt.Errorf("credentials: %s=%q: want keychain or file", EnvCredentials, v)
 	}
@@ -222,8 +226,8 @@ func (k *Keychain) Delete(ctx context.Context) error {
 // Lock locks LockPath.
 func (k *Keychain) Lock() (func(), error) { return lockFile(k.LockPath) }
 
-// FileStore keeps credentials in a JSON file readable only by its owner.
-// Only used when asked for (NOMISO_CREDENTIALS=file).
+// FileStore keeps credentials in a JSON file readable only by its owner:
+// the default on Linux, and on macOS when NOMISO_CREDENTIALS=file.
 type FileStore struct {
 	Path string
 }
@@ -262,6 +266,10 @@ func (f *FileStore) Save(_ context.Context, c Credentials) error {
 	}
 	dir := filepath.Dir(f.Path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("credentials file: %w", err)
+	}
+	// MkdirAll keeps the mode of a directory that was already there.
+	if err := os.Chmod(dir, 0o700); err != nil {
 		return fmt.Errorf("credentials file: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".credentials-*.tmp") // created 0600

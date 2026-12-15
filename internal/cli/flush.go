@@ -169,7 +169,7 @@ func runFlush(ctx context.Context, env Env, args []string) error {
 		return err
 	}
 	if env.Creds == nil {
-		if env.Creds, err = chooseStore(env.Getenv); err != nil {
+		if env.Creds, err = chooseStore(env.Getenv, env.GOOS); err != nil {
 			return err
 		}
 	}

@@ -122,7 +122,7 @@ const loginFix = "nomiso login --server https://your-nomiso-server"
 func (d *doctor) checkSignIn(ctx context.Context) {
 	creds := d.env.Creds
 	if creds == nil {
-		st, err := chooseStore(d.env.Getenv)
+		st, err := chooseStore(d.env.Getenv, d.env.GOOS)
 		if err != nil {
 			d.add("FAIL", "", "Cannot open the credential store: %v", err)
 			return

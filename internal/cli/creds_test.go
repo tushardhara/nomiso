@@ -227,27 +227,55 @@ func TestChooseStore(t *testing.T) {
 	t.Setenv("HOME", home)
 	env := map[string]string{}
 	getenv := func(k string) string { return env[k] }
+	file := filepath.Join(home, ".config", "nomiso", "credentials.json")
 
-	env[EnvCredentials] = "file"
-	st, err := chooseStore(getenv)
-	if fs, ok := st.(*FileStore); err != nil || !ok || fs.Path != filepath.Join(home, ".config", "nomiso", "credentials.json") {
-		t.Fatalf("file store: %#v, %v", st, err)
+	for _, goos := range []string{"darwin", "linux"} {
+		env[EnvCredentials] = "file"
+		st, err := chooseStore(getenv, goos)
+		if fs, ok := st.(*FileStore); err != nil || !ok || fs.Path != file {
+			t.Fatalf("%s file store: %#v, %v", goos, st, err)
+		}
+		env[EnvCredentials] = "plaintext"
+		if _, err := chooseStore(getenv, goos); err == nil {
+			t.Fatalf("%s: unknown store accepted", goos)
+		}
 	}
 	env["XDG_CONFIG_HOME"] = filepath.Join(home, "cfg")
-	if st, _ := chooseStore(getenv); st.(*FileStore).Path != filepath.Join(home, "cfg", "nomiso", "credentials.json") {
+	env[EnvCredentials] = "file"
+	if st, _ := chooseStore(getenv, "darwin"); st.(*FileStore).Path != filepath.Join(home, "cfg", "nomiso", "credentials.json") {
 		t.Fatalf("XDG_CONFIG_HOME ignored: %#v", st)
 	}
-	env[EnvCredentials] = "plaintext"
-	if _, err := chooseStore(getenv); err == nil {
-		t.Fatal("unknown store accepted")
-	}
+	delete(env, "XDG_CONFIG_HOME")
+
+	// The defaults: the Keychain on macOS, the file on Linux.
 	env[EnvCredentials] = ""
-	st, err = chooseStore(getenv)
-	if k, ok := st.(*Keychain); ok {
-		if k.LockPath != filepath.Join(home, ".local", "state", "nomiso", "credentials.lock") || k.Run != nil {
-			t.Fatalf("keychain store: %#v", k)
-		}
-	} else if err == nil || !strings.Contains(err.Error(), EnvCredentials+"=file") {
-		t.Fatalf("default store off macOS: %#v, %v", st, err)
+	st, err := chooseStore(getenv, "darwin")
+	if k, ok := st.(*Keychain); err != nil || !ok || k.LockPath != filepath.Join(home, ".local", "state", "nomiso", "credentials.lock") || k.Run != nil {
+		t.Fatalf("macOS default: %#v, %v", st, err)
+	}
+	if st, err := chooseStore(getenv, "linux"); err != nil || st.(*FileStore).Path != file {
+		t.Fatalf("Linux default: %#v, %v", st, err)
+	}
+	env[EnvCredentials] = "keychain"
+	if _, err := chooseStore(getenv, "darwin"); err != nil {
+		t.Fatalf("keychain on macOS: %v", err)
+	}
+	if _, err := chooseStore(getenv, "linux"); err == nil || !strings.Contains(err.Error(), "needs the macOS Keychain") || !strings.Contains(err.Error(), file) {
+		t.Fatalf("keychain on Linux: %v", err)
+	}
+}
+
+// Save tightens a credentials directory that was already there.
+func TestFileStoreTightensDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "nomiso")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := &FileStore{Path: filepath.Join(dir, "credentials.json")}
+	if err := f.Save(context.Background(), testCreds); err != nil {
+		t.Fatal(err)
+	}
+	if di, _ := os.Stat(dir); di.Mode().Perm() != 0o700 {
+		t.Fatalf("dir mode %v", di.Mode().Perm())
 	}
 }
