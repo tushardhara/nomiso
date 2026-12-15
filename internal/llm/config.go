@@ -22,6 +22,11 @@ const (
 	// EnvBaseURL replaces the OpenAI API's address with another endpoint that
 	// serves the Responses API (provider openai only). See checkBaseURL.
 	EnvBaseURL = "NOMISO_LLM_BASE_URL"
+	// EnvGeminiKey is the Gemini API key (provider gemini).
+	EnvGeminiKey = "GEMINI_API_KEY"
+	// EnvOllamaURL is the Ollama server's address (provider ollama); unset,
+	// DefaultOllamaURL. See checkBaseURL.
+	EnvOllamaURL = "NOMISO_OLLAMA_URL"
 	// EnvHosted, true, marks a hosted installation, where the people who
 	// configure a workspace are not the people who run the machine: no
 	// custom model endpoint may be set there.
@@ -87,7 +92,7 @@ type Setup struct {
 	// NOMISO_DEV_LLM_REPLAY set, replay; else disabled.
 	Auto      bool
 	Config    Config // the provider's key, if it takes one, and each kind's model
-	BaseURL   string // EnvBaseURL, checked; "" is the provider's own address
+	BaseURL   string // EnvBaseURL or EnvOllamaURL, checked; "" is the provider's own address
 	ReplayDir string // provider replay
 }
 
@@ -115,16 +120,21 @@ func SetupFromEnv(getenv func(string) string) (Setup, error) {
 		s.Provider, s.Auto = ProviderDisabled, true
 	}
 
-	if base := get(EnvBaseURL); base != "" {
-		if hosted {
-			return Setup{}, fmt.Errorf("llm: %s is set, but a hosted installation (%s) takes no custom model endpoint", EnvBaseURL, EnvHosted)
+	for _, e := range [][2]string{{EnvBaseURL, ProviderOpenAI}, {EnvOllamaURL, ProviderOllama}} {
+		env, provider := e[0], e[1]
+		base := get(env)
+		if base == "" {
+			continue
 		}
-		if s.Provider != ProviderOpenAI {
-			return Setup{}, fmt.Errorf("llm: %s is for %s=%s only (the provider is %s)", EnvBaseURL, EnvProvider, ProviderOpenAI, s.Provider)
+		if hosted {
+			return Setup{}, fmt.Errorf("llm: %s is set, but a hosted installation (%s) takes no custom model endpoint", env, EnvHosted)
+		}
+		if s.Provider != provider {
+			return Setup{}, fmt.Errorf("llm: %s is for %s=%s only (the provider is %s)", env, EnvProvider, provider, s.Provider)
 		}
 		u, err := checkBaseURL(base)
 		if err != nil {
-			return Setup{}, fmt.Errorf("llm: %s=%q: %w", EnvBaseURL, base, err)
+			return Setup{}, fmt.Errorf("llm: %s=%q: %w", env, base, err)
 		}
 		s.BaseURL = u
 	}
@@ -141,6 +151,12 @@ func SetupFromEnv(getenv func(string) string) (Setup, error) {
 		if s.Config.APIKey == "" && s.BaseURL == "" {
 			return Setup{}, fmt.Errorf("llm: %s=%s needs %s", EnvProvider, s.Provider, EnvOpenAIKey)
 		}
+	case ProviderGemini:
+		if s.Config.APIKey = Secret(get(EnvGeminiKey)); s.Config.APIKey == "" {
+			return Setup{}, fmt.Errorf("llm: %s=%s needs %s", EnvProvider, s.Provider, EnvGeminiKey)
+		}
+	case ProviderOllama:
+		// A local server takes no key.
 	case ProviderReplay:
 		if s.ReplayDir = get(EnvDevReplay); s.ReplayDir == "" {
 			return Setup{}, fmt.Errorf("llm: %s=%s needs %s, a directory of recorded outputs", EnvProvider, s.Provider, EnvDevReplay)
@@ -148,8 +164,6 @@ func SetupFromEnv(getenv func(string) string) (Setup, error) {
 		return s, nil
 	case ProviderDisabled:
 		return s, nil
-	case ProviderOllama, ProviderGemini:
-		return Setup{}, fmt.Errorf("llm: %s=%s is not supported by this nomisod yet (docs/models.md)", EnvProvider, s.Provider)
 	default:
 		return Setup{}, fmt.Errorf("llm: %s=%q: want one of %s", EnvProvider, s.Provider, strings.Join(Providers, ", "))
 	}
@@ -208,6 +222,10 @@ func (s Setup) New(usage UsageRecorder, userAgent string) (LLM, error) {
 		return NewClaude(s.Config, usage, userAgent)
 	case ProviderOpenAI:
 		return NewOpenAI(s.Config, s.BaseURL, usage, userAgent)
+	case ProviderGemini:
+		return NewGemini(s.Config, usage, userAgent)
+	case ProviderOllama:
+		return NewOllama(s.Config, s.BaseURL, usage, userAgent)
 	case ProviderReplay:
 		return &Fake{Dir: s.ReplayDir, Usage: usage}, nil
 	}
@@ -232,6 +250,14 @@ func (s Setup) Describe() string {
 			base = DefaultOpenAIBaseURL
 		}
 		return "OpenAI API configured (" + base + "); " + s.Config.Describe()
+	case ProviderGemini:
+		return "Gemini API configured; " + s.Config.Describe()
+	case ProviderOllama:
+		base := s.BaseURL
+		if base == "" {
+			base = DefaultOllamaURL
+		}
+		return "Ollama configured (" + base + "); " + s.Config.Describe()
 	case ProviderReplay:
 		return "development mode, replaying recorded outputs from " + s.ReplayDir + "; nothing is sent to a model"
 	}

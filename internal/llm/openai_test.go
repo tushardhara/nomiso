@@ -292,6 +292,14 @@ func TestNothingSentWithoutModelOrProvider(t *testing.T) {
 	if _, _, err := c.Complete(context.Background(), review); !errors.Is(err, ErrNoModel) {
 		t.Fatalf("Claude, no model: err = %v", err)
 	}
+	ol, _ := testOllama(srv.URL, &memUsage{})
+	if _, _, err := ol.Complete(context.Background(), review); !errors.Is(err, ErrNoModel) {
+		t.Fatalf("Ollama, no model: err = %v", err)
+	}
+	gm, _ := testGemini(srv.URL, &memUsage{})
+	if _, _, err := gm.Complete(context.Background(), review); !errors.Is(err, ErrNoModel) {
+		t.Fatalf("Gemini, no model: err = %v", err)
+	}
 	keyless := &OpenAI{Config: Config{Models: map[JobKind]string{Review: "m"}}, Usage: &memUsage{}}
 	if _, _, err := keyless.Complete(context.Background(), review); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("no key: err = %v", err)

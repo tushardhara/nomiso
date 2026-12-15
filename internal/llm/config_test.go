@@ -20,6 +20,11 @@ func TestSetupFromEnv(t *testing.T) {
 		"openai endpoint": {map[string]string{"NOMISO_LLM_PROVIDER": "openai", "NOMISO_LLM_BASE_URL": "https://llm.example.com/v1/",
 			"NOMISO_LLM_MODEL_PLACE": "m", "NOMISO_HOSTED": "0"}, "openai named https://llm.example.com/v1 "},
 		"disabled": {map[string]string{"NOMISO_LLM_PROVIDER": "disabled", "ANTHROPIC_API_KEY": testKey}, "disabled named  "},
+		"gemini": {map[string]string{"NOMISO_LLM_PROVIDER": "gemini", "GEMINI_API_KEY": testKey, "OPENAI_API_KEY": "other",
+			"NOMISO_LLM_MODEL_REVIEW": "m"}, "gemini named  key"},
+		"ollama": {map[string]string{"NOMISO_LLM_PROVIDER": "ollama", "NOMISO_LLM_MODEL_PLACE": "m"}, "ollama named  "},
+		"ollama elsewhere": {map[string]string{"NOMISO_LLM_PROVIDER": "ollama", "NOMISO_OLLAMA_URL": "http://[::1]:11434",
+			"NOMISO_LLM_MODEL_PLACE": "m"}, "ollama named http://[::1]:11434 "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, err := SetupFromEnv(func(k string) string { return c.env[k] })
@@ -77,6 +82,8 @@ func TestCapabilities(t *testing.T) {
 			"place off: the daily token cap is 0; refresh off: the daily token cap is 0; " +
 			"review off: no model (set NOMISO_LLM_MODEL_REVIEW); digest off: no model (set NOMISO_LLM_MODEL_DIGEST)"},
 		"kind cap 0":  {&Claude{Config: models}, Caps{Daily: 1000, Kind: map[JobKind]int64{Place: 0}}, "place off: its daily token cap is 0; refresh on"},
+		"ollama":      {&Ollama{Config: models}, caps, "place on (ollama test-model-small)"},
+		"gemini":      {&Gemini{Config: models}, caps, "refresh on (gemini test-model-large)"},
 		"no provider": {Disabled{}, caps, "jobs: all off: no provider (set NOMISO_LLM_PROVIDER)"},
 		"disabled":    {Disabled{Reason: "NOMISO_LLM_PROVIDER=disabled"}, caps, "jobs: all off: NOMISO_LLM_PROVIDER=disabled"},
 		"replay":      {&Fake{}, caps, "jobs: extract on (replay); place on (replay); refresh on (replay)"},
