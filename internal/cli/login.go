@@ -185,10 +185,14 @@ func (c *callback) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 var callbackTmpl = template.Must(template.New("cb").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nōmiso CLI</title></head>
-<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f3ecdf;color:#13253d;font:16px/1.6 ui-sans-serif,system-ui,-apple-system,sans-serif">
-<main style="max-width:26rem;margin:1rem;padding:1.5rem 2rem;background:#fffaf0;border:2px solid #13253d;border-radius:22px;box-shadow:5px 6px 0 #13253d">
-<h1 style="margin:0 0 .5rem;font-size:1.8rem;font-weight:800;letter-spacing:-.02em">Nōmiso</h1><p style="margin:0">{{.}}</p></main></body></html>`))
+<title>Nōmiso CLI</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3ecdf;color:#13253d;font:16px/1.6 ui-sans-serif,system-ui,-apple-system,sans-serif}
+main{max-width:26rem;margin:1rem;padding:1.5rem 2rem;background:#fffaf0;border:2px solid #13253d;border-radius:22px;box-shadow:5px 6px 0 #13253d}
+h1{margin:0 0 .5rem;font-size:1.8rem;font-weight:800;letter-spacing:-.02em}p{margin:0}
+@media screen and (prefers-color-scheme:dark){:root{color-scheme:dark}body{background:#08121f;color:#fffaf0}main{background:#162840;border-color:#6a84ad;box-shadow:5px 6px 0 #050b15}}
+</style></head>
+<body><main><h1>Nōmiso</h1><p>{{.}}</p></main></body></html>`))
 
 // callbackPage answers the browser. The page loads nothing, and the URL it
 // was reached by holds the code, so no referrer and no caching.
