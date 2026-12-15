@@ -184,6 +184,8 @@ func readUnit(path string) (program []string, envVars map[string]string, err err
 // cronLine is the crontab(5) line that does what the timer does, for where
 // systemd --user is not available. % is a newline in a crontab command
 // unless escaped.
+// shortcut: exact only when --every divides an hour or is whole hours under
+// a day (45m gives uneven gaps, 90m hourly); compute times if anyone asks.
 func cronLine(j job) string {
 	m := max(1, int(j.Interval/time.Minute))
 	when := fmt.Sprintf("*/%d * * * *", m)

@@ -39,7 +39,7 @@ The Linux desktop keyring (libsecret, `secret-tool`) is not used. It needs a des
 - 1 minute after the user's service manager starts, which is usually at login,
 - then every 15 minutes.
 
-Its output goes to `~/.local/state/nomiso/schedule.log`. Check it with `systemctl --user list-timers nomiso-flush.timer`.
+Its output goes to `~/.local/state/nomiso/schedule.log`. Check it with `systemctl --user list-timers nomiso-flush.timer`. The units were checked with `systemd-analyze verify` on systemd 255 (Ubuntu 24.04) only; older systemd versions are untested.
 
 By default systemd runs your user units only while you are logged in. To keep flushing after you log out, and to start at boot, run `loginctl enable-linger` once.
 

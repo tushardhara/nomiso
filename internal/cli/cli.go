@@ -263,7 +263,7 @@ func openBrowser(url string) error {
 	if runtime.GOOS == "darwin" {
 		return cmd.Run() // open(1) returns at once
 	}
-	// xdg-open can wait until the browser it started exits; login must not.
+	// xdg-open may wait for the browser it starts (unverified); login must not.
 	if err := cmd.Start(); err != nil {
 		return err
 	}
