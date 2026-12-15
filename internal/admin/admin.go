@@ -1,7 +1,9 @@
-// Package admin implements `nomisod admin`, the only way to manage people
-// and to read LLM usage and cost (and to load, benchmark and evaluate the
-// seeded dataset in a scratch database). It runs on the server shell against the
-// database file; there is no admin API over the network (PRD section 9).
+// Package admin implements `nomisod admin`: managing people (with the
+// first admin, `bootstrap`), reading LLM usage and cost, and loading,
+// benchmarking and evaluating the seeded dataset in a scratch database. It
+// runs on the server shell against the database file; shell access is its
+// authentication. Admins can also invite and disable people at /admin
+// (internal/web, docs/admin.md).
 package admin
 
 import (
@@ -21,7 +23,8 @@ import (
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-const usage = `usage: nomisod admin [-db FILE] person <command>
+const usage = `usage: nomisod admin [-db FILE] bootstrap NAME EMAIL
+       nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] usage [-days N]
        nomisod admin [-db FILE] seed [-dataset m2] [-unplaced] [-force]
        nomisod admin [-db FILE] place --all
@@ -30,9 +33,14 @@ const usage = `usage: nomisod admin [-db FILE] person <command>
        nomisod admin [-db FILE] review
 
 commands:
-  person add NAME EMAIL   register a founder (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
-  person list             list everyone
-  person disable NAME     stop sign-in and revoke every token and session they hold
+  bootstrap NAME EMAIL    add the first admin, who then invites the team at /admin; works only
+                          while there is no admin
+  person add NAME EMAIL   register a person (NAME: a-z, 0-9, -; EMAIL: their sign-in address)
+  person list             list everyone, with role and status
+  person admin NAME       make them an admin: they manage people and see settings at /admin
+  person unadmin NAME     stop them being an admin (refused for the last admin)
+  person disable NAME     stop sign-in and revoke every token and session they hold (refused for
+                          the last admin)
   person enable NAME      allow sign-in again (revoked tokens stay revoked)
   usage [-days N]         LLM tokens and estimated cost by job kind and model, and per day
                           against the daily cap, for today and the N-1 days before
@@ -146,12 +154,15 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	if len(rest) >= 1 && rest[0] == "eval" {
 		return runEval(ctx, *dbPath, rest[1:], stdout, stderr, getenv)
 	}
+	if len(rest) >= 1 && rest[0] == "bootstrap" {
+		return runBootstrap(ctx, *dbPath, rest[1:], stdout, stderr, getenv)
+	}
 	if len(rest) < 2 || rest[0] != "person" {
 		fs.Usage()
 		return 2
 	}
 	cmd, params := rest[1], rest[2:]
-	want := map[string]int{"add": 2, "list": 0, "disable": 1, "enable": 1}
+	want := map[string]int{"add": 2, "list": 0, "disable": 1, "enable": 1, "admin": 1, "unadmin": 1}
 	n, ok := want[cmd]
 	if !ok || len(params) != n {
 		fs.Usage()
@@ -178,16 +189,16 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 			return fail(stderr, err)
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tEMAIL\tSTATUS\tLAST SEEN")
+		fmt.Fprintln(tw, "NAME\tEMAIL\tROLE\tSTATUS\tLAST SEEN")
 		for _, p := range ps {
-			status, seen := "enabled", p.LastSeen
-			if p.Disabled {
-				status = "disabled"
+			role, seen := "member", p.LastSeen
+			if p.Admin {
+				role = "admin"
 			}
 			if seen == "" {
 				seen = "never"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", p.Name, p.Email, status, seen)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Email, role, p.Status(s.Now()), seen)
 		}
 		tw.Flush()
 	case "disable":
@@ -201,7 +212,41 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 			return fail(stderr, err)
 		}
 		fmt.Fprintf(stdout, "enabled %s; they must sign in again\n", params[0])
+	case "admin", "unadmin":
+		if err := s.SetAdmin(ctx, 0, params[0], cmd == "admin"); err != nil {
+			return fail(stderr, err)
+		}
+		if cmd == "admin" {
+			fmt.Fprintf(stdout, "%s is an admin\n", params[0])
+		} else {
+			fmt.Fprintf(stdout, "%s is no longer an admin\n", params[0])
+		}
 	}
+	return 0
+}
+
+// runBootstrap is `nomisod admin bootstrap NAME EMAIL`: the first admin.
+func runBootstrap(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	if len(args) != 2 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	s, cfg, err := openConfigured(ctx, dbPath, getenv)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer s.Close()
+	p, err := s.Bootstrap(ctx, args[0], args[1])
+	if errors.Is(err, store.ErrAdminExists) {
+		fmt.Fprintln(stderr, "error: this installation already has an admin; bootstrap works once. An admin invites people at /admin; on the server, nomisod admin person admin NAME makes someone an admin")
+		return 1
+	}
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stdout, "added %s <%s> as the first admin. Sign in at %s/signin, then invite the team at %s/admin\n",
+		p.Name, p.Email, cfg.PublicURL, cfg.PublicURL)
 	return 0
 }
 
@@ -211,6 +256,8 @@ func fail(stderr io.Writer, err error) int {
 		fmt.Fprintln(stderr, "error: no such person")
 	case errors.Is(err, store.ErrExists):
 		fmt.Fprintln(stderr, "error: that name or address is already registered")
+	case errors.Is(err, store.ErrLastAdmin):
+		fmt.Fprintln(stderr, "error: that is the last admin; make someone else an admin first (person admin NAME)")
 	default:
 		fmt.Fprintln(stderr, "error:", err)
 	}
