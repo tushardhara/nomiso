@@ -1,0 +1,239 @@
+package admin
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tushardhara/nomiso/internal/store"
+)
+
+// Backup and restore (open-source PRD section 2; docs/backup-restore.md).
+
+// sideFiles are the files SQLite keeps beside a database: they belong to it
+// and move with it, and a restored database must never meet an old one's.
+var sideFiles = []string{"", "-wal", "-shm", "-journal"}
+
+// RestoreMarker is the file a restore of db leaves while it runs and after
+// it fails. nomisod does not start while it exists (CheckRestore).
+func RestoreMarker(db string) string { return db + ".restore-failed" }
+
+// CheckRestore refuses to start nomisod on db while a restore of it has
+// failed or not finished: SQLite would otherwise start on whatever is there,
+// an older database or, with none, a new empty one (open-source PRD section
+// 2: "never silently start a blank production DB after a requested restore
+// fails").
+func CheckRestore(db string) error {
+	m := RestoreMarker(db)
+	b, err := os.ReadFile(m)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("restore marker %s: %w", m, err)
+	}
+	return fmt.Errorf("a restore of %s failed or did not finish, so nomisod will not start on it. %s says: %s "+
+		"Run `nomisod admin restore` again, or delete that file once the database is the one you want",
+		db, m, strings.TrimSpace(string(b)))
+}
+
+func subFlags(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet("nomisod admin "+name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, usage) }
+	return fs
+}
+
+// createNew creates path for writing, mode 0600, and refuses one that exists.
+func createNew(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil, fmt.Errorf("%s already exists; nothing is overwritten, choose a new name", path)
+	}
+	return f, err
+}
+
+// runBackup is `nomisod admin backup -out FILE`.
+func runBackup(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer) int {
+	fs := subFlags("backup", stderr)
+	out := fs.String("out", "", "file to write; must not exist")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *out == "" || fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		fmt.Fprintln(stderr, "error: database:", err)
+		return 1
+	}
+	f, err := createNew(*out)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(*out)
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	c, err := backup(ctx, dbPath, *out)
+	if err != nil {
+		for _, suf := range sideFiles {
+			os.Remove(*out + suf)
+		}
+		fmt.Fprintf(stderr, "error: %v\nthe copy failed its checks and was removed; %s is unchanged\n", err, dbPath)
+		return 1
+	}
+	fmt.Fprintf(stdout, "backup of %s written to %s and verified: %s\n", dbPath, *out, c)
+	fmt.Fprintln(stdout, "it holds personal data, drafts included: keep it private (docs/backup-restore.md)")
+	return 0
+}
+
+func backup(ctx context.Context, dbPath, out string) (store.Counts, error) {
+	if err := store.BackupFile(ctx, dbPath, out); err != nil {
+		return store.Counts{}, err
+	}
+	return store.VerifyFile(ctx, out)
+}
+
+// runRestore is `nomisod admin restore -from FILE [-db TARGET] [-force]`.
+// nomisod must be stopped.
+func runRestore(ctx context.Context, dbPath string, args []string, stdout, stderr io.Writer, now func() time.Time) int {
+	fs := subFlags("restore", stderr)
+	from := fs.String("from", "", "backup file written by `nomisod admin backup`")
+	target := fs.String("db", dbPath, "database file to restore to")
+	force := fs.Bool("force", false, "move an existing database aside instead of refusing")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *from == "" || *target == "" || fs.NArg() != 0 {
+		fs.Usage()
+		return 2
+	}
+	var existing []string
+	for _, suf := range sideFiles {
+		if _, err := os.Lstat(*target + suf); err == nil {
+			existing = append(existing, *target+suf)
+		}
+	}
+	if len(existing) > 0 && !*force {
+		fmt.Fprintf(stderr, "error: %s exists (%s); nothing changed. Stop nomisod, then run again with -force: "+
+			"the old files are kept beside it as %s.before-restore-<time>\n", *target, strings.Join(existing, ", "), *target)
+		return 1
+	}
+	marker := RestoreMarker(*target)
+	started := now().UTC().Format(time.RFC3339)
+	if err := os.WriteFile(marker, []byte(fmt.Sprintf("restore of %s from %s started %s and did not finish.\n", *target, *from, started)), 0o600); err != nil {
+		fmt.Fprintf(stderr, "error: write %s: %v; nothing changed\n", marker, err)
+		return 1
+	}
+	c, aside, err := restore(ctx, *from, *target, existing, now)
+	if err != nil {
+		state := *target + " was not changed."
+		if len(aside) > 0 {
+			state = "the database that was at " + *target + " is now " + strings.Join(aside, ", ") + "."
+		}
+		reason := fmt.Sprintf("restore of %s from %s failed at %s: %v; %s\n", *target, *from, now().UTC().Format(time.RFC3339), err, state)
+		if werr := os.WriteFile(marker, []byte(reason), 0o600); werr != nil {
+			fmt.Fprintf(stderr, "error: write %s: %v\n", marker, werr)
+		}
+		fmt.Fprintf(stderr, "error: %snomisod will not start on %s while %s exists.\n", reason, *target, marker)
+		return 1
+	}
+	if err := os.Remove(marker); err != nil {
+		fmt.Fprintf(stderr, "error: restored, but %s could not be removed, so nomisod will not start: %v\n", marker, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "restored %s from %s and verified: %s\n", *target, *from, c)
+	for _, a := range aside {
+		fmt.Fprintf(stdout, "the old %s is kept as %s; delete it when you no longer need it\n", filepath.Base(*target), a)
+	}
+	fmt.Fprintln(stdout, "withdrawals made after this backup was taken are not in it: withdraw those entries again (docs/backup-restore.md)")
+	return 0
+}
+
+// restore copies from into a new file beside target, checks the copy,
+// moves the existing files aside, renames the copy into place and opens it
+// as nomisod would, which applies newer migrations. It returns the files
+// moved aside, also on failure.
+func restore(ctx context.Context, from, target string, existing []string, now func() time.Time) (store.Counts, []string, error) {
+	dir := filepath.Dir(target)
+	tmp, err := os.CreateTemp(dir, filepath.Base(target)+".restoring-*")
+	if err != nil {
+		return store.Counts{}, nil, err
+	}
+	name := tmp.Name()
+	defer func() {
+		for _, suf := range sideFiles {
+			os.Remove(name + suf) // gone after the rename; left only by a failure
+		}
+	}()
+	err = copyInto(tmp, from)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return store.Counts{}, nil, fmt.Errorf("copy the backup: %w", err)
+	}
+	if _, err := store.VerifyFile(ctx, name); err != nil {
+		return store.Counts{}, nil, fmt.Errorf("the backup failed its checks: %w", err)
+	}
+	var aside []string
+	stamp := now().UTC().Format("20060102T150405Z")
+	for _, p := range existing {
+		dst := target + ".before-restore-" + stamp + strings.TrimPrefix(p, target)
+		if _, err := os.Lstat(dst); err == nil {
+			return store.Counts{}, aside, fmt.Errorf("%s already exists; try again in a second", dst)
+		}
+		if err := os.Rename(p, dst); err != nil {
+			return store.Counts{}, aside, err
+		}
+		aside = append(aside, dst)
+	}
+	if err := os.Rename(name, target); err != nil {
+		return store.Counts{}, aside, err
+	}
+	if err := syncDir(dir); err != nil {
+		return store.Counts{}, aside, err
+	}
+	s, err := store.Open(ctx, target)
+	if err != nil {
+		return store.Counts{}, aside, fmt.Errorf("open the restored database: %w", err)
+	}
+	if err := s.Close(); err != nil {
+		return store.Counts{}, aside, err
+	}
+	c, err := store.VerifyFile(ctx, target)
+	return c, aside, err
+}
+
+func copyInto(dst *os.File, from string) error {
+	src, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if _, err := io.Copy(dst, src); err != nil {
+		return err
+	}
+	return dst.Sync()
+}
+
+// syncDir makes a rename in dir durable.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}

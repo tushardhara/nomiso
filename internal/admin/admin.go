@@ -31,6 +31,10 @@ const usage = `usage: nomisod admin [-db FILE] bootstrap NAME EMAIL
        nomisod admin [-db FILE] refresh (--all | -thread ID)
        nomisod admin [-db FILE] benchmark [-dataset m2]
        nomisod admin [-db FILE] review
+       nomisod admin [-db FILE] backup -out FILE
+       nomisod admin restore -from FILE [-db TARGET] [-force]
+       nomisod admin [-db FILE] export -out FILE.json
+       nomisod admin import -in FILE.json [-db TARGET]
 
 commands:
   bootstrap NAME EMAIL    add the first admin, who then invites the team at /admin; works only
@@ -75,6 +79,19 @@ commands:
                           for place, refresh, review and digest; prints the budget and spends
                           nothing without -yes; refuses when the caps could stop it part way.
                           Exit 0 only if every check passed. Never point a nomisod at that file.
+  backup -out FILE        a consistent copy of the database, safe while nomisod runs (VACUUM INTO),
+                          mode 0600, never over an existing file; then checks the copy (integrity,
+                          search index, schema version) and prints what it holds. A copy that fails
+                          a check is removed and the exit code is 1. See docs/backup-restore.md.
+  restore -from FILE      checks the backup, then puts it at -db (nomisod stopped). An existing
+                          database is refused unless -force, which keeps it (and its -wal/-shm) as
+                          TARGET.before-restore-<time>. Until a restore succeeds, TARGET.restore-failed
+                          exists and nomisod refuses to start.
+  export -out FILE.json   the team export (docs/export-format.md): people, shared entries, withdrawn
+                          entries as ids without text, threads, links, insights, settings. No drafts,
+                          no sign-in credentials. Never overwrites a file.
+  import -in FILE.json    a team export into a new or empty database (-db), in one transaction,
+                          keeping ids and times. Everyone signs in again afterwards.
 
 -db defaults to $NOMISO_DB, or nomiso.db in the current directory.
 `
@@ -150,6 +167,18 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	}
 	if len(rest) >= 1 && rest[0] == "review" {
 		return runReview(ctx, *dbPath, rest[1:], stdout, stderr, now)
+	}
+	if len(rest) >= 1 {
+		switch rest[0] {
+		case "backup":
+			return runBackup(ctx, *dbPath, rest[1:], stdout, stderr)
+		case "restore":
+			return runRestore(ctx, *dbPath, rest[1:], stdout, stderr, now)
+		case "export":
+			return runExport(ctx, *dbPath, rest[1:], stdout, stderr)
+		case "import":
+			return runImport(ctx, *dbPath, rest[1:], stdout, stderr)
+		}
 	}
 	if len(rest) >= 1 && rest[0] == "eval" {
 		return runEval(ctx, *dbPath, rest[1:], stdout, stderr, getenv)

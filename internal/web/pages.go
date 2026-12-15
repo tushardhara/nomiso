@@ -82,6 +82,7 @@ details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
 <details><summary>Withdraw…</summary><p class="note">Withdrawing removes the title and text for good, takes the entry out of search, and drops it from the team's summaries, links, insights and stored digests. Digests already emailed cannot be recalled; you can send a one-line correction notice.</p>
 <form method="post" action="/entries/{{.ID}}/withdraw"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Withdraw #{{.ID}}</button></form></details>
 </div>{{end}}{{else}}<p>You have not shared anything yet.</p>{{end}}
+<p class="note">Download all your entries, drafts included: <a href="/me/export.json">JSON</a> · <a href="/me/export.md">Markdown</a></p>
 {{template "foot"}}{{end}}
 
 {{define "threads"}}{{template "head" .}}

@@ -97,6 +97,14 @@ func TestUsageErrors(t *testing.T) {
 		{"refresh", "--all", "extra"},
 		{"benchmark", "extra"},
 		{"benchmark", "-bogus"},
+		{"backup"},
+		{"backup", "-out", "x.db", "extra"},
+		{"restore"},
+		{"restore", "-from", "x.db", "extra"},
+		{"export"},
+		{"export", "-bogus"},
+		{"import"},
+		{"import", "-in", "x.json", "extra"},
 	} {
 		if code, _, errOut := run(t, db, args...); code != 2 || !strings.Contains(errOut, "usage:") {
 			t.Errorf("%v: code=%d err=%q", args, code, errOut)
