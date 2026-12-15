@@ -60,7 +60,7 @@ func (c *Corrector) Handle(ctx context.Context, j Job) error {
 	var errs []error
 	sent := 0
 	for _, person := range people {
-		if person.Disabled {
+		if !person.Member() { // disabled, or invited and not signed in yet
 			continue
 		}
 		h := sha256.Sum256([]byte(strings.ToLower(person.Email)))

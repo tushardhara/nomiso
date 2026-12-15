@@ -2,7 +2,8 @@
 // the team page at /team with Confirm for proposed decisions, the paste box
 // (route B, PRD section 5), the research threads at /threads with Confirm
 // and Dismiss for proposed links, the open insights at /insights, the
-// public About page, and sign-out.
+// public About page, sign-out, and /admin for admins (invitations, people,
+// settings status).
 //
 // Pages are rendered on the server with html/template and run no script.
 // Every POST passes three checks before it does anything: a browser's Origin,
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/mail"
 	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
@@ -29,7 +31,7 @@ import (
 
 // Paths are the patterns the root router mounts this handler at.
 var Paths = []string{"/{$}", "/about", "/paste", "/paste/", "/entries/", "/threads", "/threads/", "/links/", "/signout",
-	"/insights", "/insights/", "/team", "/me/"}
+	"/insights", "/insights/", "/team", "/admin", "/admin/", "/me/"}
 
 // DefaultExtractTimeout bounds one extraction, which runs while the person
 // waits for the preview. Cloudflare, in front of the server, answers 524 when
@@ -71,6 +73,7 @@ type Config struct {
 	CaptureMode    string           // the MCP capture mode's name, shown on About; "" is "ask"
 	Org            org.Org          // names the team in the pages' words; zero: "your team"
 	Zone           *time.Location   // times are shown in it; default UTC
+	Mailer         mail.Mailer      // sends invitations; nil: mail.Disabled
 	Now            func() time.Time // the team page's window ends now; default time.Now
 	Logf           func(format string, args ...any)
 }
@@ -95,6 +98,9 @@ func New(cfg Config) *Handler {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
+	if cfg.Mailer == nil {
+		cfg.Mailer = mail.Disabled{}
+	}
 	h := &Handler{cfg: cfg, mux: http.NewServeMux()}
 	h.mux.HandleFunc("GET /about", h.about)
 	h.mux.Handle("GET /{$}", h.page(h.me))
@@ -118,6 +124,9 @@ func New(cfg Config) *Handler {
 	for _, action := range []string{"useful", "not-useful", "dismiss"} {
 		h.mux.Handle("POST /insights/{id}/"+action, h.post(smallBodyLimit, h.insightAction(action)))
 	}
+	h.mux.Handle("GET /admin", h.page(adminOnly(h.admin)))
+	h.mux.Handle("POST /admin/invite", h.post(smallBodyLimit, adminOnly(h.invite)))
+	h.mux.Handle("POST /admin/people/{name}/{action}", h.post(smallBodyLimit, adminOnly(h.personAction)))
 	return h
 }
 
