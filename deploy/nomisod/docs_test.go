@@ -10,9 +10,10 @@ import (
 	"github.com/tushardhara/nomiso/internal/config"
 )
 
-// docs/configuration.md names every environment variable nomisod, `nomisod
-// admin`, litestream.yml and the nomiso CLI read, each in backticks, and
-// marks the retired ones as retired on their own table row.
+// docs/configuration.md gives every environment variable nomisod, `nomisod
+// admin`, litestream.yml and the nomiso CLI read a table row of its own
+// (a mention in prose does not count), and marks the retired ones as
+// retired on that row.
 func TestConfigurationDocListsEveryVariable(t *testing.T) {
 	doc := read(t, filepath.Join(root, "docs/configuration.md"))
 	vars := readVariables(t)
@@ -21,7 +22,7 @@ func TestConfigurationDocListsEveryVariable(t *testing.T) {
 	}
 	var missing []string
 	for name, where := range vars {
-		if !strings.Contains(doc, "`"+name+"`") {
+		if !regexp.MustCompile("(?m)^\\| `" + regexp.QuoteMeta(name) + "` \\|").MatchString(doc) {
 			missing = append(missing, name+" (read in "+where+")")
 		}
 	}
