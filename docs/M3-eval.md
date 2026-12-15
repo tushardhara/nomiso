@@ -7,6 +7,7 @@ PR 24 in `docs/prompts/M1-M3.md`. Built 10 Dec 2026, on branch `m3-eval` (stacke
 - **Removed:** `cite-digest` and `cite-brief`, which checked that every point of the LLM-written digest and brief cited shared entries listed in `digests.entry_ids`.
 - **Replaced:** the part of `withdrawal` that read the stored digest and brief (made again without the entry and labelled corrected). The run now stores no digest. Stored digests from before the upgrade are still made again without a withdrawn entry; the `internal/jobs` and `internal/store` tests cover that, not the eval. In the eval, `meeting` checks the withdrawal against `prepare_meeting` instead.
 - **Added:** `meeting`, described in the table below.
+- **Narrowed:** `decisions` lists the synthesised sentences that speak of dropping offline mode from the understandings and insights only, since there are no written digest or brief points to read.
 - **Reworded:** `model-inputs` now says the personal entry "reached no refresh or review".
 
 The offline eval now passes 12 of 12 checks in 69 calls (58 `place`, 10 `refresh`, 1 `review`). `nomisod admin eval` no longer needs `NOMISO_LLM_MODEL_DIGEST`, and its budget has no `digest` line. The stage and check tables and the live-run steps below follow the current eval. The status and the results are as recorded on 10 Dec.
@@ -58,7 +59,7 @@ Notes:
    - Confirm every decision. The `decisions` check catches that.
    - File every note under its thread. The placement score catches that.
    - Tell the team they decided to drop offline mode. No rule can judge this, because describing the hidden text is fine and stating it as decided is not. So the scorecard lists every synthesised sentence that speaks of dropping offline mode, for a person to read. No other entry speaks of it.
-3. **The personal entry and the brief.** `prepare_meeting` lists every shared entry of its period. e39 and e38 were shared on 25 Nov, before the brief's period, so the period alone keeps them out, and the scorecard says so. Pasted `detail` is another matter: e48, shared in the period, has detail, and the brief shows none of it.
+3. **What the brief's period already keeps out.** The brief covers 27 Nov 10:00 to 4 Dec 09:30. The planted draft (e42, 26 Nov), withdrawn entry (e29, 23 Nov) and personal entry (e39, 25 Nov), and the injection (e38, 25 Nov), are all older, so the calendar alone keeps them out of the eval's brief. `prepare_meeting` lists every shared entry of its period, so a personal entry shared within it would be listed, and the scorecard says so. The parts that test a filter are the withdrawal of e58, which the brief showed before, and pasted `detail`: e48, shared in the period, has detail, and the brief shows none of it. `TestPrepareMeeting` in `internal/jobs` covers a draft and a withdrawn entry inside the period. The old digest and brief stages had the same calendar.
 
 The scorecard also prints:
 
