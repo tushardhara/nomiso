@@ -126,8 +126,18 @@ func Load(getenv func(string) string, storedProfile string) (Config, []string, e
 	}
 
 	c.ClientIPHeader = get(EnvClientIPHeader)
+	for _, v := range RetiredVars {
+		if get(v) != "" {
+			warn = append(warn, fmt.Sprintf("%s is retired and has no effect: nomiso no longer writes or emails digests "+
+				"or meeting briefs (prepare_meeting builds a brief on request, with no model); remove it", v))
+		}
+	}
 	return c, warn, nil
 }
+
+// RetiredVars configured the LLM digest and meeting brief, which nomisod no
+// longer runs (open-source PRD section 4). Still set, they only warn.
+var RetiredVars = []string{"NOMISO_LLM_MODEL_DIGEST", "NOMISO_LLM_DAILY_TOKENS_DIGEST"}
 
 // publicURL validates the URL people reach the server at. A remote http URL
 // is allowed, with a warning: OAuth clients and browsers need https.

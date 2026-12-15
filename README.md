@@ -29,7 +29,7 @@ The server, `nomisod`, then does the rest:
 - **Files each finding into a research thread.** A thread is a topic.
 - **Keeps a summary for every thread.** Every sentence in it points back to the findings it came from.
 - **Looks across people every night.** It flags contradictions, duplicate work and findings that a newer one replaced.
-- **Sends email:** a daily digest every evening, and a brief before each team meeting.
+- **Prepares meetings on request.** Ask your assistant to prepare you: it gets a brief of what the team shared since the last meeting, every point cited. Nōmiso sends no digest or meeting emails; email is only for sign-in.
 
 You can ask your assistant things like "what is the team's view on X?", "what is my teammate working on?" or "prepare me for today's meeting".
 
@@ -145,9 +145,9 @@ On Linux, steps 3 to 8 are the same. Install Go from your package manager or fro
   - "What does Nōmiso say about pricing?"
   - "What is my teammate working on?"
   - "Prepare me for today's meeting."
-- **Email:** a digest every evening, and a brief before each team meeting.
+- **Email:** only sign-in codes. There is no digest; ask for a meeting brief instead.
 - **Pause:** run `nomiso pause --for 2h` to stop capturing coding sessions for two hours, and `nomiso resume` to start again.
-- **Take something back:** on **My page**, click **Withdraw** next to the item. It disappears from search, from thread summaries and from the next digest.
+- **Take something back:** on **My page**, click **Withdraw** next to the item. It disappears from search, from thread summaries and from meeting briefs.
 
 ## Run the server (admin)
 

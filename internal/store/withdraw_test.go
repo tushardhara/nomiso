@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -316,63 +315,6 @@ func TestWithdrawKeepsTitleOfLiveCapture(t *testing.T) {
 	}
 	if n := countRows(t, s, `SELECT COUNT(*) FROM captures WHERE source_ref IS NOT NULL`); n != 0 {
 		t.Fatal("the chat title stayed after its last entry went")
-	}
-}
-
-// PRD 10.5 step 5: the author may ask for the one-line correction notice of
-// a withdrawn entry that was in an emailed digest, once.
-func TestRequestCorrectionNotice(t *testing.T) {
-	s := openTest(t)
-	ctx := context.Background()
-	ps := addPeople(t, s, "ada", "bo")
-	ada, bo := ps[0], ps[1]
-	mailed := saveOne(t, s, ada, "k1", true, finding("Mailed one", "x"))
-	d, _, err := s.CreateDigest(ctx, NewDigest{Kind: DigestDaily, End: testNow.Add(time.Hour), FirstPeriod: 24 * time.Hour,
-		Synthesis: "template", Render: listRender})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.MarkDigestDelivered(ctx, d.ID, testNow, 2); err != nil {
-		t.Fatal(err)
-	}
-	unmailed := saveOne(t, s, ada, "k2", true, finding("Never mailed", "y"))
-
-	if _, err := s.RequestCorrectionNotice(ctx, ada.ID, mailed, "web"); !errors.Is(err, ErrNotWithdrawn) {
-		t.Fatalf("before withdrawal: %v", err)
-	}
-	for _, id := range []int64{mailed, unmailed} {
-		if _, err := s.Withdraw(ctx, ada.ID, id, "web"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := s.RequestCorrectionNotice(ctx, bo.ID, mailed, "web"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("another person: %v", err)
-	}
-	if _, err := s.RequestCorrectionNotice(ctx, ada.ID, unmailed, "web"); !errors.Is(err, ErrNotEmailed) {
-		t.Fatalf("never mailed: %v", err)
-	}
-	cn, err := s.RequestCorrectionNotice(ctx, ada.ID, mailed, "web")
-	if err != nil || !cn.Queued || len(cn.Digests) != 1 || cn.Digests[0].ID != d.ID {
-		t.Fatalf("notice = %+v, %v", cn, err)
-	}
-	if cn, err := s.RequestCorrectionNotice(ctx, ada.ID, mailed, "mcp"); err != nil || cn.Queued {
-		t.Fatalf("second request = %+v, %v", cn, err)
-	}
-	var payload string
-	if err := s.DB.QueryRowContext(ctx, `SELECT payload FROM jobs WHERE kind = ?`, CorrectionJobKind).Scan(&payload); err != nil {
-		t.Fatal(err)
-	}
-	var p struct {
-		EntryID int64 `json:"entry_id"`
-	}
-	if err := json.Unmarshal([]byte(payload), &p); err != nil || p.EntryID != mailed {
-		t.Fatalf("payload %s: %v", payload, err)
-	}
-	if n := countRows(t, s, `SELECT COUNT(*) FROM audit WHERE action = 'entry.correction_notice'`); n != 1 {
-		t.Fatalf("%d notice audit rows", n)
-	}
-	if ds, err := s.CorrectionDigests(ctx, mailed); err != nil || len(ds) != 1 {
-		t.Fatalf("correction digests = %v, %v", ds, err)
 	}
 }
 

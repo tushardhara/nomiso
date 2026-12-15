@@ -21,10 +21,11 @@ func (e *env) now() time.Time {
 	return t
 }
 
-// PRD 10.5 step 5 on My page: withdrawing an entry from a digest already
-// emailed says the email cannot be recalled and offers the one-line notice;
-// only the author's press queues it, once; nobody else's press does.
-func TestWithdrawOffersCorrectionNotice(t *testing.T) {
+// My page after withdrawing an entry from a digest emailed before the
+// upgrade: it says the email cannot be recalled and offers no correction
+// notice; the old notice form, posted from a page loaded before the upgrade,
+// queues nothing (open-source PRD section 4).
+func TestWithdrawEmailedBeforeUpgrade(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	own := e.seed(e.ada, "a1", true, "Ada mailed finding")
@@ -44,32 +45,17 @@ func TestWithdrawOffersCorrectionNotice(t *testing.T) {
 		t.Fatalf("withdraw: %d %q", w.Code, w.Header().Get("Location"))
 	}
 	page := ada.do("GET", w.Header().Get("Location"), nil).Body.String()
-	if !strings.Contains(page, "Emails cannot be recalled") || !strings.Contains(page, fmt.Sprintf(`action="/entries/%d/correction"`, own)) {
-		t.Fatalf("no offer on My page: %s", page)
+	if !strings.Contains(page, "Emails cannot be recalled") || strings.Contains(page, "/correction") {
+		t.Fatalf("My page after the withdrawal: %s", page)
+	}
+	w = ada.post(fmt.Sprintf("/entries/%d/correction", own), nil)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != fmt.Sprintf("/?done=correction-retired&n=%d", own) {
+		t.Fatalf("old notice form: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if page := ada.do("GET", w.Header().Get("Location"), nil).Body.String(); !strings.Contains(page, "no longer emails correction notices") {
+		t.Fatalf("after the old form: %s", page)
 	}
 	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = ?`, store.CorrectionJobKind); n != 0 {
-		t.Fatal("a notice was queued unasked")
-	}
-
-	bo := e.signedIn(e.bo)
-	if w := bo.post(fmt.Sprintf("/entries/%d/correction", own), nil); w.Code != http.StatusNotFound {
-		t.Fatalf("bo asks for ada's notice: %d", w.Code)
-	}
-	for _, want := range []string{"correction-queued", "correction-already"} {
-		w := ada.post(fmt.Sprintf("/entries/%d/correction", own), nil)
-		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != fmt.Sprintf("/?done=%s&n=%d", want, own) {
-			t.Fatalf("notice: %d %q, want %s", w.Code, w.Header().Get("Location"), want)
-		}
-	}
-	if n := e.count(`SELECT COUNT(*) FROM jobs WHERE kind = ?`, store.CorrectionJobKind); n != 1 {
 		t.Fatalf("%d notice jobs", n)
-	}
-	// An entry never emailed has nothing to correct.
-	other := e.seed(e.ada, "a2", true, "Ada never mailed")
-	if w := ada.post(fmt.Sprintf("/entries/%d/withdraw", other), nil); w.Header().Get("Location") != fmt.Sprintf("/?done=withdrawn&n=%d", other) {
-		t.Fatalf("withdraw unmailed: %q", w.Header().Get("Location"))
-	}
-	if w := ada.post(fmt.Sprintf("/entries/%d/correction", other), nil); w.Header().Get("Location") != fmt.Sprintf("/?done=correction-none&n=%d", other) {
-		t.Fatalf("notice for unmailed: %q", w.Header().Get("Location"))
 	}
 }
