@@ -1,6 +1,8 @@
-# Backup and restore
+# Continuous backup with Litestream and R2
 
-**Status: prepared, not set up.** The R2 bucket, its tokens and Litestream on a server all wait on the user's go-ahead (`docs/prompts/M1-M3.md`, constraint 9). The timed restore into a fresh server has **not been performed** yet. PRD 11.5 requires one before M1 is accepted and again before the trial.
+This page is the optional continuous backup: Litestream replicates the database to Cloudflare R2. The default backup needs no cloud account: `nomisod admin backup` and `restore` ([backup-restore.md](backup-restore.md)). The `deploy/nomisod` kit ([DEPLOY.md](DEPLOY.md)) runs Litestream.
+
+**Status.** Checked locally with a file replica in place of R2 ([What has been tested](#what-has-been-tested)). Nothing here has run against R2 in this repository's tests. No timed restore drill is recorded yet.
 
 **This repo is public.** This file uses placeholders only: `<ACCOUNT_ID>`, `<BUCKET>`, `example.com`. Real values go into the server's environment and nowhere else.
 
@@ -10,7 +12,7 @@ What PRD 10.6 and 11.5 ask for, and how this setup meets it:
 |---|---|
 | Litestream copies the SQLite file to Cloudflare R2 all the time | [`deploy/litestream/litestream.yml`](../deploy/litestream/litestream.yml), one R2 replica |
 | Backups are kept 30 days | `snapshot.retention: 720h`. An R2 lifecycle rule on the same prefix catches files R2 says it deleted but kept (step 3) |
-| A restore into a fresh server is performed and timed | [The restore drill](#restore-drill-into-a-fresh-server) below. It waits on the user |
+| A restore into a fresh server is performed and timed | [The restore drill](#restore-drill-into-a-fresh-server) below. Not performed yet |
 
 Checked locally with `make backup-test`, on a file replica in place of R2 (see [What has been tested](#what-has-been-tested)). Nothing here has run against R2 yet.
 
@@ -18,7 +20,7 @@ Checked locally with `make backup-test`, on a file replica in place of R2 (see [
 
 - **What Litestream does.** It watches the database's write-ahead log and copies each change to the bucket about once a second. Once a day it uploads a full snapshot. It deletes snapshots older than 30 days, together with the change files that belong to them.
 - **What can be lost.** Replication runs behind the writes. If the server dies suddenly, about the last second of writes can be lost. On a clean stop, Litestream syncs everything that is left before it exits ([tips](https://litestream.io/tips/)).
-- **The app's side.** `nomisod` opens SQLite the way Litestream's tips ask: WAL mode, `busy_timeout` 5000, `synchronous` NORMAL, foreign keys on (`internal/store/store.go`). There is one difference. The tips recommend `PRAGMA wal_autocheckpoint = 0`, and `nomisod` leaves SQLite's default on. The tips say that when the app checkpoints between Litestream's own checkpoints under heavy load, Litestream "takes a fresh full snapshot to ensure consistency". With three people writing, that is rare and costs one extra snapshot. Leaving it on keeps the WAL bounded when `nomisod` runs without Litestream, as it does in development.
+- **The app's side.** `nomisod` opens SQLite the way Litestream's tips ask: WAL mode, `busy_timeout` 5000, `synchronous` NORMAL, foreign keys on (`internal/store/store.go`). There is one difference. The tips recommend `PRAGMA wal_autocheckpoint = 0`, and `nomisod` leaves SQLite's default on. The tips say that when the app checkpoints between Litestream's own checkpoints under heavy load, Litestream "takes a fresh full snapshot to ensure consistency". With a small team writing, that is rare and costs one extra snapshot. Leaving it on keeps the WAL bounded when `nomisod` runs without Litestream, as it does in development.
 
 ### Litestream runs `nomisod` (the start command)
 
@@ -29,7 +31,7 @@ litestream replicate -config /etc/nomiso/litestream.yml -restore-if-db-not-exist
   -exec "nomisod -listen 127.0.0.1:8080 -db /var/lib/nomiso/nomiso.db"
 ```
 
-The paths are examples. The deploy kit ([`docs/DEPLOY.md`](DEPLOY.md), PR 13) runs this command as the container's entrypoint, so `exec:` is left out of `litestream.yml` on purpose.
+The paths are examples. The deploy kit ([`docs/DEPLOY.md`](DEPLOY.md)) runs this command as the container's entrypoint, so `exec:` is left out of `litestream.yml` on purpose.
 
 Why this and not two separate services:
 
@@ -50,9 +52,7 @@ Rules that follow from this:
 - **Never let two servers replicate to the same bucket path at once.** This matters most during a drill (below).
 - `nomisod admin` runs as its own short command against the same file while the service runs. Litestream picks up its writes; `make backup-test` does exactly this.
 
-## One-time setup (the user)
-
-Each step needs the user's go-ahead.
+## One-time setup
 
 ### 1. Create the bucket
 
@@ -124,7 +124,7 @@ The messages are from Litestream v0.5.20, run locally.
 
 ### 6. First start and first check
 
-1. Start the service (PR 13).
+1. Start the service ([DEPLOY.md](DEPLOY.md), step 8).
 2. In the log, look for `replicating to` with the bucket, path `nomiso` and the endpoint. Then look for no `sync error` lines.
 3. Run the [health checks](#check-that-replication-is-healthy).
 4. Run the [restore check](#restore-check-on-the-live-server).
@@ -159,25 +159,26 @@ Passing looks like this:
 - Litestream logs `post-restore integrity check passed`.
 - The first `sqlite3` prints `ok` and nothing else.
 - The second prints nothing. An error here means the search index is out of step.
-- `person list` shows every founder.
+- `person list` shows everyone on the team.
 
 The restored copy holds everyone's data. Delete it when you're done, as the last line does.
 
 ## Restore drill into a fresh server
 
-PRD 11.5: "A restore from backup into a fresh server is performed and timed before M1 is accepted, and again before the trial." **This waits on the user.** The live server keeps running throughout.
+A backup is proven only by a restore. Do a timed restore into a fresh server before you rely on the backups, and again after any change to Litestream or its config. The live server keeps running throughout.
+
+For a local backup file, the drill is [Restore into a clean instance](backup-restore.md#restore-into-a-clean-instance). The steps below restore from R2, then hand the file to `nomisod admin restore`, which runs the same checks as a local restore.
 
 **You need:**
 - a fresh, empty Linux server, the smallest size will do;
 - the `nomisod` binary of the version the live server runs;
 - Litestream v0.5.20;
-- `sqlite3` with FTS5. Check with `sqlite3 :memory: 'CREATE VIRTUAL TABLE t USING fts5(x);'`, which prints nothing if FTS5 is there;
 - the **Restore drill** token (Object Read only) from step 2.
 
 **Safety rules for the drill:**
 - Use the **read-only** token on the drill server, never the replication token. Then nothing on the drill server can change the backups.
 - **Never run `litestream replicate` on the drill server.** Run `nomisod` directly.
-- **Don't set `RESEND_API_KEY` on the drill server**, so a restored `nomisod` can't send mail to the founders.
+- **Set `NOMISO_MAIL_PROVIDER=disabled` on the drill server**, and no mail key or password, so a restored `nomisod` cannot email the team ([mail.md](mail.md)).
 - The restored database holds all the team's data. Destroy the drill server when you're done.
 
 **Two times to record:**
@@ -188,24 +189,21 @@ Steps:
 
 1. Log in to the fresh server and start a clock.
 2. Install Litestream v0.5.20 (don't enable its service). Copy over `nomisod`, and `litestream.yml` as `/etc/nomiso/litestream.yml`.
-3. Set the environment from step 4, using the read-only token's keys. Make sure the directory of `NOMISO_DB` is empty. If you repeat a drill on the same machine, first delete `nomiso.db`, `nomiso.db-wal`, `nomiso.db-shm` and the `.nomiso.db-litestream` directory. Litestream refuses to restore over an existing file ("output path already exists … Use -force to overwrite").
-4. Restore, timed:
+3. Set the environment from step 4, using the read-only token's keys, and `NOMISO_MAIL_PROVIDER=disabled`. Make sure the directory of `NOMISO_DB` is empty. If you repeat a drill on the same machine, first delete `nomiso.db`, `nomiso.db-wal`, `nomiso.db-shm`, `nomiso.db.restore-failed` and the `.nomiso.db-litestream` directory.
+4. Restore from R2 to a separate file, timed:
 
    ```sh
-   time litestream restore -config /etc/nomiso/litestream.yml -integrity-check full "$NOMISO_DB"
+   time litestream restore -config /etc/nomiso/litestream.yml -integrity-check full -o /tmp/from-r2.db "$NOMISO_DB"
    ```
 
-   With no `-o`, it restores to the configured path ([restore](https://litestream.io/reference/restore/)).
-5. Check the copy:
+5. Put it in place and check it:
 
    ```sh
-   sqlite3 "$NOMISO_DB" "PRAGMA integrity_check; PRAGMA foreign_key_check;"
-   sqlite3 "$NOMISO_DB" "INSERT INTO entries_fts (entries_fts, rank) VALUES ('integrity-check', 1);"
-   sqlite3 "$NOMISO_DB" "SELECT status, count(*) FROM entries GROUP BY status;"
-   nomisod admin -db "$NOMISO_DB" person list
+   nomisod admin restore -from /tmp/from-r2.db -db "$NOMISO_DB"
+   rm /tmp/from-r2.db
    ```
 
-   Run the same `SELECT` and `person list` on the live server. The counts should match, apart from writes made in the last seconds.
+   `restore` checks the copy (SQLite `integrity_check` and `foreign_key_check`, the search index against the entries, a schema version this binary knows), applies any newer migrations and prints the counts: people, entries by status, threads and links. If a check fails, it leaves `nomiso.db.restore-failed`, and `nomisod` will not start until that is resolved ([backup-restore.md](backup-restore.md#the-restore-failed-marker)). Compare the counts with `nomisod admin -db "$NOMISO_DB" person list` and the entry counts on the live server; they should match, apart from writes made in the last seconds.
 6. Start `nomisod` on the copy, without Litestream, and check it answers:
 
    ```sh
@@ -215,6 +213,8 @@ Steps:
 
    Stop the clock.
 7. Stop `nomisod`. Record the result in the log below: date, versions, database size and both times, with no host names. Then destroy the drill server.
+
+Steps 4 and 5 replaced the earlier `sqlite3` checks on 15 Dec 2026. `nomisod admin restore` on a file written by `litestream restore` has not been run yet; the first drill is its test.
 
 ### Restore drill log
 
@@ -226,10 +226,19 @@ Steps:
 
 1. If the old server can still be reached, stop its service, so that only one server replicates to the bucket.
 2. Set up a new server as in steps 4 and 5, with the **replication** token. Don't run `nomisod` or `nomisod admin` yet: either one creates an empty database (see [the start command](#litestream-runs-nomisod-the-start-command)).
-3. Restore and check, as in drill steps 4 and 5. The restore must succeed and the checks must pass before you go on.
+3. Restore to the configured path and check the result. The restore must succeed and the checks must pass before you go on:
+
+   ```sh
+   litestream restore -config /etc/nomiso/litestream.yml -integrity-check full "$NOMISO_DB"
+   sqlite3 "$NOMISO_DB" "PRAGMA integrity_check; PRAGMA foreign_key_check;"
+   sqlite3 "$NOMISO_DB" "INSERT INTO entries_fts (entries_fts, rank) VALUES ('integrity-check', 1);"
+   nomisod admin -db "$NOMISO_DB" person list
+   ```
+
+   With no `-o`, Litestream restores to the configured path ([restore](https://litestream.io/reference/restore/)); it refuses to write over an existing file. This direct restore is the path `make backup-test` covers with a local file replica ([What has been tested](#what-has-been-tested)); the drill's `nomisod admin restore` step is not used here, as it has not been run with Litestream yet. If you keep local backups too ([backup-restore.md](backup-restore.md)), the newest local file is the other way back.
    - If `restore` fails with `no matching backup files available`, stop. The bucket name or endpoint is wrong. The start command would treat that bucket as a first start ("no backup found, starting fresh") and begin with an empty database.
 4. Start the service. It finds the restored file and replicates from there.
-5. Point DNS at the new server (PR 13), then run the [health checks](#check-that-replication-is-healthy).
+5. Point DNS at the new server ([DEPLOY.md](DEPLOY.md), step 10), then run the [health checks](#check-that-replication-is-healthy).
 
 ## Restore an earlier point
 
@@ -266,8 +275,7 @@ On 10 Dec 2026, on a Mac with Litestream v0.5.20 (Homebrew tap from [install on 
 
 **Not tested:**
 - Anything against R2: the endpoint, the tokens, the lifecycle rule, the delete issue, and restore speed over the network.
-- The service definition (PR 13).
-- The drill itself.
+- The drill itself, including `nomisod admin restore` on a file from `litestream restore`.
 
 ## Sources
 

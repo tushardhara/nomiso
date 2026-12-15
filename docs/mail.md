@@ -1,6 +1,6 @@
 # Mail
 
-nomisod sends email for sign-in codes only (invitations will follow). Sign-in always needs the emailed code or link, so without working mail nobody can sign in.
+nomisod sends email for sign-in codes and invitations only. It sends no digest or meeting email. Sign-in always needs the emailed code or link, so without working mail nobody can sign in.
 
 `NOMISO_MAIL_PROVIDER` chooses how mail goes out. Settings are checked at start-up: a provider that is missing a setting it needs stops nomisod, with an error that names the variable. The start-up log says which provider was chosen. It never shows a key, a password or a message body.
 

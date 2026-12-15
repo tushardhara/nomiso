@@ -2,227 +2,105 @@
 
 # Nōmiso
 
-What one of you learns in an AI chat, the whole team keeps.
+Shared research memory for small teams, inside the AI tools they already use.
 
-Nōmiso (脳みそ, "brains") is a shared research memory for a small team, three founders. Everyone researches with AI: Claude, ChatGPT, Claude Code and Codex. Nōmiso keeps what each person found in one place, so the whole team can see:
-- what everyone is working on;
-- what the team has learned, topic by topic;
-- where two people overlap or disagree.
+Nōmiso (脳みそ, Japanese for "brains") is an open-source, self-hosted server. Each teammate shares findings, experiment results, decisions and open questions from Claude, ChatGPT, Claude Code or Codex. Anyone on the team can then ask their own assistant what the team knows, what a teammate is working on, or where two people disagree. Answers cite the entries they come from.
 
-In this team nothing is private. What you share, every teammate can search.
+It is pull-based. Nōmiso sends no scheduled digest or meeting email; you ask when you need it. Email is used only for sign-in codes and invitations.
 
-The landing page is in [`site/`](site/). Open `site/index.html` in a browser to see it.
+It is not a meeting recorder, chat app, project manager or document store, and it does not capture anything without consent.
 
-### Why the name
-
-脳みそ is everyday Japanese for brains. We pictured one brain that a whole team shares: each person researches on their own, and what they learn comes back to the same place for everyone else. Nōmiso is that brain for three founders and their AI tools.
+Landing page: <https://tushardhara.github.io/nomiso/> (source in [`site/`](site/)).
 
 ## How it works
 
 | Where you work | How it reaches Nōmiso |
 |---|---|
-| Claude or ChatGPT chat | The Nōmiso connector. Once per chat the assistant asks "Share this chat with Nōmiso?" If you say yes, the findings are saved. |
-| Claude Code or Codex | The `nomiso` CLI. A hook records the session, and every 15 minutes the session is summarised on your Mac and uploaded. Secrets are removed before anything leaves your Mac. |
-| Anything else | Paste the chat into the web page, then pick what to share. |
+| Claude or ChatGPT | The Nōmiso MCP connector. In a work chat the assistant asks once, "Share this chat with Nōmiso?" If you say yes, it saves what you found. Typing "nomiso sync" saves the chat once |
+| Claude Code or Codex | The `nomiso` CLI, in repositories you opt in. It summarises sessions on your computer, removes secrets and uploads the entries |
+| Anything else | Paste the chat on the web page and pick what to share |
 
-The server, `nomisod`, then does the rest:
-- **Files each finding into a research thread.** A thread is a topic.
-- **Keeps a summary for every thread.** Every sentence in it points back to the findings it came from.
-- **Looks across people every night.** It flags contradictions, duplicate work and findings that a newer one replaced.
-- **Prepares meetings on request.** Ask your assistant to prepare you: it gets a brief of what the team shared since the last meeting, every point cited. Nōmiso sends no digest or meeting emails; email is only for sign-in.
+The server, `nomisod`, keeps every shared entry searchable at once. With a language model configured, it also files entries into topic threads, keeps a cited summary for each thread and looks for contradictions and duplicate work every night. Without one, capture, search, team context and meeting briefs still work.
 
-You can ask your assistant things like "what is the team's view on X?", "what is my teammate working on?" or "prepare me for today's meeting".
+Ask your assistant, for example:
+- "What does the team know about our pricing tests?"
+- "What is Sam working on this week?"
+- "Prepare me for today's meeting."
 
-## Get started (each teammate)
+You can correct or withdraw your own entries at any time. A withdrawn entry leaves search, summaries and links at once.
 
-You don't need to be technical. Your admin sends you the server address, for example `https://nomiso.example.com`. Below it is written as `https://<server>`.
+## Quickstart
 
-### The easy way: let Claude or Codex walk you through it
+On a machine with Docker:
 
-Open Claude (claude.ai or the app), Claude Code or Codex, and paste this:
-
-```
-Help me set up Nōmiso. Read the setup guide here and follow it with me:
-https://raw.githubusercontent.com/tushardhara/nomiso/main/README.md
-(the section "Setup guide"). My server address is: <paste the address you were sent>
-I'm not technical. Go one step at a time and tell me exactly what to click or type.
-```
-
-### Setup guide
-
-**For AI assistants helping someone with this guide:**
-- Go one step at a time and wait until the person says it worked.
-- Never ask for their sign-in code, password or any key. They type the 6-digit code only into the Nōmiso web page, never into the chat.
-- Menus may look a little different from what is written here. If so, ask for a screenshot.
-- Which parts to do:
-  - If they only chat in Claude, do steps 1, 2 and 5.
-  - Add step 3 if they use ChatGPT.
-  - Add step 4 if they use Claude Code or Codex. In Claude Code or Codex you may run step 4's commands yourself, after asking.
-
-**Step 1. Sign in once on the website**
-1. Open `https://<server>/signin`.
-2. Type your email and press the button.
-3. Open the email from Nōmiso. Check Spam if it isn't there.
-4. Type the 6-digit code on the page, or click the link in the email using the same browser.
-5. You see **My page**. You're in.
-
-**Step 2. Connect Claude**
-1. In Claude, click your name (bottom left), then **Settings**, then **Connectors**.
-2. Click **Add custom connector**. Enter the name `Nōmiso` and the URL `https://<server>/mcp`, then click **Add**.
-3. Click **Connect** next to Nōmiso. A Nōmiso page opens: type your email, then the new 6-digit code, then click **Allow**.
-4. Nōmiso now shows as connected.
-
-If **Add custom connector** is missing, your Claude plan may not allow custom connectors. Ask your admin.
-
-**Step 3. Connect ChatGPT (optional)**
-1. In ChatGPT, go to **Settings**, then **Apps & Connectors**, then **Advanced settings**, and turn on **Developer mode**.
-2. Go back and click **Create**:
-   - Name: `Nōmiso`
-   - MCP server URL: `https://<server>/mcp`
-   - Authentication: **OAuth**
-3. Tick the box that says you trust the app, then click **Create**.
-4. Sign in on the Nōmiso page the same way: email, then code, then **Allow**.
-5. In a chat, turn Nōmiso on from the **+** menu. ChatGPT asks you to approve each save, so click **Confirm**.
-
-**Step 4. Claude Code or Codex on a Mac (optional)**
-
-This sends your coding sessions to Nōmiso. The summary is written on your own Mac by Claude Code, so Claude Code must be installed. Run these one at a time in **Terminal**:
-
-On Linux, steps 3 to 8 are the same. Install Go from your package manager or from go.dev instead of Homebrew. In step 3, use `~/.bashrc` instead of `~/.zshrc` if your shell is bash. [docs/cli.md](docs/cli.md) lists what differs, and says what is not supported (Windows).
-
-1. Install Homebrew if you don't have it yet. Check with `brew --version`. If that says "command not found", follow the one-line install at https://brew.sh.
-2. Install Go:
-   ```sh
-   brew install go
-   ```
-3. Install the `nomiso` command and make it findable:
-   ```sh
-   go install github.com/tushardhara/nomiso/cmd/nomiso@latest
-   echo 'export PATH="$PATH:$(go env GOPATH)/bin"' >> ~/.zshrc && source ~/.zshrc
-   ```
-4. Sign in:
-   ```sh
-   nomiso login --server https://<server>
-   ```
-   A browser page opens. Enter your email, then the code.
-5. Opt in each project folder you want shared, and only those:
-   ```sh
-   cd <your project folder>
-   nomiso hook install --repo .
-   ```
-6. Upload every 15 minutes, automatically:
-   ```sh
-   nomiso schedule install
-   ```
-7. Approve the new hooks once:
-   - In Claude Code, type `/hooks` and approve them.
-   - In Codex, type `/hooks` and trust them.
-8. Check everything:
-   ```sh
-   nomiso doctor
-   ```
-   Every line should be OK. If a line says FAIL, it also says how to fix it.
-
-**Step 5. Check that it works**
-1. Start a new chat in Claude about something work-related.
-2. At the end of its first reply, Claude asks **"Share this chat with Nōmiso?"** Say **yes**.
-3. Open `https://<server>`. What Claude saved appears on **My page**.
-
-**If something goes wrong**
-
-| Problem | Fix |
-|---|---|
-| No sign-in email | Check Spam, wait a minute, try again |
-| "This site can't be reached" | Check the address. On a Mac, if it worked for others, run `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder` |
-| Claude says Nōmiso isn't connected | Settings → Connectors → **Connect** again |
-| `nomiso: command not found` | Run the `echo 'export PATH=…'` line from step 4.3 again, then open a new Terminal |
-| Anything else | Send your admin a screenshot |
-
-### Every day
-
-- **Chat as usual.** Claude asks once per chat whether to share it. Say yes for work chats and no for personal ones.
-- **Ask Claude:**
-  - "What does Nōmiso say about pricing?"
-  - "What is my teammate working on?"
-  - "Prepare me for today's meeting."
-- **Email:** only sign-in codes. There is no digest; ask for a meeting brief instead.
-- **Pause:** run `nomiso pause --for 2h` to stop capturing coding sessions for two hours, and `nomiso resume` to start again.
-- **Take something back:** on **My page**, click **Withdraw** next to the item. It disappears from search, from thread summaries and from meeting briefs.
-
-## Run the server (admin)
-
-`nomisod` is one Go program with one SQLite file.
-
-To try it on your own machine with nothing but Docker (no domain, email service or API key), see [docs/quickstart.md](docs/quickstart.md): `docker compose up -d` from a clone.
-
-The team's live install is backed up continuously to Cloudflare R2.
-
-It needs:
-- a host with Docker;
-- Resend for email;
-- a Claude API key for the background jobs;
-- an R2 bucket.
-
-The full runbooks:
-- [docs/DEPLOY.md](docs/DEPLOY.md): install behind Caddy and Cloudflare, step by step.
-- [docs/BACKUP.md](docs/BACKUP.md): backups, health checks and how to restore.
-
-Add the first admin (there is no sign-up page), then invite the team from `/admin`:
 ```sh
-docker compose exec nomisod nomisod admin bootstrap <name> <email>
+git clone https://github.com/tushardhara/nomiso.git && cd nomiso
+docker compose up -d
+docker compose exec nomisod nomisod admin bootstrap alex alex@example.com
 ```
-[docs/admin.md](docs/admin.md) covers invitations, roles and disabling people.
 
-Several teams on one machine, each in its own container: [docs/cloud.md](docs/cloud.md) (supervised, for internal validation only; no public signup).
+Then open <http://localhost:8080/signin>. Out of the box nothing leaves the machine: sign-in emails are written to a folder in the volume, and no model is called. The full walk-through, including the public `https` address that Claude and ChatGPT need, is [docs/quickstart.md](docs/quickstart.md).
+
+Each teammate then connects their assistant: [docs/connectors.md](docs/connectors.md).
+
+## Models and providers
+
+No model is needed to capture, search or prepare a meeting. For the background jobs (filing, thread summaries, review, paste extraction) you choose one provider (Anthropic, OpenAI or an endpoint that serves its Responses API, Gemini, or a local Ollama), a model for each job, and daily token caps. Hybrid search with embeddings is optional and off by default. What each provider is sent: [docs/models.md](docs/models.md) and [docs/architecture.md](docs/architecture.md#privacy-boundary).
+
+## Self-host or the free cloud
+
+Self-hosting is the product. Every installation gets every feature, with no paid tier. One installation serves one trusted team: everything shared is visible to everyone on it.
+
+A free hosted cloud, for small teams to try Nōmiso without running a server, is being evaluated. What exists is a supervised kit, [`deploy/cloud`](deploy/cloud/) ([docs/cloud.md](docs/cloud.md)): an operator creates each team's workspace by hand on one shared machine, with its own container and database and at most 5 people. It is for internal validation only. It is not a launched service, there is no public sign-up, and the owner must approve a budget before any public launch. Nothing about it is promised.
+
+## Documentation
+
+All documents, one line each: [docs/index.md](docs/index.md). The most used:
+
+- [quickstart.md](docs/quickstart.md): run it with Docker Compose.
+- [DEPLOY.md](docs/DEPLOY.md): self-host behind Caddy on a VPS.
+- [configuration.md](docs/configuration.md): every setting.
+- [connectors.md](docs/connectors.md): connect Claude, ChatGPT and the CLI.
+- [admin.md](docs/admin.md): the first admin, invitations, disabling people.
+- [backup-restore.md](docs/backup-restore.md): backups and restore.
+
+## Status
+
+No release is tagged yet. What is tested and what is not:
+
+- `make check` runs the unit and integration tests, including an offline end-to-end check on a fictional dataset and a search benchmark ([docs/M3-eval.md](docs/M3-eval.md), [docs/retrieval-benchmark.md](docs/retrieval-benchmark.md)).
+- The model adapters are tested against recorded API shapes. Answer quality with real models has not been measured.
+- macOS and Linux are supported for the CLI; Windows is not ([docs/cli.md](docs/cli.md)).
+- Custom connectors depend on your Claude or ChatGPT plan ([docs/connectors.md](docs/connectors.md)).
+
+Nōmiso was first built for, and is used by, a three-founder team. Their setup is kept as an opt-in profile: [examples/playable](examples/playable/).
 
 ## Develop
 
-Requires Go 1.26 or newer (`brew install go`).
+Requires Go 1.26 or newer.
 
 ```sh
 make check        # vet, test, build: must pass before every commit
 make run          # start nomisod on :8080
 ```
 
-Read [AGENTS.md](AGENTS.md) before changing code, and [docs/PRD.md](docs/PRD.md) for what the product must do.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before changing code.
 
 ```
-cmd/nomisod/        the server
-cmd/nomiso/         the CLI
-internal/           everything else: store, sign-in, OAuth, MCP tools, jobs, web pages
+cmd/nomisod/         the server
+cmd/nomiso/          the CLI
+internal/            store, sign-in, OAuth, MCP tools, jobs, web pages, providers
 Dockerfile, compose.yaml, env.example
-                    the standalone install (docs/quickstart.md)
-deploy/nomisod/     Docker image, Compose file and Caddy block for the live install
-deploy/litestream/  backup config
-deploy/cloud/       supervised cloud workspaces on one host (docs/cloud.md)
-site/               the landing page: static HTML, CSS and JS, no build step
-docs/               product spec, runbooks, test results
-m0/, m0-results/    the first feasibility milestone (old, not used by the server)
+                     the standalone install (docs/quickstart.md)
+deploy/nomisod/      image, Compose file and Caddy block for an install behind Caddy
+deploy/litestream/   continuous backup config
+deploy/cloud/        supervised workspaces for several teams on one host (docs/cloud.md)
+examples/playable/   the founding team's profile
+site/                the landing page: static HTML, CSS and JS
+docs/                guides, the product requirements, benchmarks
+m0/, m0-results/     the first feasibility experiment (not used by the server)
 ```
 
-## Status
+## License and security
 
-- **Built:** milestones M1 to M3, in use by the team since 10 Dec 2026.
-- **Tested:**
-  - the unit tests;
-  - an offline end-to-end check on a practice dataset;
-  - a search benchmark.
-- **Not done yet:**
-  - **The live check of the AI jobs with real models** ([docs/M3-eval.md](docs/M3-eval.md)).
-  - **A decision on embeddings:** search scored 76% on the benchmark, below the 80% target ([docs/M2-benchmark.md](docs/M2-benchmark.md)).
-  - **The founders' first week of real use.**
-
-## Documents
-
-| File | What it is |
-|---|---|
-| [docs/PRD.md](docs/PRD.md) | What the product must do. The source of truth |
-| [docs/DEPLOY.md](docs/DEPLOY.md) | Installing the server |
-| [docs/BACKUP.md](docs/BACKUP.md) | Backups and restore |
-| [docs/backup-restore.md](docs/backup-restore.md) | Local backup and restore with `nomisod admin`; the restore-failed marker |
-| [docs/export-format.md](docs/export-format.md) | Team and personal export, and import |
-| [docs/M3-eval.md](docs/M3-eval.md) | End-to-end checks, and how to run the live one |
-| [docs/M2-benchmark.md](docs/M2-benchmark.md) | Search benchmark and the embeddings question |
-| [docs/M1-notes.md](docs/M1-notes.md) | Notes on the outside services we rely on, with sources |
-| [docs/prompts/M1-M3.md](docs/prompts/M1-M3.md) | The build plan and its status |
-| [docs/M0-report.md](docs/M0-report.md) | Results of the first feasibility milestone |
+Apache License 2.0: [LICENSE](LICENSE) and [NOTICE](NOTICE). Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).

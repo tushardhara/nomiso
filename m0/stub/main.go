@@ -2,8 +2,8 @@
 // sync_research and search_brain over dummy in-memory data, and a minimal
 // OAuth 2.1 authorization server in front of it.
 //
-// M0 throwaway: never imported by cmd/ or internal/. See docs/M0-notes.md
-// and docs/prompts/M0.md.
+// M0 throwaway: never imported by cmd/ or internal/. See docs/archive/M0-notes.md
+// and docs/archive/prompts/M0.md.
 package main
 
 import (

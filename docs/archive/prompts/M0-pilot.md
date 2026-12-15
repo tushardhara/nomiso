@@ -1,10 +1,10 @@
 # Prompt: walk me through the M0 solo pilot
 
-You are working in the `nomiso` repository on branch `m0-stub`. Read `AGENTS.md`, `docs/M0-runbook.md`, `docs/HOSTING.md`, `deploy/vps/README.md` and `m0/stub/README.md` first.
+You are working in the `nomiso` repository on branch `m0-stub`. Read `AGENTS.md`, `docs/archive/M0-runbook.md`, `docs/HOSTING.md`, `deploy/vps/README.md` and `m0/stub/README.md` first.
 
 The stub is hosted on a fixed address (`docs/HOSTING.md`). The host's values are in `~/nomiso-private/` on my Mac, outside the repo. **This repo is public:** never write the address, the server or anything from `~/nomiso-private/` into a file, commit or PR. The quick tunnel is only the fallback.
 
-**The whole pilot was done on 9 Dec 2026, on the hosted stub** (Claude, ChatGPT, Codex and Claude Code hooks; see `m0-results/checklist.md` and `docs/M0-report.md`). Use this prompt again only to re-run it, for example after a stub restart or a new Codex version.
+**The whole pilot was done on 9 Dec 2026, on the hosted stub** (Claude, ChatGPT, Codex and Claude Code hooks; see `m0-results/checklist.md` and `docs/archive/M0-report.md`). Use this prompt again only to re-run it, for example after a stub restart or a new Codex version.
 
 ## Goal
 

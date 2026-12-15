@@ -22,7 +22,7 @@ Test date: 9 Dec 2026 (Tushar's solo pilot; Akshay and Akhil not run yet)  ·  C
 | 12 | Claude Code Stop hook: stdin fields, transcript readable | Supported | Yes: fields as documented plus `last_assistant_message`. Transcript readable, and it already held the final reply | `m0-results/hooks.md` (4 Stop events, 2.1.332, 9 Dec 2026) |
 | 13 | Claude Code SessionEnd hook: transcript readable | Bug reports say it can be missing | Yes: `reason: other` for `-p`, `prompt_input_exit` for an interactive `/exit`. Transcript readable both times | `m0-results/hooks.md` (2 SessionEnd events, 9 Dec 2026) |
 | 14 | Codex hooks: config format, stdin fields, transcript readable | Supported, fields unconfirmed | Yes in a plain clone (0.171.0): `Stop` fires at once with the transcript readable; `SessionEnd` (`reason: other`) came under a minute after `/exit`, which only disconnects. In the linked worktree the repo hooks did not load; the docs say a worktree reads them from the main checkout | `m0-results/hooks.md` |
-| 15 | Go MCP SDK: Streamable HTTP, tool annotations, auth helpers | Unverified | Yes (v1.9.1). Resource-server auth helpers only, no authorization server | `docs/M0-notes.md` §1, `go doc` on v1.9.1, 9 Dec 2026 |
+| 15 | Go MCP SDK: Streamable HTTP, tool annotations, auth helpers | Unverified | Yes (v1.9.1). Resource-server auth helpers only, no authorization server | `docs/archive/M0-notes.md` §1, `go doc` on v1.9.1, 9 Dec 2026 |
 | 16 | modernc.org/sqlite: FTS5 available | Unverified | Yes (v1.64.0) | `m0/fts5/fts5_test.go` passes in `make check`, 9 Dec 2026 |
 
 ## Sync reliability (10 requests each)
@@ -56,4 +56,4 @@ Proceed to M1 if every founder has at least one route that works at least 8 time
 | Akshay | | |
 | Akhil | | |
 
-Decision: gate not evaluated yet (needs all three founders). Tushar decided on 9 Dec 2026 to proceed to M1 to M3 and run the founder tests later; see `docs/M0-report.md`, Recommendation.
+Decision: gate not evaluated yet (needs all three founders). Tushar decided on 9 Dec 2026 to proceed to M1 to M3 and run the founder tests later; see `docs/archive/M0-report.md`, Recommendation.

@@ -12,30 +12,32 @@ import (
 	"testing"
 )
 
-// env.example lists only variables nomisod reads (or Compose, for the
-// image tag), with no values.
+// env.example and examples/playable/env.example list only variables
+// nomisod reads (or Compose, for the image tag), with no values.
 func TestStandaloneEnvExample(t *testing.T) {
 	vars := readVariables(t)
 	if !strings.Contains(read(t, filepath.Join(root, "compose.yaml")), "${NOMISO_VERSION:-") {
 		t.Error("compose.yaml no longer reads NOMISO_VERSION; update env.example and this test")
 	}
 	vars["NOMISO_VERSION"] = "compose.yaml"
-	n := 0
-	for _, line := range strings.Split(read(t, filepath.Join(root, "env.example")), "\n") {
-		m := exampleLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
+	for _, name := range []string{"env.example", "examples/playable/env.example"} {
+		n := 0
+		for _, line := range strings.Split(read(t, filepath.Join(root, name)), "\n") {
+			m := exampleLine.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			n++
+			if _, ok := vars[m[2]]; !ok {
+				t.Errorf("%s lists %s, which nothing reads", name, m[2])
+			}
+			if m[3] != "" {
+				t.Errorf("%s: %s has a value; examples stay empty", name, m[2])
+			}
 		}
-		n++
-		if _, ok := vars[m[2]]; !ok {
-			t.Errorf("env.example lists %s, which nothing reads", m[2])
+		if n == 0 {
+			t.Fatalf("%s lists no variables; the scan is broken", name)
 		}
-		if m[3] != "" {
-			t.Errorf("env.example: %s has a value; examples stay empty", m[2])
-		}
-	}
-	if n == 0 {
-		t.Fatal("env.example lists no variables; the scan is broken")
 	}
 }
 

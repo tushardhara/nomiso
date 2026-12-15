@@ -42,7 +42,7 @@ Scans run on the whole history (222 commits, all refs). Findings are summarised 
 - **trufflehog** (`--only-verified`): 0 verified secrets.
 - **Private infrastructure:** every host value kept outside the repo by the owner (server, origin, host names, proxy paths, bucket and endpoint, sending address) was searched for in the tree and in every commit's patch. The only matches are generic words (a file name, a temp-dir prefix, the word "playable" in a test that checks the fictional dataset uses no real names). No host name, IP address, account id, operational path or real email address is in the tree or history.
 - **Emails:** only `example.com`/`example.test` style addresses, test fixtures and Resend's public test sender.
-- **Internal data:** the founders' first names appear in the M0-era documents (`docs/M0-*.md`, `docs/prompts/M0-*.md`, `docs/DEPLOY.md`, `deploy/vps/`) and in the throwaway `m0/` stub. They are not secrets; the docs PR archives the M0 material and the public docs stop naming people.
+- **Internal data:** the founders' first names appear in the M0-era documents (now in `docs/archive/`, plus `docs/prompts/M0-no-typing.md`, which a migration cites, `docs/HOSTING.md` and `deploy/vps/`) and in the throwaway `m0/` stub. They are not secrets. The docs PR archived the M0 material and took the names out of `docs/DEPLOY.md`; the guides do not name people.
 - **History rewriting:** not needed on this evidence. Any rewrite remains an owner decision.
 - `bin/` holds local build outputs and videos but is git-ignored; nothing there is tracked.
 

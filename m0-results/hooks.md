@@ -82,7 +82,7 @@ Probe: `scripts/hook-probe.sh`, installed by `.claude/settings.json` and `.codex
 **Why nothing more was tried:**
 - `--trust` would write project trust into the user's global `~/.codex/config.toml`.
 - A per-run trust override with `--dangerously-bypass-hook-trust` was refused by the agent's permission policy.
-- Trusting the project and then the hooks is a person's step. It is step 1 of `docs/M0-runbook.md`.
+- Trusting the project and then the hooks is a person's step. It is step 1 of `docs/archive/M0-runbook.md`.
 
 ### Interactive run by hand (9 Dec 2026, 22:39 local)
 

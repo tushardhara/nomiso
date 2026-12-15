@@ -56,7 +56,7 @@ Anyone who is not an admin gets "404 page not found" at `/admin`.
 
 ## Limit of people
 
-`NOMISO_MAX_PEOPLE` (empty: no limit; the hosted cloud sets 5, see
+`NOMISO_MAX_PEOPLE` (empty: no limit; the cloud kit sets 5, see
 [cloud.md](cloud.md)) caps the people enabled at once, invitations not yet
 used included. `bootstrap`, `person add`, an invitation at `/admin` and
 enabling someone again are refused at the limit with a message saying so.
@@ -79,10 +79,6 @@ An invitation:
 An admin can send at most 20 invitations an hour, counting first invitations
 and repeats. The sign-in limits apply as for everyone: 5 code emails an hour
 per address, a daily limit on wrong codes, and a server-wide hourly cap.
-
-Until they first sign in, invited people get no digest or correction emails,
-and the digest's capture status leaves them out: they have not yet shown that
-they own the address.
 
 If the invitation email cannot be sent (for example, email is not
 configured), the person is still added as invited and the page says so. Fix

@@ -114,7 +114,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		JSONResponse: true,
 		// The SDK's own DNS-rebinding check refuses any request that reaches
 		// a loopback address with a non-loopback Host, which is exactly what
-		// a reverse proxy on the same machine sends (docs/M0-notes.md
+		// a reverse proxy on the same machine sends (docs/archive/M0-notes.md
 		// section 1). guard does the job instead, by name.
 		DisableLocalhostProtection: true,
 		MaxRequestBodyBytes:        maxRequestBytes,

@@ -47,7 +47,7 @@ const (
 
 // Scopes. offline_access is listed in the authorization server metadata:
 // Claude appends it when listed, and ChatGPT may lose access without it
-// (docs/M0-notes.md sections 2 and 3).
+// (docs/archive/M0-notes.md sections 2 and 3).
 var (
 	resourceScopes = []string{"read", "write"}
 	serverScopes   = []string{"offline_access", "read", "write"}
