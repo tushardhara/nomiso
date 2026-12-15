@@ -71,11 +71,11 @@ Run `docker compose up -d` to apply changes to `.env`. Then follow [Get started]
 
    ```sh
    docker compose stop
-   docker compose cp nomisod:/data ./nomiso-backup
+   docker compose cp nomisod:/data ./nomiso-data-copy
    docker compose start
    ```
 
-   If `nomiso-backup` holds a `nomiso.db-wal` file, the server did not stop cleanly. Start and stop it once more, then copy again.
+   If `nomiso-data-copy` holds a `nomiso.db-wal` file, the server did not stop cleanly. Start and stop it once more, then copy again.
 
 2. Move to the new version:
    - release image: set `NOMISO_VERSION` in `.env` to the new release, then run `docker compose pull`;
@@ -89,7 +89,7 @@ There is no downgrade. To go back, set the old version and restore the backup:
 docker compose stop
 docker compose run --rm --no-deps -T --entrypoint sh nomisod \
   -c 'rm -f /data/nomiso.db /data/nomiso.db-wal /data/nomiso.db-shm && cat > /data/nomiso.db' \
-  < nomiso-backup/nomiso.db
+  < nomiso-data-copy/nomiso.db
 docker compose start
 ```
 
