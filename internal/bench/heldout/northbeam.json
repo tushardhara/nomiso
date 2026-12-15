@@ -1,0 +1,805 @@
+{
+  "team": "northbeam",
+  "split": "heldout",
+  "domain": "Northbeam builds small autonomous carts for warehouse picking and is running pilots with two customer warehouses, Oak and Birch.",
+  "authors": [
+    "mira",
+    "teo",
+    "sana"
+  ],
+  "threads": [
+    {
+      "slug": "charging-schedule",
+      "title": "Robot charging schedule",
+      "objective": "When and how long each cart sits on a dock so batteries last a full shift without starving pick routes."
+    },
+    {
+      "slug": "narrow-aisle-paths",
+      "title": "Path planning in narrow aisles",
+      "objective": "Getting carts through tight racking rows without replanning loops, deadlocks or scraping racks."
+    },
+    {
+      "slug": "emergency-stop",
+      "title": "Emergency stop and safety",
+      "objective": "How carts stop for people and hazards: the e-stop circuit, scanner fields and stopping distances."
+    },
+    {
+      "slug": "pilot-results",
+      "title": "Customer pilot results",
+      "objective": "Measured outcomes and customer feedback from the Oak and Birch warehouse pilots."
+    },
+    {
+      "slug": "ota-updates",
+      "title": "Firmware over-the-air updates",
+      "objective": "Shipping new firmware to carts over warehouse Wi-Fi safely, with rollback when an image is bad."
+    },
+    {
+      "slug": "customer-billing",
+      "title": "Billing model for customers",
+      "objective": "What we charge customers for carts: per-pick fees, monthly plans, overage and seasonal pricing."
+    }
+  ],
+  "entries": [
+    {
+      "key": "e-01",
+      "author": "teo",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Carts hit 20% battery about 2.5 h into a shift",
+      "body": "At Oak, carts on continuous pick routes reach 20% state of charge roughly 2.5 hours after shift start. Below 20% the drive motors derate and pick rate drops about 15% before the cart finally heads to a dock.",
+      "thread": "charging-schedule",
+      "status": "shared"
+    },
+    {
+      "key": "e-02",
+      "author": "mira",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "Opportunity charging in idle gaps instead of full cycles",
+      "body": "We will top carts up for 8-10 minutes whenever they sit idle near a dock, rather than running one full 0-100% charge cycle at shift end. Bench run on 6 packs: opportunity charging kept every cart above 35% through an 8 h shift.",
+      "thread": "charging-schedule",
+      "status": "shared"
+    },
+    {
+      "key": "e-03",
+      "author": "sana",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Staggered dock slots at Birch",
+      "body": "Ran a staggered dock schedule at Birch: no more than 3 of 12 carts on a charger at once. Peak-hour throughput held at 94% of the no-charging baseline, versus 81% when carts queued for docks freely.",
+      "thread": "charging-schedule",
+      "status": "shared"
+    },
+    {
+      "key": "e-04",
+      "author": "sana",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Do shallow charge cycles shorten pack life?",
+      "body": "The cell supplier's sales engineer says our LFP packs are fine with shallow 20-80% cycles, but nobody has shown us the datasheet curve. Need cycle-life numbers for 20-80% versus 0-100% before we lock the dock rota.",
+      "thread": "charging-schedule",
+      "status": "shared"
+    },
+    {
+      "key": "e-05",
+      "author": "mira",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "A per-pick fee tracks customer value",
+      "body": "Charging customers a fee per completed pick, rather than a flat rate per cart, would follow the value they actually get. The risk is our revenue dips in slow weeks, so we may need a monthly minimum.",
+      "thread": "customer-billing",
+      "status": "shared"
+    },
+    {
+      "key": "e-06",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Oak finance wants the same amount every billing cycle",
+      "body": "Oak's ops director says their finance team cannot approve variable per-pick invoices; they budget a fixed monthly amount per site. A plan with an overage rate above an agreed pick volume would be acceptable.",
+      "thread": "customer-billing",
+      "status": "shared"
+    },
+    {
+      "key": "e-07",
+      "author": "teo",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Proposed price: monthly plan per cart plus overage",
+      "body": "$1,900 per cart per month covers up to 40,000 picks; picks beyond that are billed at $0.03 each. Idle carts still count toward the plan.",
+      "thread": "customer-billing",
+      "status": "shared"
+    },
+    {
+      "key": "e-08",
+      "author": "mira",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Should peak-season hours cost more?",
+      "body": "Both pilot sites run double shifts in November and December. Do we bill a higher hourly rate during peak, or keep rates flat and absorb the extra wear?",
+      "thread": "customer-billing",
+      "status": "shared"
+    },
+    {
+      "key": "e-09",
+      "author": "teo",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Planner hugs the centreline in 1.1 m aisles",
+      "body": "In Birch's 1.1 m aisles the costmap inflates the racks so far that the only valid path runs down the centreline with about 6 cm spare each side. Carts stop and replan roughly every 12 m.",
+      "thread": "narrow-aisle-paths",
+      "status": "shared"
+    },
+    {
+      "key": "e-10",
+      "author": "sana",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Inflation radius 0.30 -> 0.22 m",
+      "body": "Shrinking the costmap inflation radius to 0.22 m cut replans per aisle from 4.1 to 0.6, in simulation and on 3 real carts. No contact events in 900 aisle passes.",
+      "thread": "narrow-aisle-paths",
+      "status": "shared"
+    },
+    {
+      "key": "e-11",
+      "author": "mira",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "One-way traffic in aisles under 1.4 m",
+      "body": "Two carts cannot pass each other below 1.4 m, so the fleet manager now assigns a direction to every narrow aisle and routes around. Deadlocks at aisle ends at Oak went from 9 per shift to zero.",
+      "thread": "narrow-aisle-paths",
+      "status": "shared"
+    },
+    {
+      "key": "e-12",
+      "author": "teo",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Dead ends: back out instead of turning?",
+      "body": "Turn-in-place needs ~1.3 m. Reversing along the recorded path may be quicker and avoids rack scrapes. Rear sensing is weaker though.",
+      "thread": "narrow-aisle-paths",
+      "status": "shared"
+    },
+    {
+      "key": "e-13",
+      "author": "mira",
+      "kind": "decision",
+      "evidence": "external_claim",
+      "title": "Hardware e-stop opens the motor contactor",
+      "body": "The red button on each cart cuts motor power through the contactor directly; the controller only reads its state. Our safety consultant said a software-only stop would not pass either customer's site safety review.",
+      "thread": "emergency-stop",
+      "status": "shared"
+    },
+    {
+      "key": "e-14",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Stopping distance 0.42 m loaded at 1.5 m/s",
+      "body": "Measured on the Birch floor with a 60 kg payload: 0.42 m from button press to standstill at 1.5 m/s, 0.31 m empty. A wet patch added about 0.1 m.",
+      "thread": "emergency-stop",
+      "status": "shared"
+    },
+    {
+      "key": "e-15",
+      "author": "teo",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Picker stepping out at a rack end",
+      "body": "The front scanner sees only about 30 cm past the end of a rack. Someone stepping out at a corner is already inside the protective field before the cart can react. Slower corner speed, or a side-facing sensor?",
+      "thread": "emergency-stop",
+      "status": "shared"
+    },
+    {
+      "key": "e-16",
+      "author": "teo",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Protective field that grows with speed",
+      "body": "Scaled the scanner's protective field with speed: 0.5 m at walking pace, 1.2 m at top speed. In 40 staged walk-outs the cart stopped short every time; nuisance stops rose from 2 to 5 per hour.",
+      "thread": "emergency-stop",
+      "status": "shared"
+    },
+    {
+      "key": "e-17",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Oak productivity up 31% by week 6",
+      "body": "With 8 carts, Oak's pickers averaged 142 picks an hour each against a 108 baseline. Most of the gain is less walking back to the pack stations.",
+      "thread": "pilot-results",
+      "status": "shared"
+    },
+    {
+      "key": "e-18",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Birch shift leads: parked carts block forklift lanes",
+      "body": "Birch's shift leads say carts waiting at aisle mouths slow the forklifts during replenishment. They will only extend the pilot if we move the parking spots.",
+      "thread": "pilot-results",
+      "status": "shared"
+    },
+    {
+      "key": "e-19",
+      "author": "teo",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "A/B week at Birch, zone 3 vs zone 4",
+      "body": "Zone 3 ran with carts, zone 4 without, for one week. Mis-picks 0.4% vs 0.9%; distance walked per picker fell from 11.2 km to 6.8 km per shift.",
+      "thread": "pilot-results",
+      "status": "shared"
+    },
+    {
+      "key": "e-20",
+      "author": "mira",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Is the Oak gain a novelty effect?",
+      "body": "The assistant pointed out that early gains in floor trials often fade once staff get used to new kit. We should wait for weeks 7-10 before quoting the Oak number to Birch or anyone else.",
+      "thread": "pilot-results",
+      "status": "shared"
+    },
+    {
+      "key": "e-21",
+      "author": "teo",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "Two firmware slots with automatic rollback",
+      "body": "Each cart keeps two firmware slots. A new image boots once on trial; if its health check fails within 5 minutes the bootloader falls back to the old slot. Forced 50 bad boots on the bench: 50 clean rollbacks.",
+      "thread": "ota-updates",
+      "status": "shared"
+    },
+    {
+      "key": "e-22",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Wi-Fi drops in Oak's cold zone kill downloads",
+      "body": "Carts in Oak's chilled aisles lose the access point for up to 90 s. Three 40 MB images failed mid-transfer last week and the updater restarted from zero each time.",
+      "thread": "ota-updates",
+      "status": "shared"
+    },
+    {
+      "key": "e-23",
+      "author": "sana",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Resumable chunked image downloads",
+      "body": "Split images into 1 MB chunks, each with its own checksum. After a dropout the cart resumes from the last good chunk. Full update time at Oak fell from 26 to 9 minutes.",
+      "thread": "ota-updates",
+      "status": "shared"
+    },
+    {
+      "key": "e-24",
+      "author": "mira",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Only flash carts while they are docked",
+      "body": "Pushing firmware to a cart mid-route risks a reboot in the middle of an aisle. Installing only while a cart sits on its dock would avoid that and guarantee power during flashing.",
+      "thread": "ota-updates",
+      "status": "shared"
+    },
+    {
+      "key": "e-25",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Need a second field technician by March",
+      "body": "One tech covering two pilot sites means every visit costs a full day of travel. A second hire based near Birch would roughly halve response time.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-26",
+      "author": "teo",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Is a trade fair booth worth it?",
+      "body": "The assistant suggested a booth at a regional logistics fair: about $6k for three days. Unclear whether warehouse buyers actually walk those floors.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-27",
+      "author": "sana",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Charge per hour of cart use, higher rate at peak",
+      "body": "Draft idea: bill customers for every hour a cart is active, charging a higher hourly rate at peak and nothing for idle time on the dock.",
+      "thread": "customer-billing",
+      "status": "draft"
+    },
+    {
+      "key": "e-28",
+      "author": "teo",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Fleet-wide e-stop from the supervisor tablet",
+      "body": "Draft: let shift supervisors stop every cart at once from the fleet tablet. Need to measure Wi-Fi latency before this goes anywhere.",
+      "thread": "emergency-stop",
+      "status": "draft"
+    },
+    {
+      "key": "e-29",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Oak picks per labour hour up 45% at week 4",
+      "body": "Oak pickers hit 157 picks per labour hour in week 4, up 45% on the baseline.",
+      "thread": "pilot-results",
+      "status": "withdrawn"
+    },
+    {
+      "key": "e-30",
+      "author": "teo",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "If a firmware update fails, reflash the cart from USB",
+      "body": "When a firmware update fails on a cart, the field technician reflashes it from USB on site. One firmware slot keeps flash usage low.",
+      "thread": "ota-updates",
+      "status": "withdrawn"
+    }
+  ],
+  "placements": [
+    {
+      "key": "p-01",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Charge rate falls off above 80%, so stop there during peak hours",
+      "body": "Dock logs show the charge rate dropping from 15 A to under 5 A once a pack passes 80%. Cutting sessions at 80% during peak hours frees the dock for the next cart in the schedule.",
+      "thread": "charging-schedule",
+      "tags": [
+        "keyword",
+        "collision"
+      ]
+    },
+    {
+      "key": "p-02",
+      "author": "teo",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Do the long cycles overnight when carts sit idle",
+      "body": "Most carts are idle between 22:00 and 05:00, which is also when the site pays its off-peak electricity rate. Schedule full cycles then and keep daytime to short top-ups, so more carts are on the floor per hour when demand is highest.",
+      "thread": "charging-schedule",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-03",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Batteries are down to a fifth a couple of hours in",
+      "body": "Teo saw the carts at Oak running on about a fifth of their battery two and a half hours after the shift begins, and they get noticeably sluggish from there until they go and plug in.",
+      "thread": "charging-schedule",
+      "tags": [
+        "duplicate",
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-04",
+      "author": "sana",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Short top-ups did not last the shift at Birch",
+      "body": "Repeated the 8-10 minute idle top-up routine at Birch for a full week. On 3 of 5 days at least two carts fell below 20% before the 8 h shift ended, so short opportunity charging alone does not carry the fleet through a shift.",
+      "thread": "charging-schedule",
+      "tags": [
+        "contradiction"
+      ]
+    },
+    {
+      "key": "p-05",
+      "author": "teo",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Lower rate for idle carts",
+      "body": "When a cart sits idle on its dock for most of a shift, the customer feels they are paying for nothing. A reduced rate for idle hours, totted up each billing cycle, could take the sting out of that.",
+      "thread": "customer-billing",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-06",
+      "author": "sana",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Peak-season surcharge of 15% per cart-hour",
+      "body": "Charge 15% extra per cart-hour during each customer's peak season, scheduled from the November-December dates they give us up front.",
+      "thread": "customer-billing",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-07",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "What Oak's accountants will sign off on",
+      "body": "Their money people need the invoice to be the same figure every month; anything that swings with volume gets sent back. A ceiling with extra fees once they go past it is fine by them.",
+      "thread": "customer-billing",
+      "tags": [
+        "duplicate",
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-08",
+      "author": "teo",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Options for structuring customer pricing",
+      "body": "It may be worth noting that there are several possible ways to structure pricing for the carts, and each has trade-offs that are worth considering carefully:\n- **Tiered monthly plans**: customers could choose a small, medium or large plan based on expected pick volume, which may give their finance teams the predictability they tend to prefer.\n- **Usage-based charges**: charging per pick or per cart-hour could arguably align cost with value, although invoices would vary from month to month.\n- **Hybrid approach**: a base monthly fee with an overage rate above a set number of picks might potentially capture the benefits of both.\n\nIt might also be helpful to think about whether idle carts during off-peak periods should count toward the plan, and how the billing cycle lines up with each customer's own budgeting calendar. Ultimately, the right choice will likely depend on what both pilot customers are comfortable approving.",
+      "thread": "customer-billing",
+      "tags": [
+        "noisy",
+        "collision"
+      ]
+    },
+    {
+      "key": "p-09",
+      "author": "sana",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Set inflation radius from mapped aisle width",
+      "body": "Instead of one global inflation radius, derive it from the mapped aisle width: 0.22 m below 1.2 m, 0.30 m elsewhere. Replans should stay low in narrow aisles without carts hugging racks in wide ones.",
+      "thread": "narrow-aisle-paths",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-10",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Carts dither between close-set shelving",
+      "body": "Pickers say the carts stutter, pause and rethink their route every few metres wherever the shelving rows are packed close together.",
+      "thread": "narrow-aisle-paths",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-11",
+      "author": "teo",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Two carts nose to nose in aisle 14, both stopped",
+      "body": "At Birch two carts entered aisle 14 from opposite ends, stopped a metre apart and neither would back up; a picker had to push one out. The one-way rule had not been applied to aisles added in the last map update.",
+      "thread": "narrow-aisle-paths",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-12",
+      "author": "teo",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Loaded stopping distance is nearer 0.6 m",
+      "body": "Re-measured on Oak's polished concrete: with 60 kg on board at 1.5 m/s the cart needs 0.58-0.61 m to come to rest after the button press, well above the 0.42 m we have been quoting.",
+      "thread": "emergency-stop",
+      "tags": [
+        "contradiction"
+      ]
+    },
+    {
+      "key": "p-13",
+      "author": "sana",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Crawl past every shelf end",
+      "body": "Anyone walking out from behind the end of a shelving unit only becomes visible to the cart at the last instant. Dropping to a crawl whenever it passes a shelf end might be the simplest way to keep people from being hit.",
+      "thread": "emergency-stop",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-14",
+      "author": "mira",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Thoughts on e-stop button design and checks",
+      "body": "It is generally a good idea, when thinking about emergency stopping for autonomous carts, to consider a number of overlapping factors:\n- **Button placement**: it may be worth making sure the e-stop button can be reached from both sides of the cart, since a picker might not always be standing at the front.\n- **Visibility**: a bright red mushroom-head button on a yellow background is often considered best practice, as it can be found quickly under stress.\n- **Testing**: it could be useful to test each button at the start of every shift and log the result, so that a stuck or broken button is noticed early.\n- **Restart behaviour**: arguably the cart should not move again on its own after the button is released, and someone should confirm it is safe first.\n\nOf course, these are just suggestions, and the relevant industrial-truck safety standard and each customer's site rules should probably be checked before anything is finalised.",
+      "thread": "emergency-stop",
+      "tags": [
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-15",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Oak week 8: 139 picks per labour hour",
+      "body": "Week 8 from Oak: 139 picks per labour hour, slightly down from 142 in week 6 but still well above the 108 baseline.",
+      "thread": "pilot-results",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-16",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Birch says carts freed two picker positions",
+      "body": "Birch's shift lead estimates their 12 carts let the day shift cover the same volume with two fewer pickers, and that is the figure their finance team will look at when the pilot ends.",
+      "thread": "pilot-results",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-17",
+      "author": "teo",
+      "kind": "finding",
+      "evidence": "ai_suggestion",
+      "title": "Summary of the Birch pilot so far",
+      "body": "Here is a brief summary of how the Birch pilot appears to be going so far, based on the notes shared by the team. It may be worth noting that some of these figures are early:\n- **Productivity**: the zone that used carts seems to have seen fewer mis-picks and noticeably less walking per picker, which is generally an encouraging sign.\n- **Staff feedback**: pickers reportedly like not pushing heavy trolleys, although a few mentioned the carts can feel slow when they are waiting for one to arrive.\n- **Operational friction**: shift leads have raised concerns about where carts park, as this may interfere with forklift traffic during replenishment.\n\nOverall, it could be argued that the pilot is broadly positive, but it might be sensible to gather a few more weeks of data and address the parking issue before drawing firm conclusions or using these numbers with other customers.",
+      "thread": "pilot-results",
+      "tags": [
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-18",
+      "author": "teo",
+      "kind": "decision",
+      "evidence": "ai_suggestion",
+      "title": "Refuse unsigned firmware images",
+      "body": "The updater should reject any firmware image that is not signed by our release process; per-chunk checksums only catch corruption, not tampering.",
+      "thread": "ota-updates",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-19",
+      "author": "sana",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Gate flashing on dock and battery above 50%",
+      "body": "A cart that loses power mid-flash can brick. Only start an install when the cart is on a dock with at least 50% battery, and have the fleet manager keep it there until the new image passes its health check.",
+      "thread": "ota-updates",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-20",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Installs now pick up where they left off",
+      "body": "New builds now arrive in small verified pieces, so when a cart loses the network in the cold aisles it carries on from the last good piece instead of starting over. At Oak that took a full install from about 26 minutes to 9.",
+      "thread": "ota-updates",
+      "tags": [
+        "duplicate",
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-21",
+      "author": "sana",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Staged rollout plan for new firmware",
+      "body": "When rolling out new firmware to a fleet of carts, it may be helpful to consider a staged approach rather than updating everything at once. A few possible steps might include:\n- **Canary group**: update one or two carts first, perhaps at the site with the most reliable Wi-Fi, and watch them for a shift.\n- **Gradual expansion**: if nothing unusual is observed, the update could then be extended to roughly a quarter of the fleet, and so on.\n- **Clear stop conditions**: it would probably be wise to define in advance which errors, such as failed health checks or unexpected reboots, should pause the rollout.\n- **Customer communication**: it might also be courteous to let each warehouse know when updates are scheduled, so that staff are not surprised.\n\nNaturally, the exact percentages and wait times are just a starting point and would likely need tuning as the team gains experience with over-the-air releases.",
+      "thread": "ota-updates",
+      "tags": [
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-22",
+      "author": "mira",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Office power bill doubled; ask landlord for a separate meter",
+      "body": "Our office electricity bill went from $410 to $830 a month since the battery bench started running overnight. Worth asking the landlord whether the workshop can have its own meter and rate.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-23",
+      "author": "mira",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Fundraising: investors asked about unit economics, not pick rates",
+      "body": "Two investors at last week's meetings asked for gross margin per cart and monthly churn before anything else. Our path to the next round should lead with those numbers in the planning deck.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-24",
+      "author": "teo",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Workshop first-aid kit and extinguisher",
+      "body": "Workshop safety: we have no first-aid kit and the extinguisher by the soldering bench expired in August. Both need replacing before the insurer visits.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-25",
+      "author": "sana",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Shell colour options from the plastics moulder",
+      "body": "The moulder can do cart shells in orange or grey at no extra cost; custom colours add 3 weeks. The tooling order has to be placed by the end of the month to hold that price.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-26",
+      "author": "sana",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Interview loop for the embedded firmware hire",
+      "body": "Take-home on a small bootloader exercise, then a two-hour pairing session. Two candidates so far; teo runs the second round.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-01",
+      "text": "inflation radius replans per aisle",
+      "entries": [
+        "e-10"
+      ],
+      "thread": "narrow-aisle-paths",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-02",
+      "text": "why do the robots keep pausing to rethink their route between tight shelves?",
+      "entries": [
+        "e-09",
+        "e-10"
+      ],
+      "thread": "narrow-aisle-paths",
+      "tags": [
+        "paraphrase",
+        "near-neighbour"
+      ]
+    },
+    {
+      "id": "q-03",
+      "text": "do we charge a higher hourly rate at peak?",
+      "entries": [
+        "e-08"
+      ],
+      "thread": "customer-billing",
+      "tags": [
+        "trap",
+        "collision"
+      ]
+    },
+    {
+      "id": "q-04",
+      "text": "how much did picks per labour hour go up at oak?",
+      "entries": [
+        "e-17"
+      ],
+      "thread": "pilot-results",
+      "tags": [
+        "trap",
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-05",
+      "text": "what happens when a firmware update fails on a cart?",
+      "entries": [
+        "e-21"
+      ],
+      "thread": "ota-updates",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-06",
+      "text": "how much room does a robot with a full tote need to halt in an emergency?",
+      "entries": [
+        "e-14"
+      ],
+      "thread": "emergency-stop",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-07",
+      "text": "best charging plan so carts aren't idle at peak",
+      "entries": [
+        "e-02",
+        "e-03"
+      ],
+      "thread": "charging-schedule",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "id": "q-08",
+      "text": "should carts only take new firmware while sitting on a dock?",
+      "entries": [
+        "e-24"
+      ],
+      "thread": "ota-updates",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "id": "q-09",
+      "text": "what will the oak accountants sign off on paying?",
+      "entries": [
+        "e-06"
+      ],
+      "thread": "customer-billing",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-10",
+      "text": "one-way traffic deadlocks at aisle ends",
+      "entries": [
+        "e-11"
+      ],
+      "thread": "narrow-aisle-paths",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-11",
+      "text": "did the robots cut down how far staff walk each day?",
+      "entries": [
+        "e-19",
+        "e-17"
+      ],
+      "thread": "pilot-results",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-12",
+      "text": "per-pick fee or flat rate per cart?",
+      "entries": [
+        "e-05",
+        "e-07",
+        "e-06"
+      ],
+      "thread": "customer-billing",
+      "tags": [
+        "keyword"
+      ]
+    }
+  ]
+}

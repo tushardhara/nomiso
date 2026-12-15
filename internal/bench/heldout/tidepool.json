@@ -1,0 +1,688 @@
+{
+  "team": "tidepool",
+  "split": "heldout",
+  "domain": "Tidepool is a fictional language-learning app for adult learners, built by a small team split across Brazil, Spain and Germany.",
+  "authors": ["bruna", "lucia", "jonas"],
+  "threads": [
+    {
+      "slug": "spaced-repetition",
+      "title": "Spaced repetition review scheduling",
+      "objective": "Decide when each card comes back for review so learners keep their vocabulary with the fewest reviews."
+    },
+    {
+      "slug": "speech-recognition",
+      "title": "Speech recognition accuracy in pronunciation drills",
+      "objective": "Make the pronunciation checker accept correct speech from adult learners and still flag real mistakes."
+    },
+    {
+      "slug": "tutor-marketplace",
+      "title": "Tutor marketplace",
+      "objective": "Grow a pool of good tutors and match each learner to one that fits their level, hours and goal."
+    },
+    {
+      "slug": "pricing-experiment",
+      "title": "Subscription pricing experiment",
+      "objective": "Find the monthly and annual prices that maximise paid conversion and first-year revenue per learner."
+    },
+    {
+      "slug": "course-localisation",
+      "title": "Course content localisation",
+      "objective": "Adapt course text, examples and audio to each learner's base language and region without losing teaching quality."
+    },
+    {
+      "slug": "winback",
+      "title": "Retention emails and win-back",
+      "objective": "Bring back learners who stopped practising, with emails and push messages that do not feel like spam."
+    }
+  ],
+  "entries": [
+    {
+      "key": "e-01",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Fixed 1-3-7-21 day ladder over-reviews easy cards",
+      "body": "Across 41k cards in the October cohort, 58% of reviews at the 7-day step were answered correctly in under 2 seconds. The fixed ladder spends roughly a third of review time on words learners already know.",
+      "thread": "spaced-repetition",
+      "status": "shared"
+    },
+    {
+      "key": "e-02",
+      "author": "bruna",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Per-card interval model vs fixed ladder, 4-week test",
+      "body": "Arm B fits a forgetting curve to each card from answer speed and lapses. After 4 weeks, surprise-quiz recall was 86% vs 84% on the fixed ladder, with 27% fewer reviews per learner per day. Keeping the model.",
+      "thread": "spaced-repetition",
+      "status": "shared"
+    },
+    {
+      "key": "e-03",
+      "author": "lucia",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Un fallo después de una pausa larga no debería reiniciar la tarjeta",
+      "body": "Cuando alguien vuelve tras dos semanas sin practicar, cada fallo devuelve la tarjeta al intervalo de un día y la persona se ahoga en repasos. Propuesta del asistente: si el fallo llega después de una ausencia, reducir el intervalo a la mitad en vez de reiniciarlo.",
+      "thread": "spaced-repetition",
+      "status": "shared"
+    },
+    {
+      "key": "e-04",
+      "author": "jonas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Cap daily reviews at 150 and spread the overflow",
+      "body": "Decided: nobody sees more than 150 due cards in one day. Overdue cards beyond the cap are spread over the next 3 days, oldest first. Learners facing 400+ due cards after a break were quitting mid-session.",
+      "thread": "spaced-repetition",
+      "status": "shared"
+    },
+    {
+      "key": "e-05",
+      "author": "lucia",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Recognizer rejects 19% of correct answers from Portuguese speakers learning German",
+      "body": "Native German speakers reading the same prompts were rejected 4% of the time. Learners whose first language is Portuguese, on answers a teacher marked as right, were rejected 19% of the time, mostly on final -en and the ch sound. That gap is what the complaints are about.",
+      "thread": "speech-recognition",
+      "status": "shared"
+    },
+    {
+      "key": "e-06",
+      "author": "jonas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Akzeptanzschwelle der Aussprachebewertung von 0,72 auf 0,65 gesenkt",
+      "body": "Falsche Ablehnungen sind von 19 % auf 11 % gefallen, aber jetzt rutschen auch 9 % echte Fehler durch (vorher 3 %). Für Anfänger vertretbar, für Fortgeschrittene eher nicht. Vorschlag: Schwelle je nach Niveau.",
+      "thread": "speech-recognition",
+      "status": "shared"
+    },
+    {
+      "key": "e-07",
+      "author": "bruna",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Can the mic drills work offline?",
+      "body": "Several learners practise on the train and lose signal halfway through a drill. Could a smaller recognizer run on the phone, and how much accuracy would we give up?",
+      "thread": "speech-recognition",
+      "status": "shared"
+    },
+    {
+      "key": "e-08",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Vendor says background noise is the main error source",
+      "body": "The speech vendor's support team says most low scores in their logs come from background noise above 60 dB, not from pronunciation. We have not checked this against our own recordings.",
+      "thread": "speech-recognition",
+      "status": "shared"
+    },
+    {
+      "key": "e-09",
+      "author": "bruna",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Evening slots sell out, mornings sit empty",
+      "body": "In November 81% of booked lessons started between 18:00 and 22:00 learner time. Tutors list plenty of morning hours that nobody books. Supply is fine overall, just in the wrong hours.",
+      "thread": "tutor-marketplace",
+      "status": "shared"
+    },
+    {
+      "key": "e-10",
+      "author": "lucia",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Tutors keep 80% of the lesson fee",
+      "body": "We take a 20% commission on each booked lesson and pay tutors weekly. Tutors who teach more than 40 lessons a month drop to 15%.",
+      "thread": "tutor-marketplace",
+      "status": "shared"
+    },
+    {
+      "key": "e-11",
+      "author": "jonas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Half-price trial lesson raises second bookings",
+      "body": "Learners offered a 25-minute trial lesson at half price booked a second lesson 34% of the time, vs 22% for those who went straight to a full lesson. Tutor ratings did not change.",
+      "thread": "tutor-marketplace",
+      "status": "shared"
+    },
+    {
+      "key": "e-12",
+      "author": "bruna",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Como saber se o tutor combina com o aluno?",
+      "body": "Hoje a única métrica é a nota de 1 a 5 depois da aula, e quase todo mundo dá 5. Ideia do assistente: usar como sinal de compatibilidade a taxa de alunos que voltam a reservar com o mesmo tutor em 30 dias.",
+      "thread": "tutor-marketplace",
+      "status": "shared"
+    },
+    {
+      "key": "e-13",
+      "author": "lucia",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Annual plan price: 59 vs 79 after three weeks",
+      "body": "New sign-ups in their free week saw one of two annual prices. 59 turned 6.1% of them into payers, 79 turned 4.9%. Revenue per sign-up was about the same (3.60 vs 3.87), so 79 earns slightly more per head but brings fewer learners.",
+      "thread": "pricing-experiment",
+      "status": "shared"
+    },
+    {
+      "key": "e-14",
+      "author": "jonas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Monthly price shown first may anchor learners low",
+      "body": "The paywall lists monthly at 12.99 above the annual plan, so learners compare the annual price to one month, not twelve. Putting annual first with a per-month figure could lift annual share.",
+      "thread": "pricing-experiment",
+      "status": "shared"
+    },
+    {
+      "key": "e-15",
+      "author": "bruna",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "No regional price tiers in this test",
+      "body": "One price ladder in all markets for now. Purchasing-power tiers come after we have the base result, so the sample does not split six ways.",
+      "thread": "pricing-experiment",
+      "status": "shared"
+    },
+    {
+      "key": "e-16",
+      "author": "lucia",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Benchmark claim: annual is 60-70% of subscriptions in consumer learning apps",
+      "body": "A subscription analytics newsletter says annual plans make up 60-70% of paid subscriptions in consumer education apps. Ours is 41%. Source unverified, but it hints our annual offer is weak.",
+      "thread": "pricing-experiment",
+      "status": "shared"
+    },
+    {
+      "key": "e-17",
+      "author": "lucia",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Las frases de ejemplo traducidas suenan raras en español",
+      "body": "Revisé 200 frases del curso de alemán para hispanohablantes. En 46 la traducción es correcta pero nadie hablaría así, y en 12 el ejemplo cultural no tiene sentido aquí (festivos y comidas que no conocemos).",
+      "thread": "course-localisation",
+      "status": "shared"
+    },
+    {
+      "key": "e-18",
+      "author": "jonas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Grammar notes are written per base language, not translated",
+      "body": "Decided after reviewing the dative unit: grammar notes are written fresh for each base language by a native-speaker editor. Vocabulary lists and audio stay shared. Translated notes kept comparing to rules the learner's own language does not have.",
+      "thread": "course-localisation",
+      "status": "shared"
+    },
+    {
+      "key": "e-19",
+      "author": "bruna",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Machine draft plus one reviewer vs translating from scratch",
+      "body": "Unit 4 of the Italian course: a machine draft cleaned up by one reviewer took 9 hours; translating from scratch took 31. Two teachers comparing 40 screens blind could not tell them apart.",
+      "thread": "course-localisation",
+      "status": "shared"
+    },
+    {
+      "key": "e-20",
+      "author": "jonas",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Brauchen wir eigene Aufnahmen für die österreichische Variante?",
+      "body": "Lernende aus Österreich melden, dass einige Wörter im Kurs nur in Deutschland üblich sind, etwa Januar statt Jänner oder Tomate statt Paradeiser. Reicht ein Hinweis im Text, oder brauchen wir eigene Texte und Audioaufnahmen?",
+      "thread": "course-localisation",
+      "status": "shared"
+    },
+    {
+      "key": "e-21",
+      "author": "bruna",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Most churn follows a broken streak",
+      "body": "Of learners who took a break of 30+ days in Q3, 64% had broken a streak of 7+ days in the week before they went quiet. Losing the streak looks like the moment people give up.",
+      "thread": "winback",
+      "status": "shared"
+    },
+    {
+      "key": "e-22",
+      "author": "lucia",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Win-back email on day 3 vs day 7 of inactivity",
+      "body": "Sent the 'we saved your place' email either 3 or 7 days after the last session. Day 3: 11% came back within a week. Day 7: 6%. Unsubscribes were equal at 0.4%.",
+      "thread": "winback",
+      "status": "shared"
+    },
+    {
+      "key": "e-23",
+      "author": "jonas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "At most one reminder push a day, none after 21:00",
+      "body": "Daily reminder notifications are capped at one, sent at the learner's usual practice hour and never after 21:00 local time. Two a day doubled opt-outs in the pilot.",
+      "thread": "winback",
+      "status": "shared"
+    },
+    {
+      "key": "e-24",
+      "author": "bruna",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "A free streak freeze could stop the drop-off",
+      "body": "If a learner misses a day, spending a free streak freeze automatically might prevent the quitting we see right after a streak ends. Assistant's suggestion, not tested.",
+      "thread": "winback",
+      "status": "shared"
+    },
+    {
+      "key": "e-25",
+      "author": "jonas",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Who owns the store screenshot refresh?",
+      "body": "Store screenshots still show last year's lesson map. Nobody has it on their list.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-26",
+      "author": "lucia",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Store reviews mention battery drain in long sessions",
+      "body": "Five store reviews this month say the app drains the battery in sessions over 20 minutes. Not reproduced on our side yet.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-27",
+      "author": "lucia",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Bonus interval for cards answered fast",
+      "body": "Half-formed idea: if a card is answered correctly in under 2 seconds, multiply the next interval by 1.3. Need to check it against the per-card model first.",
+      "thread": "spaced-repetition",
+      "status": "draft"
+    },
+    {
+      "key": "e-28",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Trial conversion at the 59 annual price",
+      "body": "Trial conversion for the 59 annual price looks higher than for 79 so far. Numbers pending.",
+      "thread": "pricing-experiment",
+      "status": "draft"
+    },
+    {
+      "key": "e-29",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Final -en endings are recognised fine",
+      "body": "Checked 50 clips of learners saying words that end in -en; the recognizer scored them the same as native speakers. The accent gap must come from somewhere else.",
+      "thread": "speech-recognition",
+      "status": "withdrawn"
+    },
+    {
+      "key": "e-30",
+      "author": "lucia",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Share of churned learners who had broken a streak",
+      "body": "82% of churned learners had broken a streak in their last active week. Taken from the churn dashboard.",
+      "thread": "winback",
+      "status": "withdrawn"
+    }
+  ],
+  "placements": [
+    {
+      "key": "p-01",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Late reviews still recalled at twice the interval",
+      "body": "Cards reviewed late, at up to twice their scheduled interval, were still recalled 81% of the time across 12k reviews. The ladder's intervals look too short for most vocabulary.",
+      "thread": "spaced-repetition",
+      "tags": ["keyword"]
+    },
+    {
+      "key": "p-02",
+      "author": "lucia",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Returning learners should start with their most-forgotten words",
+      "body": "When someone comes back after two weeks away, the first session could show the 20 cards they have most likely forgotten instead of the whole overdue pile, so recall recovers before new words appear.",
+      "thread": "spaced-repetition",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-03",
+      "author": "bruna",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Should a streak-saving session reset the forgetting clock?",
+      "body": "A learner can keep a streak alive with a 30-second lesson that has no due cards in it. Right now the scheduler counts that day as practice; should the gap since the last real review keep counting instead?",
+      "thread": "spaced-repetition",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-04",
+      "author": "lucia",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Possible refinements to how review intervals grow",
+      "body": "It may be worth noting that, based on the review data discussed so far, there are a few potential refinements to how intervals grow that the team might want to consider:\n\n- **Maximum interval cap:** It could be beneficial to cap intervals at around 180 days, since very long gaps between reviews may lead to cards being forgotten entirely.\n- **Leech handling:** Cards that are failed many times might benefit from being flagged and shown with an extra example sentence, rather than simply being rescheduled again and again.\n- **Interval fuzz:** Adding a small random spread (for example plus or minus 5%) to each interval may help avoid many cards falling due on the same day.\n\nOf course, these are only suggestions and would likely need to be validated against the current per-card model before any changes are made. It is also possible that some of these effects are already partly handled by the existing scheduler.",
+      "thread": "spaced-repetition",
+      "tags": ["noisy"]
+    },
+    {
+      "key": "p-05",
+      "author": "bruna",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Laptop mics get lower marks for the same sentence",
+      "body": "Recorded the same five sentences on a phone, a headset and a laptop's built-in mic. The laptop takes scored 10-15 points lower every time, even when a native speaker read them.",
+      "thread": "speech-recognition",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-06",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Our own clips: background noise explains few low scores",
+      "body": "Measured room noise on 300 low-scoring clips. Only 14% were above 60 dB; most were quiet rooms with real vowel errors. The vendor's noise explanation does not hold for our learners.",
+      "thread": "speech-recognition",
+      "tags": ["contradiction"]
+    },
+    {
+      "key": "p-07",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Spracherkennung lehnt richtige Antworten portugiesischsprachiger Lernender ab",
+      "body": "Lernende mit Portugiesisch als Muttersprache werden bei korrekten Antworten fast fünfmal so oft abgelehnt wie deutsche Muttersprachler (19 % gegen 4 %), vor allem beim auslautenden -en und beim ch-Laut.",
+      "thread": "speech-recognition",
+      "tags": ["duplicate"]
+    },
+    {
+      "key": "p-08",
+      "author": "bruna",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Learners pick teachers by photo and price, not by level",
+      "body": "Watched 12 screen recordings of learners choosing a teacher. Most scrolled to the cheapest friendly-looking profile and never opened the level or speciality filters.",
+      "thread": "tutor-marketplace",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-09",
+      "author": "bruna",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Charge more for evening lessons",
+      "body": "Evening slots sell out while mornings sit empty. Tutors could set a peak-hour rate about 20% higher and a lower morning rate to move some bookings earlier in the day.",
+      "thread": "tutor-marketplace",
+      "tags": ["near-neighbour"]
+    },
+    {
+      "key": "p-10",
+      "author": "bruna",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Aulas à noite esgotam, as manhãs ficam vazias",
+      "body": "Em novembro, quase todas as aulas reservadas começaram entre 18h e 22h no horário do aluno. Os tutores oferecem muitas manhãs que ninguém reserva; o problema é o horário, não a quantidade de tutores.",
+      "thread": "tutor-marketplace",
+      "tags": ["duplicate"]
+    },
+    {
+      "key": "p-11",
+      "author": "jonas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Some thoughts on how tutors could be vetted before they join",
+      "body": "It might be helpful to think about a slightly more structured approach to vetting new tutors before they are listed. A few options that could be worth exploring:\n\n- **Short recorded sample lesson:** Applicants could upload a 5-minute sample lesson, which a team member or an experienced tutor would then review.\n- **Language check:** It may be sensible to verify the tutor's own level in the language they want to teach, perhaps with a brief conversation.\n- **Probation period:** New tutors could be shown to learners with a 'new' label for their first 10 lessons, and their ratings watched more closely during that time.\n\nIt is worth keeping in mind that every extra step may reduce the number of applicants, so there is likely a trade-off between quality and supply. Overall, a lighter version of this process might be a reasonable place to start.",
+      "thread": "tutor-marketplace",
+      "tags": ["noisy"]
+    },
+    {
+      "key": "p-12",
+      "author": "lucia",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Annual price test extended: 79 converts as well as 59",
+      "body": "Ran the annual price test two more weeks with twice the sample. 79 turned 5.8% of free-week sign-ups into payers and 59 turned 5.6%. The early lead for 59 was noise.",
+      "thread": "pricing-experiment",
+      "tags": ["contradiction"]
+    },
+    {
+      "key": "p-13",
+      "author": "bruna",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Adults won't commit a year's money up front",
+      "body": "In six interviews, four people said they would not pay for a whole year before finishing level one, whatever the discount. Three asked for a three-month option.",
+      "thread": "pricing-experiment",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-14",
+      "author": "jonas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Show the paywall in local currency",
+      "body": "Learners in Brazil and Mexico see the subscription price in euros. Showing it in their own currency might lift paid conversion by itself, without touching the price level we are testing.",
+      "thread": "pricing-experiment",
+      "tags": ["near-neighbour"]
+    },
+    {
+      "key": "p-15",
+      "author": "lucia",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "El curso de alemán para hispanohablantes usa español de España",
+      "body": "Las explicaciones y las frases de ejemplo usan 'vosotros' y palabras como 'ordenador' o 'móvil', que en México y Colombia suenan extrañas. Propongo revisar la traducción con una editora mexicana antes de lanzar allí.",
+      "thread": "course-localisation",
+      "tags": ["keyword"]
+    },
+    {
+      "key": "p-16",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Some dialogue scenes confuse testers in Korea",
+      "body": "A Korean tester did not get why the characters bring cake to the office on their own birthday. Scenes built on one country's habits need a short note or a different scene in each version.",
+      "thread": "course-localisation",
+      "tags": ["paraphrase"]
+    },
+    {
+      "key": "p-17",
+      "author": "lucia",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Record Austrian voices for the variant course",
+      "body": "For the Austrian variant we will record about 1,200 new clips with Austrian speakers, mostly words like Jänner and Paradeiser. Two studio days, plus an Austrian editor going over the texts.",
+      "thread": "course-localisation",
+      "tags": ["near-neighbour"]
+    },
+    {
+      "key": "p-18",
+      "author": "bruna",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Considerations for Brazilian vs European Portuguese course versions",
+      "body": "It may be worth considering whether the courses for Portuguese speakers should exist in two versions. Some points that might be relevant:\n\n- **Vocabulary differences:** Everyday words in the explanations (for example 'ônibus' vs 'autocarro', or 'trem' vs 'comboio') differ between Brazil and Portugal, which could make the text feel foreign to one group.\n- **Forms of address:** The way instructions address the learner differs between the two, and the wrong form might come across as either too formal or too casual.\n- **Cost:** Maintaining two full versions would probably roughly double the editing work, so a shared base text with a list of regional swaps could be a reasonable compromise.\n\nIt is, of course, difficult to say how much learners actually mind without asking them, so a small survey might be a sensible first step before committing to anything.",
+      "thread": "course-localisation",
+      "tags": ["noisy"]
+    },
+    {
+      "key": "p-19",
+      "author": "jonas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Reminder schedule for lapsed learners: 2, 5 and 12 days",
+      "body": "Instead of one email, lapsed learners got three reminders spaced 2, 5 and 12 days after their last session, borrowing the idea of growing review intervals. 14% came back within three weeks, vs 11% for the single day-3 email.",
+      "thread": "winback",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-20",
+      "author": "bruna",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Tell lapsed learners how much they still remember",
+      "body": "The email we send people who stopped could say roughly how much vocabulary they still remember after the gap, e.g. 'you still know about 300 of your 400 words'. Coming back would feel less like starting over.",
+      "thread": "winback",
+      "tags": ["collision"]
+    },
+    {
+      "key": "p-21",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Summary: timing of the first message to inactive learners",
+      "body": "Just to summarise what seems to have come out of the recent email timing test, in case it is useful for planning:\n\n- **Earlier seems better:** Sending the first message to learners who have gone inactive roughly three days after their last lesson appears to have brought back noticeably more of them (around 11%) than waiting a full week (around 6%).\n- **No extra opt-outs:** It does not look like the earlier message led to more people unsubscribing, as the rates were essentially the same.\n- **Caveats:** It may be worth noting that this was a single test, and results could potentially differ by country or by how long the learner had been active before stopping.\n\nOverall, it might be reasonable to move the default to the earlier timing, while perhaps keeping an eye on unsubscribes over the next few weeks.",
+      "thread": "winback",
+      "tags": ["noisy", "duplicate"]
+    },
+    {
+      "key": "p-22",
+      "author": "lucia",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Certificates that recognise finished course levels",
+      "body": "Several adult learners asked for proof of progress to show their employer. Idea: a certificate for each finished level that they can download or add to a job profile.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-23",
+      "author": "jonas",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "How long do we keep learners' voice recordings?",
+      "body": "Retention of learner audio is undefined right now; clips from pronunciation drills are stored forever. We need a retention period and a way for learners to delete their own recordings.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-24",
+      "author": "bruna",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Let learners sell their own flashcard decks?",
+      "body": "A few power users build decks for exam vocabulary and ask whether they could sell them to other learners. That would need a store, payouts and some review of what gets listed.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-25",
+      "author": "lucia",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Screen reader reads every drill button as 'button'",
+      "body": "A blind learner wrote in that the drill buttons have no labels, so the screen reader just says 'button'. Nobody has audited accessibility yet.",
+      "thread": "",
+      "tags": ["novel"]
+    },
+    {
+      "key": "p-26",
+      "author": "jonas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Crashes on low-memory phones since release 3.8",
+      "body": "Crash reports doubled after release 3.8, almost all on phones with less than 3 GB of memory and on the lesson map screen.",
+      "thread": "",
+      "tags": ["novel"]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-01",
+      "text": "how much review time does the fixed 1-3-7-21 ladder waste on easy cards?",
+      "entries": ["e-01"],
+      "thread": "spaced-repetition",
+      "tags": ["keyword"]
+    },
+    {
+      "id": "q-02",
+      "text": "did personalising when words resurface pay off?",
+      "entries": ["e-02"],
+      "thread": "spaced-repetition",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-03",
+      "text": "what happens to a learner's review pile when they come back after a long break?",
+      "entries": ["e-04", "e-03"],
+      "thread": "spaced-repetition",
+      "tags": ["collision"]
+    },
+    {
+      "id": "q-04",
+      "text": "what's the best interval before we nudge someone who stopped practising to come back",
+      "entries": ["e-22"],
+      "thread": "winback",
+      "tags": ["collision", "paraphrase"]
+    },
+    {
+      "id": "q-05",
+      "text": "trial conversion for the 59 annual price",
+      "entries": ["e-13"],
+      "thread": "pricing-experiment",
+      "tags": ["trap", "keyword"]
+    },
+    {
+      "id": "q-06",
+      "text": "what share of learners who churned had broken a streak?",
+      "entries": ["e-21"],
+      "thread": "winback",
+      "tags": ["trap"]
+    },
+    {
+      "id": "q-07",
+      "text": "who does the pronunciation grader wrongly fail most often?",
+      "entries": ["e-05"],
+      "thread": "speech-recognition",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-08",
+      "text": "how much of what a learner pays for a lesson do we keep?",
+      "entries": ["e-10"],
+      "thread": "tutor-marketplace",
+      "tags": ["near-neighbour"]
+    },
+    {
+      "id": "q-09",
+      "text": "Is auto-translate plus a quick edit good enough for new course languages, and does it save time?",
+      "entries": ["e-19"],
+      "thread": "course-localisation",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-10",
+      "text": "quantas notificações de lembrete por dia podemos mandar?",
+      "entries": ["e-23"],
+      "thread": "winback",
+      "tags": ["paraphrase"]
+    },
+    {
+      "id": "q-11",
+      "text": "tem alguma métrica de compatibilidade entre tutor e aluno?",
+      "entries": ["e-12"],
+      "thread": "tutor-marketplace",
+      "tags": ["keyword"]
+    },
+    {
+      "id": "q-12",
+      "text": "vendor says background noise causes the low scores?",
+      "entries": ["e-08"],
+      "thread": "speech-recognition",
+      "tags": ["keyword"]
+    }
+  ]
+}

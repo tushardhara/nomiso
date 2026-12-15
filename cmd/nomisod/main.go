@@ -17,6 +17,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/admin"
 	"github.com/tushardhara/nomiso/internal/api"
 	"github.com/tushardhara/nomiso/internal/config"
+	"github.com/tushardhara/nomiso/internal/embed"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/llm"
 	"github.com/tushardhara/nomiso/internal/mail"
@@ -97,6 +98,19 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// Embeddings (internal/embed): nothing is embedded or sent unless
+	// NOMISO_RETRIEVAL=hybrid with a provider; a bad setting stops start-up.
+	embedCfg, err := embed.Load(getenv)
+	if err != nil {
+		st.Close()
+		log.Fatal(err)
+	}
+	log.Printf("%s", embedCfg.Describe())
+	var embedder embed.Embedder
+	if embedCfg.Hybrid() {
+		embedder = embedCfg.New("nomisod/" + version.Version)
+	}
+
 	// The team's meetings (NOMISO_MEETINGS): prepare_meeting's brief covers
 	// the time since the previous one. Nothing is emailed.
 	meetings := cfg.Meetings
@@ -105,7 +119,7 @@ func main() {
 	// The MCP endpoint (PRD sections 5 and 8). The capture mode decides what
 	// assistants are told about saving: "ask" (the default) or "asked".
 	mcpHandler, err := mcpserver.NewHandler(mcpserver.Config{Store: st, Auth: auth, PublicURL: cfg.PublicURL,
-		Mode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Meetings: meetings})
+		Mode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Meetings: meetings, Embedder: embedder})
 	if err != nil {
 		st.Close()
 		log.Fatal(err)
@@ -114,7 +128,7 @@ func main() {
 	pages := web.New(web.Config{Store: st, Sessions: signins, PublicURL: cfg.PublicURL, LLM: brain,
 		CaptureMode: cfg.CaptureMode, Org: cfg.Org, Zone: team, Mailer: mailer, Logf: log.Printf})
 	queue := &jobs.Queue{Store: st}
-	registerJobs(queue, st, brain, team, log.Printf)
+	registerJobs(queue, st, brain, embedder, team, log.Printf)
 	if err := recoverQueue(context.Background(), st, queue, log.Printf); err != nil {
 		log.Fatal(err)
 	}
@@ -127,6 +141,10 @@ func main() {
 		log.Printf("place: %d shared entries waiting to be placed were queued", n)
 	}
 	sched := &jobs.Scheduler{Queue: queue, Schedules: schedules(team)}
+	if embedder != nil {
+		// Job embed: vectors for shared entries, every few minutes.
+		sched.Schedules = append(sched.Schedules, jobs.EmbedSchedule())
+	}
 
 	srv := &http.Server{
 		Addr: *listen,
@@ -174,12 +192,16 @@ func main() {
 // registerJobs gives queue a handler for every job kind nomisod runs.
 // The daily digest, the meeting brief and the correction notice emailed
 // the team; they are retired (retiredKinds) and have none.
-func registerJobs(queue *jobs.Queue, st *store.Store, brain llm.LLM, team *time.Location, logf func(string, ...any)) {
+func registerJobs(queue *jobs.Queue, st *store.Store, brain llm.LLM, embedder embed.Embedder, team *time.Location, logf func(string, ...any)) {
 	queue.Handle(jobs.KindRetention, jobs.RetentionHandler(st, time.Now, logf))
 	// Job place (PRD 7.2), on the capped LLM: a token cap postpones a
 	// placement to the cap's reset.
-	placer := &jobs.Placer{Store: st, LLM: brain, Queue: queue, Logf: logf}
+	placer := &jobs.Placer{Store: st, LLM: brain, Embed: embedder, Queue: queue, Logf: logf}
 	queue.Handle(jobs.KindPlace, placer.Handle)
+	if embedder != nil {
+		// Job embed (NOMISO_RETRIEVAL=hybrid): vectors for shared entries.
+		queue.Handle(jobs.KindEmbed, (&jobs.Embedder{Store: st, Embed: embedder, Logf: logf}).Handle)
+	}
 	// Job refresh (PRD 7.2), one job per stale thread, on the stronger
 	// model (NOMISO_LLM_MODEL_REFRESH) through the same caps: a token cap
 	// postpones a thread's refresh to the cap's reset. The nightly job

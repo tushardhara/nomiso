@@ -34,6 +34,17 @@ type Report struct {
 // maps the answer-key keys of the dataset's shared entries to their ids in
 // st (seed.Identify, or seed.Load's result). Run writes nothing.
 func Run(ctx context.Context, st *store.Store, set Set, ds seed.Dataset, ids map[string]int64) (Report, error) {
+	return RunWith(ctx, st, set, ds, ids, st.Search)
+}
+
+// SearchFunc answers one benchmark question: store.Search, or a hybrid or
+// vector search wrapped to the same shape (internal/bench/heldout).
+type SearchFunc func(ctx context.Context, q store.SearchQuery) ([]store.Hit, error)
+
+// RunWith is Run with each question answered by search instead of
+// store.Search. The listing of what the reader can see still uses
+// store.Search.
+func RunWith(ctx context.Context, st *store.Store, set Set, ds seed.Dataset, ids map[string]int64, search SearchFunc) (Report, error) {
 	if err := set.Validate(ds); err != nil {
 		return Report{}, err
 	}
@@ -77,7 +88,7 @@ func Run(ctx context.Context, st *store.Store, set Set, ds seed.Dataset, ids map
 				relThreads[t] = true
 			}
 		}
-		hits, err := st.Search(ctx, store.SearchQuery{ReaderID: reader.ID, Text: q.Text, Limit: Limit,
+		hits, err := search(ctx, store.SearchQuery{ReaderID: reader.ID, Text: q.Text, Limit: Limit,
 			RecentFrom: now.Add(-RecentDays * 24 * time.Hour)})
 		if err != nil {
 			return Report{}, fmt.Errorf("bench: query %s: %w", q.ID, err)

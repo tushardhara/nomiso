@@ -30,6 +30,7 @@ const usage = `usage: nomisod admin [-db FILE] bootstrap NAME EMAIL
        nomisod admin [-db FILE] place --all
        nomisod admin [-db FILE] refresh (--all | -thread ID)
        nomisod admin [-db FILE] benchmark [-dataset m2]
+       nomisod admin benchmark -heldout [-fake]
        nomisod admin [-db FILE] review
        nomisod admin [-db FILE] backup -out FILE
        nomisod admin restore -from FILE [-db TARGET] [-force]
@@ -68,6 +69,11 @@ commands:
                           -unplaced load, also the placement score of what job place did
                           there. Refuses any database that holds more than the dataset.
                           Changes no data.
+  benchmark -heldout      the hybrid retrieval benchmark (docs/retrieval-benchmark.md) in
+                          temporary scratch databases (-db is not used): the M2 questions and
+                          the fictional teams under FTS5, embeddings and hybrid, with the
+                          embedding provider of NOMISO_EMBED_PROVIDER and NOMISO_EMBED_MODEL
+                          (sends the fictional texts to it), or -fake for the offline one.
   review                  queue job review now, besides its nightly run at 02:00 team time,
                           unless one is already queued or running. A running nomisod runs it
                           within a minute, through the LLM's token caps.
@@ -163,7 +169,7 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 		return runRefresh(ctx, *dbPath, rest[1:], stdout, stderr, now)
 	}
 	if len(rest) >= 1 && rest[0] == "benchmark" {
-		return runBenchmark(ctx, *dbPath, rest[1:], stdout, stderr)
+		return runBenchmark(ctx, *dbPath, rest[1:], stdout, stderr, getenv)
 	}
 	if len(rest) >= 1 && rest[0] == "review" {
 		return runReview(ctx, *dbPath, rest[1:], stdout, stderr, now)

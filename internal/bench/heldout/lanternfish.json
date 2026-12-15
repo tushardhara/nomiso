@@ -1,0 +1,802 @@
+{
+  "team": "lanternfish",
+  "split": "heldout",
+  "domain": "Lanternfish is a three-founder studio building an interactive story app in which an AI co-writes choose-your-path stories with young readers and their parents.",
+  "authors": [
+    "wren",
+    "tomas",
+    "adaeze"
+  ],
+  "threads": [
+    {
+      "slug": "landing-page",
+      "title": "Product landing page",
+      "objective": "Make the marketing website's hero section, headline copy, screenshots and call to action turn visiting parents into signups."
+    },
+    {
+      "slug": "story-author-prompt",
+      "title": "Story author prompt",
+      "objective": "Tune the system prompt the model uses to co-write stories: wording, tone, chapter length, hero character, choices and how a story opens."
+    },
+    {
+      "slug": "narration-voice",
+      "title": "Narration voice",
+      "objective": "Choose and tune the read-aloud voice that narrates each story: pace, pronunciation and how dialogue sounds."
+    },
+    {
+      "slug": "child-safety-filter",
+      "title": "Child safety filter",
+      "objective": "Keep generated chapters and whatever kids type safe, without blocking ordinary scary moments."
+    },
+    {
+      "slug": "subscription-paywall",
+      "title": "Subscription paywall",
+      "objective": "Decide when the in-app paywall appears, what stays free, and how trials and plans are shown to parents."
+    },
+    {
+      "slug": "app-store-review",
+      "title": "App store review",
+      "objective": "Get each build through app store review in the kids category: data rules, age band, listing metadata and rejections."
+    }
+  ],
+  "entries": [
+    {
+      "key": "e-01",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Hero A/B: 'Stories you write together' beat 'AI bedtime stories'",
+      "body": "Ran two hero headlines on the landing page for 9 days, about 4,100 visitors each. 'Stories you write together' converted 3.8% to signup vs 2.6% for 'AI bedtime stories'. Parents respond to the co-writing angle more than the AI one.",
+      "thread": "landing-page",
+      "status": "shared"
+    },
+    {
+      "key": "e-02",
+      "author": "tomas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Call to action now reads 'Start your first story'",
+      "body": "Changed the main call to action button on the site from 'Sign up free' to 'Start your first story'. On phones it now sits above the fold, right under the headline. Keep this wording unless a test says otherwise.",
+      "thread": "landing-page",
+      "status": "shared"
+    },
+    {
+      "key": "e-03",
+      "author": "adaeze",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Visitors scroll straight past the screenshots",
+      "body": "Heatmap from last week: most visitors on phones scroll straight past the three app screenshots below the hero. Time on page falls off after the second section. The screenshots are small and show menus, not a story in progress.",
+      "thread": "landing-page",
+      "status": "shared"
+    },
+    {
+      "key": "e-04",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Put a real story opening on the page instead of a tagline",
+      "body": "Assistant suggested replacing the tagline under the hero with the first line of a sample story, e.g. 'Once, a fox found a door in the moon.' A parent who reads one sentence in our actual story tone gets it faster than from any marketing copy we write. Untested.",
+      "thread": "landing-page",
+      "status": "shared"
+    },
+    {
+      "key": "e-05",
+      "author": "adaeze",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "Author prompt now caps chapter length at 180 words",
+      "body": "After reading 40 generated chapters with test families, we set the system prompt to keep each chapter between 120 and 180 words. Longer chapters lost the five-year-olds before the choice came up.",
+      "thread": "story-author-prompt",
+      "status": "shared"
+    },
+    {
+      "key": "e-06",
+      "author": "tomas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Starting every story with the hero's name made openings repetitive",
+      "body": "Our prompt told the model to begin with the hero character's name. In 25 generated stories, 19 first lines were 'Milo the ...' style. The headline sentence of every story felt the same.",
+      "thread": "story-author-prompt",
+      "status": "shared"
+    },
+    {
+      "key": "e-07",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Call-and-response choices: two options beat three",
+      "body": "Tested the prompt asking for two choices at the end of each chapter versus three. With two, kids picked in about 6 seconds; with three, parents often read the options twice and the child lost the thread. Going with two.",
+      "thread": "story-author-prompt",
+      "status": "shared"
+    },
+    {
+      "key": "e-08",
+      "author": "adaeze",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Warmer tone if the instructions call the child 'my co-author'",
+      "body": "The assistant proposed rewording the system prompt so the model addresses the child as 'my co-author' and asks them for one detail per chapter. It expects the tone to feel less like a lecture and more young readers to finish a story.",
+      "thread": "story-author-prompt",
+      "status": "shared"
+    },
+    {
+      "key": "e-09",
+      "author": "tomas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Slower narration pace for under-6s",
+      "body": "At 150 words per minute the 4 and 5 year olds in home tests kept asking to replay lines; at 125 wpm they didn't. Default for the youngest profile is now 0.85x.",
+      "thread": "narration-voice",
+      "status": "shared"
+    },
+    {
+      "key": "e-10",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Does the narrator need separate character voices?",
+      "body": "Two parents said a single narrator makes dialogue hard to follow when the fox and the owl talk to each other. Do we add character voices, or is a pitch change enough?",
+      "thread": "narration-voice",
+      "status": "shared"
+    },
+    {
+      "key": "e-11",
+      "author": "adaeze",
+      "kind": "decision",
+      "evidence": "external_claim",
+      "title": "Human-recorded welcome line, synthetic voice for the story",
+      "body": "The speech vendor's terms say their synthetic voices can't be used in promotional audio. So the 10-second welcome line is recorded by tomas, and the synthetic voice reads everything after it.",
+      "thread": "narration-voice",
+      "status": "shared"
+    },
+    {
+      "key": "e-12",
+      "author": "tomas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Invented names get mispronounced",
+      "body": "Narrator says 'Quillo' and 'Ffenna' differently each time. Need a pronunciation hint list passed with every chapter.",
+      "thread": "narration-voice",
+      "status": "shared"
+    },
+    {
+      "key": "e-13",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Filter blocks 1 chapter in 30, mostly false alarms",
+      "body": "Ran the safety filter over 600 generated chapters: 21 blocked. On review only 3 were real problems (one injury described in detail, two where a stranger asks a child to come along). The rest were dragons, storms and a lost tooth.",
+      "thread": "child-safety-filter",
+      "status": "shared"
+    },
+    {
+      "key": "e-14",
+      "author": "adaeze",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Kid input is checked before it reaches the model",
+      "body": "Anything a child types as a story choice goes through the filter first. If flagged: show 'Let's pick something else' and offer the two original options again.",
+      "thread": "child-safety-filter",
+      "status": "shared"
+    },
+    {
+      "key": "e-15",
+      "author": "tomas",
+      "kind": "question",
+      "evidence": "external_claim",
+      "title": "Should we strip personal details kids type?",
+      "body": "A children's privacy guide we read says apps should stop kids from sharing their full name, school or home address. Should the filter remove these from typed input, or just warn the parent?",
+      "thread": "child-safety-filter",
+      "status": "shared"
+    },
+    {
+      "key": "e-16",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Second-pass fear rating for 'scary but fine'",
+      "body": "Added a second check that rates fear level 1 to 5 and only blocks a 5. On the same 600 chapters false blocks dropped from 18 to 4, and all 3 real problems were still caught.",
+      "thread": "child-safety-filter",
+      "status": "shared"
+    },
+    {
+      "key": "e-17",
+      "author": "tomas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Paywall after the third story, not on first launch",
+      "body": "Families get three full stories free, then see the paywall. Showing it on first launch made 60% of families close the app in the onboarding test.",
+      "thread": "subscription-paywall",
+      "status": "shared"
+    },
+    {
+      "key": "e-18",
+      "author": "adaeze",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Yearly plan listed first lifted annual share",
+      "body": "On the paywall, listing the yearly plan (42 a year) above the monthly one (5.99) moved annual picks from 22% to 37% of new subscribers over two weeks. Trial starts didn't change.",
+      "thread": "subscription-paywall",
+      "status": "shared"
+    },
+    {
+      "key": "e-19",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "7-day trial with no card might convert better",
+      "body": "The assistant suggested dropping the card requirement for the trial: fewer parents would abandon at the card form, though more might lapse when the trial ends.",
+      "thread": "subscription-paywall",
+      "status": "shared"
+    },
+    {
+      "key": "e-20",
+      "author": "tomas",
+      "kind": "finding",
+      "evidence": "external_claim",
+      "title": "Parent gate needed before the purchase screen",
+      "body": "Store guidelines say any purchase in a kids app must sit behind a parent gate. Our paywall currently opens straight from the child's library. It needs a grown-up check (a simple sum, say) first.",
+      "thread": "subscription-paywall",
+      "status": "shared"
+    },
+    {
+      "key": "e-21",
+      "author": "adaeze",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Rejected: third-party analytics in a kids-category app",
+      "body": "Build 1.0.3 was rejected because the analytics SDK sends device data from a kids-category app. We removed it and now count sessions on our own server.",
+      "thread": "app-store-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-22",
+      "author": "wren",
+      "kind": "decision",
+      "evidence": "tested",
+      "title": "Age band 6-8 instead of 5 and under",
+      "body": "We picked the 6-8 age band for the listing. The 5-and-under band forbids external links, which our help page needs. Resubmitted and approved in 2 days.",
+      "thread": "app-store-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-23",
+      "author": "tomas",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Do store screenshots have to show real app content?",
+      "body": "Approved, but the reviewer note on 1.0.4 asked us to replace the marketing-style images in the listing with screens of the actual app next time. Must store listing screenshots be unedited screens, or can we add captions?",
+      "thread": "app-store-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-24",
+      "author": "adaeze",
+      "kind": "experiment",
+      "evidence": "observation",
+      "title": "Faster turnaround after sending the reviewer a video",
+      "body": "Two rejections this month. The second time we replied to the reviewer with a 30-second video of the parent gate, and the next review came back in under a day instead of four.",
+      "thread": "app-store-review",
+      "status": "shared"
+    },
+    {
+      "key": "e-25",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Most reading happens 7:30 to 8:30pm",
+      "body": "From 14 parent interviews: 11 read with their kid at bedtime, roughly 7:30 to 8:30pm, usually on a parent's phone. Only 2 let the child use the app alone.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-26",
+      "author": "tomas",
+      "kind": "question",
+      "evidence": "ai_suggestion",
+      "title": "Which language after English?",
+      "body": "Assistant suggested Spanish as our second language, since 9 of 40 waitlist families asked for it. Open question whether that comes before or after launch.",
+      "thread": "",
+      "status": "shared"
+    },
+    {
+      "key": "e-27",
+      "author": "tomas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Draft prompt: open every story by asking the reader a question",
+      "body": "Draft wording for the system prompt: 'Begin the story by asking the child one question about the hero, then use their answer in the first line.' Not tried yet.",
+      "thread": "story-author-prompt",
+      "status": "draft"
+    },
+    {
+      "key": "e-28",
+      "author": "adaeze",
+      "kind": "hypothesis",
+      "evidence": "observation",
+      "title": "Draft: paywall should show the price per week",
+      "body": "Maybe the paywall should show the price as a weekly amount (about 0.80 a week on the yearly plan) because it looks smaller. Need to check store rules on how to show a price first.",
+      "thread": "subscription-paywall",
+      "status": "draft"
+    },
+    {
+      "key": "e-29",
+      "author": "tomas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Default narration speed set to 1.1x",
+      "body": "Set the default narration speed to 1.1x for every age group. In the first family session, slower narration felt sleepy to parents.",
+      "thread": "narration-voice",
+      "status": "withdrawn"
+    },
+    {
+      "key": "e-30",
+      "author": "adaeze",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Landing page test: the AI hero headline won",
+      "body": "Early read on the landing page hero headline test: 'Bedtime stories made by AI' won, 3.1% vs 2.7% signup after three days.",
+      "thread": "landing-page",
+      "status": "withdrawn"
+    }
+  ],
+  "placements": [
+    {
+      "key": "p-01",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Playful vs calm hero headline: calm won on phones",
+      "body": "Second headline test on the site: 'Your kid's story, their rules' (playful) vs 'A new story to write together every night' (calm). Calm converted 4.1% vs 3.4% of phone visitors; desktop was even. The calmer tone matches what parents told us about bedtime.",
+      "thread": "landing-page",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-02",
+      "author": "tomas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Tone and voice for replies to parent emails",
+      "body": "Support replies to parents should sound like the app: first name, short sentences, no jargon, signed with a real name. adaeze will write a one-page tone guide for the shared inbox.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-03",
+      "author": "adaeze",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Open chapter one with a headline-style first line",
+      "body": "Changed the author prompt so the model opens the first chapter with one short, surprising sentence, like a headline, before the hero is introduced. In 12 home sessions kids reacted out loud to 9 of the openings, vs 4 of 12 with the old instructions.",
+      "thread": "story-author-prompt",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-04",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Short silence after each sentence in the audio",
+      "body": "Kids at home kept talking over the audio. Adding about 600 ms of quiet after each sentence, and 2 seconds before the options are read out, let them react without missing words. Parents said it felt less rushed.",
+      "thread": "narration-voice",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-05",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Two story-choice buttons as the site's call to action",
+      "body": "Instead of one 'Start your first story' button, the hero could end like a chapter does in the app: an opening line ('The lantern went out. Do you...') and two call-and-response choices, 'Enter the cave' and 'Follow the owl'. Both buttons go to the same signup form; the point is that visitors feel the story tone before they sign up.",
+      "thread": "landing-page",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-06",
+      "author": "tomas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Free week without payment details: more starts, fewer payers",
+      "body": "For two weeks we let families begin the free week without entering payment details. 48% more of them began it, but only 9% went on to pay, vs 21% when we asked for payment info up front. Net new paying families about flat.",
+      "thread": "subscription-paywall",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-07",
+      "author": "tomas",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Generated openings read like ad copy",
+      "body": "Last batch of 30 stories: the model keeps opening with lines like 'Get ready for the adventure of a lifetime!', which sounds like marketing copy, not a story. Adding a line to the system prompt that bans exclamation-mark openers and asks for a quiet, bedtime tone.",
+      "thread": "story-author-prompt",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-08",
+      "author": "tomas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Narrator drops to a whisper before the choices",
+      "body": "For the last sentence of each chapter the voice goes softer and slower, then reads the two choices at normal pace. The suspense comes from the delivery; the chapter text stays exactly as written.",
+      "thread": "narration-voice",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-09",
+      "author": "adaeze",
+      "kind": "hypothesis",
+      "evidence": "observation",
+      "title": "Page screenshot should show a chapter with its two choices",
+      "body": "Swap the three menu screenshots under the hero for one large screenshot of a chapter mid-story, with its two choices at the bottom. Parents would see the call-and-response format at a glance, and more of them should reach the signup button.",
+      "thread": "landing-page",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-10",
+      "author": "adaeze",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Headline 'You've read your 3 free stories' above the plans",
+      "body": "Rewrote the headline on the plans screen that appears once the free stories run out to 'You've read your 3 free stories'. Taps on the yearly plan went up 11% over a week; trial starts unchanged.",
+      "thread": "subscription-paywall",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-11",
+      "author": "wren",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Read-through conversion up since the 180-word chapter cap",
+      "body": "Since the author prompt started capping chapters at 180 words, 71% of readers who open a story's first page reach its last chapter, up from 54% (about 400 stories each side). That read-through rate is the conversion number the prompt should be judged on, the way the site is judged on signups.",
+      "thread": "story-author-prompt",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "key": "p-12",
+      "author": "adaeze",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Monthly cost review: model bill doubled",
+      "body": "Our model spend went from 310 to 640 this month. Most of the jump is regenerated chapters when kids tap 'try again'. Could cache the first chapter of the most-picked story starts.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-13",
+      "author": "tomas",
+      "kind": "finding",
+      "evidence": "tested",
+      "title": "Co-writing angle at the top of the homepage pulls more sign-ups than the AI angle",
+      "body": "Leading the homepage with writing stories together got roughly 3.8% of people to register, against 2.6% when we led with AI-made bedtime stories. Same traffic split, nine days.",
+      "thread": "landing-page",
+      "tags": [
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-14",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Plush toy of the fox hero?",
+      "body": "Several parents in the community chat asked whether they can buy the fox hero from the stories as a soft toy. Worth pricing a small batch for the holidays?",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-15",
+      "author": "adaeze",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Three choices beat two in this week's sessions",
+      "body": "Same setup as the earlier choices test with new families (ages 5-8): when the prompt asked for three options per chapter, kids picked in about 5 seconds and asked for 'one more chapter' more often than with two. Two options read like a yes/no quiz.",
+      "thread": "story-author-prompt",
+      "tags": [
+        "contradiction"
+      ]
+    },
+    {
+      "key": "p-16",
+      "author": "wren",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Prompt rules alone don't replace the post-generation check",
+      "body": "Tried adding 'never describe injuries or blood' to the system prompt and switching the separate check off for a test batch. 4 of 300 chapters still described an injury in detail, so the check stays on; the prompt line stays too as a first layer.",
+      "thread": "child-safety-filter",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-17",
+      "author": "adaeze",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "How should we handle requests for sad themes like a pet dying?",
+      "body": "It may be worth raising a situation from Thursday's family session. A 7-year-old asked for a story where her dog, who had recently died, goes on one last adventure, and our moderation step stopped the chapter, presumably because of the death reference. A few considerations:\n\n- Grief and loss are themes many children's books handle gently, so refusing outright might be too blunt here.\n- On the other hand, we probably don't want vivid descriptions of illness or injury.\n- One possible approach could be to let gentle mentions of loss through while still stopping anything graphic or frightening, and to show the parent a short note when such a theme comes up.\n- It might also be sensible to log these cases so we can see how often they happen.\n\nThis is an open question rather than a recommendation, and it probably deserves a short discussion before we change the rules.",
+      "thread": "child-safety-filter",
+      "tags": [
+        "noisy",
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-18",
+      "author": "tomas",
+      "kind": "experiment",
+      "evidence": "tested",
+      "title": "Showing the plans on first launch did not lose families",
+      "body": "New onboarding test: plans shown on first launch with a clear 'Not now' link kept 81% of families in the app after day one, the same as the group that saw no plans. The old drop-off probably came from that screen having no way to skip.",
+      "thread": "subscription-paywall",
+      "tags": [
+        "contradiction"
+      ]
+    },
+    {
+      "key": "p-19",
+      "author": "adaeze",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Build 1.0.5 rejected: privacy policy link missing",
+      "body": "Store review rejected 1.0.5: kids-category apps need a privacy policy link inside the app and in the listing metadata. Added both and resubmitted.",
+      "thread": "app-store-review",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "key": "p-20",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Reviewer wants to know how AI stories are screened for kids",
+      "body": "Review note on 1.1 asks for a written explanation of how generated stories are checked before a child sees them. What do we put in the review notes field, and should we include a demo account?",
+      "thread": "app-store-review",
+      "tags": [
+        "near-neighbour"
+      ]
+    },
+    {
+      "key": "p-21",
+      "author": "tomas",
+      "kind": "decision",
+      "evidence": "observation",
+      "title": "Listing put in the older kids' age range so the help link can stay",
+      "body": "We set the store listing to ages 6 to 8: the youngest range doesn't allow links out of the app, and our help page is one. It was approved two days after we resubmitted.",
+      "thread": "app-store-review",
+      "tags": [
+        "duplicate"
+      ]
+    },
+    {
+      "key": "p-22",
+      "author": "adaeze",
+      "kind": "finding",
+      "evidence": "observation",
+      "title": "Narrator pronunciation of invented character names seems inconsistent",
+      "body": "It may be worth noting that the read-aloud voice does not seem to say our made-up character names the same way twice. A few examples from this week's listening:\n\n- 'Quillo' came out as 'KWIL-oh' in chapter one and 'KEE-yo' in chapter three.\n- 'Ffenna' was sometimes read with a hard F and sometimes almost skipped.\n- Place names the model invents mid-story seem to have the same issue.\n\nPerhaps the simplest fix would be to send a small phonetic guide along with each chapter so the voice has something to follow. That said, this is based on a handful of sessions, so it might be worth checking a larger sample before building anything.",
+      "thread": "narration-voice",
+      "tags": [
+        "duplicate",
+        "noisy"
+      ]
+    },
+    {
+      "key": "p-23",
+      "author": "wren",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Some thoughts on how the story prompt could open stronger",
+      "body": "It may be worth noting that the way our author prompt opens a story could be doing much of the work a headline does on a web page. A few observations, offered tentatively:\n\n- The first line is essentially the hook; right now the system prompt asks the model to introduce the hero character first, which can feel a little flat.\n- One option might be to instruct the model to start with a sound or an action ('Splash! Something fell into the pond.') before naming the hero.\n- It could also help to give the prompt two or three example openings in the tone we want, rather than describing the tone in the abstract.\n- We might consider keeping the opening sentence under 12 words for the youngest readers.\n\nOf course, this is just a suggestion and would need testing with a handful of families before changing the live prompt.",
+      "thread": "story-author-prompt",
+      "tags": [
+        "noisy",
+        "collision"
+      ]
+    },
+    {
+      "key": "p-24",
+      "author": "tomas",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Thoughts on why the website might be losing new parents in the first few seconds",
+      "body": "It's possible that the top of our website is asking new parents to do too much at once. A few things that might be worth considering:\n\n- The very first screen people see on a phone currently mixes a slogan, a paragraph about AI and three badges; it may help to cut that down to one line and one obvious way to join.\n- Our analytics suggest a fair share of people arriving from search leave within about eight seconds, which could mean the message isn't coming across quickly enough.\n- A short looping clip of a parent and child reading together might communicate the idea faster than text.\n- It may also be worth trying a one-line quote from a parent near the top.\n\nNone of this has been tried yet, so these are only directions to explore, but the first impression of the site does seem to be where we lose the most people.",
+      "thread": "landing-page",
+      "tags": [
+        "noisy",
+        "paraphrase"
+      ]
+    },
+    {
+      "key": "p-25",
+      "author": "wren",
+      "kind": "question",
+      "evidence": "observation",
+      "title": "Teachers asking for classroom accounts",
+      "body": "Two primary school teachers asked if a whole class can share one account on a classroom tablet, with stories saved per child. We have no plan for schools yet.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    },
+    {
+      "key": "p-26",
+      "author": "adaeze",
+      "kind": "hypothesis",
+      "evidence": "ai_suggestion",
+      "title": "Offline reading for car trips",
+      "body": "Let families download the next three chapters of a story before flights or long drives with no signal. Both branches of each choice would be pre-generated and stored on the device.",
+      "thread": "",
+      "tags": [
+        "novel"
+      ]
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-01",
+      "text": "which hero headline won the landing page test?",
+      "entries": [
+        "e-01"
+      ],
+      "thread": "landing-page",
+      "tags": [
+        "keyword",
+        "trap"
+      ]
+    },
+    {
+      "id": "q-02",
+      "text": "chapter length limit in the author prompt",
+      "entries": [
+        "e-05"
+      ],
+      "thread": "story-author-prompt",
+      "tags": [
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-03",
+      "text": "did someone suggest putting a story's first line under the hero instead of a tagline?",
+      "entries": [
+        "e-04"
+      ],
+      "thread": "landing-page",
+      "tags": [
+        "collision",
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-04",
+      "text": "why do the first lines of our stories all sound the same?",
+      "entries": [
+        "e-06"
+      ],
+      "thread": "story-author-prompt",
+      "tags": [
+        "collision"
+      ]
+    },
+    {
+      "id": "q-05",
+      "text": "what call to action wording do we use for starting a story",
+      "entries": [
+        "e-02"
+      ],
+      "thread": "landing-page",
+      "tags": [
+        "collision",
+        "keyword"
+      ]
+    },
+    {
+      "id": "q-06",
+      "text": "what default narration speed did we set?",
+      "entries": [
+        "e-09"
+      ],
+      "thread": "narration-voice",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-07",
+      "text": "can a little one spend money in the app without mom or dad knowing?",
+      "entries": [
+        "e-20"
+      ],
+      "thread": "subscription-paywall",
+      "tags": [
+        "paraphrase",
+        "near-neighbour"
+      ]
+    },
+    {
+      "id": "q-08",
+      "text": "parents seem to ignore the pictures of the app on our website",
+      "entries": [
+        "e-03"
+      ],
+      "thread": "landing-page",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-09",
+      "text": "is the content checker too harsh on harmless adventure stuff?",
+      "entries": [
+        "e-13",
+        "e-16"
+      ],
+      "thread": "child-safety-filter",
+      "tags": [
+        "paraphrase"
+      ]
+    },
+    {
+      "id": "q-10",
+      "text": "how should the paywall show the price of the yearly plan?",
+      "entries": [
+        "e-18"
+      ],
+      "thread": "subscription-paywall",
+      "tags": [
+        "trap"
+      ]
+    },
+    {
+      "id": "q-11",
+      "text": "do store listing screenshots need to be real app screens?",
+      "entries": [
+        "e-23"
+      ],
+      "thread": "app-store-review",
+      "tags": [
+        "keyword",
+        "near-neighbour"
+      ]
+    },
+    {
+      "id": "q-12",
+      "text": "why did the reviewers bounce our build over tracking?",
+      "entries": [
+        "e-21"
+      ],
+      "thread": "app-store-review",
+      "tags": [
+        "paraphrase"
+      ]
+    }
+  ]
+}
