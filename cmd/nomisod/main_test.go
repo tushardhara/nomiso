@@ -88,6 +88,8 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 		"NOMISO_PUBLIC_URL": "https://nomiso.example.com", "NOMISO_MAIL_FROM": "Nomiso <signin@mail.example.com>",
 		"NOMISO_CAPTURE_MODE": "", "NOMISO_LLM_MODEL_PLACE": "test-model-small", "NOMISO_MEETINGS": "mon 09:00",
 		"NOMISO_CLIENT_IP_HEADER": "Nomiso-Client-IP", "RESEND_API_KEY": "re_test", "ANTHROPIC_API_KEY": "sk-test",
+		// Left over from before the digest was retired: it turns on no job.
+		"NOMISO_LLM_MODEL_DIGEST": "test-model-digest", "NOMISO_LLM_DAILY_TOKENS_DIGEST": "not a number",
 	}
 	var logs []string
 	cfg, err := loadConfig(ctx, func(k string) string { return live[k] }, st, func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) })
@@ -115,8 +117,9 @@ func TestUpgradeKeepsPlayable(t *testing.T) {
 	if c, ok := brain.Next.(*llm.Claude); !ok || c.Config.Models[llm.Place] != "test-model-small" {
 		t.Fatalf("LLM = %#v", brain.Next)
 	}
-	if want := "llm: jobs: extract off: no model (set NOMISO_LLM_MODEL_EXTRACT); place on (anthropic test-model-small); refresh off"; !strings.HasPrefix(logs[len(logs)-1], want) {
-		t.Fatalf("last log = %q, want it to start %q", logs[len(logs)-1], want)
+	if want := "llm: jobs: extract off: no model (set NOMISO_LLM_MODEL_EXTRACT); place on (anthropic test-model-small); refresh off"; !strings.HasPrefix(logs[len(logs)-1], want) ||
+		!strings.HasSuffix(logs[len(logs)-1], "; review off: no model (set NOMISO_LLM_MODEL_REVIEW)") || strings.Contains(logs[len(logs)-1], "digest") {
+		t.Fatalf("last log = %q, want it to start %q, end with review and list no digest job", logs[len(logs)-1], want)
 	}
 	for _, l := range append(logs, fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg)) {
 		if strings.Contains(l, "re_test") || strings.Contains(l, "sk-test") {
@@ -194,7 +197,7 @@ func TestChooseLLM(t *testing.T) {
 	}{
 		"key": {map[string]string{"ANTHROPIC_API_KEY": key, "NOMISO_LLM_MODEL_PLACE": "test-model-small",
 			"NOMISO_DEV_LLM_REPLAY": "/tmp/recordings"}, "*llm.Claude",
-			"llm: Claude API configured; models place=test-model-small; no model for extract, refresh, review, digest"},
+			"llm: Claude API configured; models place=test-model-small; no model for extract, refresh, review, whose"},
 		"dev flag": {map[string]string{"NOMISO_DEV_LLM_REPLAY": "/tmp/recordings"}, "*llm.Fake",
 			"llm: development mode, replaying recorded outputs from /tmp/recordings"},
 		"nothing": {map[string]string{"NOMISO_LLM_MODEL_PLACE": "test-model-small"}, "llm.Disabled",
@@ -325,7 +328,7 @@ func TestCapLLM(t *testing.T) {
 			"llm: warning: the place token cap 5000 is below one call's default allowance (17000)",
 			"llm: jobs: all off"}},
 		"bad cap":    {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS": "unlimited"}, err: "NOMISO_LLM_DAILY_TOKENS"},
-		"bad kind":   {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS_DIGEST": "0"}, err: "NOMISO_LLM_DAILY_TOKENS_DIGEST"},
+		"bad kind":   {env: map[string]string{"NOMISO_LLM_DAILY_TOKENS_REVIEW": "0"}, err: "NOMISO_LLM_DAILY_TOKENS_REVIEW"},
 		"bad prices": {env: map[string]string{"NOMISO_LLM_PRICES": "test-model-small"}, err: "NOMISO_LLM_PRICES"},
 	} {
 		t.Run(name, func(t *testing.T) {

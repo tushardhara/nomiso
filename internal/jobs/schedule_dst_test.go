@@ -28,9 +28,9 @@ func dues(t *testing.T, s Schedule, start time.Time, span time.Duration) []time.
 	return out
 }
 
-// With NOMISO_TIMEZONE configurable, the daily jobs and the meeting schedule
-// must run once per period across daylight-saving changes, including a
-// skipped or repeated hour at the scheduled time (open-source PRD section 3).
+// With NOMISO_TIMEZONE configurable, the daily jobs must run once per
+// period across daylight-saving changes, including a skipped or repeated
+// hour at the scheduled time (open-source PRD section 3).
 func TestSchedulesAcrossDST(t *testing.T) {
 	for _, c := range []struct {
 		zone  string
@@ -59,14 +59,6 @@ func TestSchedulesAcrossDST(t *testing.T) {
 					t.Errorf("%s %s %s: %v then %v, %v apart", c.zone, c.start, s.Kind, ds[i-1], ds[i], gap)
 				}
 			}
-		}
-		ms, err := ParseMeetings("sun 00:15, sun 02:30, wed 09:00")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ds := dues(t, ms.Schedule(loc), day.AddDate(0, 0, -7), 21*24*time.Hour)
-		if len(ds) < 8 || len(ds) > 10 {
-			t.Errorf("%s %s meetings: %d briefs in 3 weeks: %v", c.zone, c.start, len(ds), ds)
 		}
 	}
 }

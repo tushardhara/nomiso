@@ -131,12 +131,12 @@ func TestConfigFromEnv(t *testing.T) {
 	if _, err := c.Model("summarise"); err == nil || errors.Is(err, ErrNoModel) {
 		t.Fatalf("unknown kind err = %v", err)
 	}
-	if got := fmt.Sprint(c.Missing()); got != "[review digest]" {
+	if got := fmt.Sprint(c.Missing()); got != "[review]" {
 		t.Fatalf("Missing = %s", got)
 	}
 	d := c.Describe()
 	want := "models extract=test-model-small, place=test-model-small, refresh=test-model-large; " +
-		"no model for review, digest, whose jobs will fail (set NOMISO_LLM_MODEL_REVIEW, NOMISO_LLM_MODEL_DIGEST)"
+		"no model for review, whose jobs will fail (set NOMISO_LLM_MODEL_REVIEW)"
 	if d != want {
 		t.Fatalf("Describe =\n%s\nwant\n%s", d, want)
 	}

@@ -390,12 +390,17 @@ func TestCapsFromEnv(t *testing.T) {
 	}
 
 	for _, bad := range []string{"0", "-1", "lots", "3e5", "300,000", "300000.5", "unlimited"} {
-		for _, name := range []string{EnvDailyTokens, EnvKindTokens(Digest)} {
+		for _, name := range []string{EnvDailyTokens, EnvKindTokens(Review)} {
 			_, err := CapsFromEnv(env(map[string]string{name: bad}), india)
 			if err == nil || !strings.Contains(err.Error(), name) {
 				t.Errorf("%s=%q: err = %v", name, bad, err)
 			}
 		}
+	}
+	// The retired digest's cap is not read, whatever it holds (internal/config
+	// warns about it).
+	if c, err := CapsFromEnv(env(map[string]string{"NOMISO_LLM_DAILY_TOKENS_DIGEST": "lots"}), india); err != nil || len(c.Kind) != 0 {
+		t.Fatalf("retired digest cap: %+v, %v", c, err)
 	}
 }
 

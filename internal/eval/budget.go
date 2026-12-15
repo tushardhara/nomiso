@@ -15,16 +15,15 @@ import (
 // the caps' estimate (llm.Reservation without the output allowance: half a
 // token per byte of system prompt, data and schema, plus
 // llm.RequestOverhead; about twice the real count). The offline eval's
-// largest calls on 10 Dec 2026 were place 5,134, refresh 5,571, review
-// 15,664 and digest 12,898, and TestEvalSeededDataset fails if one goes
-// over these. The room above them is for a model's longer understandings,
-// which the withdrawal's refresh, review and the digest read back; review's
-// is its input bound, jobs.ReviewInputBytes.
+// largest calls on 10 Dec 2026 were place 5,134, refresh 5,571 and review
+// 15,664, and TestEvalSeededDataset fails if one goes over these. The room
+// above them is for a model's longer understandings, which the
+// withdrawal's refresh and review read back; review's is its input bound,
+// jobs.ReviewInputBytes.
 var PerCallInput = map[llm.JobKind]int64{
 	llm.Place:   6_000,
 	llm.Refresh: 9_000,
 	llm.Review:  int64(jobs.ReviewInputBytes)/2 + 2_000,
-	llm.Digest:  20_000,
 }
 
 // RefreshSpare is how many threads beyond the answer key's the budget
@@ -78,12 +77,11 @@ func EstimateBudget(ds seed.Dataset, zone *time.Location, models map[llm.JobKind
 		calls     [2]int
 	}{
 		// One place per shared entry; one refresh per thread (with spares)
-		// and one after the withdrawal; one review; the digest and, on the
-		// second day, the brief.
+		// and one after the withdrawal; one review. prepare_meeting calls
+		// no model.
 		{llm.Place, jobs.PlaceMaxTokens, [2]int{key.Counts.Shared, 0}},
 		{llm.Refresh, jobs.RefreshMaxTokens, [2]int{key.Counts.Threads + RefreshSpare, 1}},
 		{llm.Review, jobs.ReviewMaxTokens, [2]int{1, 0}},
-		{llm.Digest, jobs.DigestMaxTokens, [2]int{1, 1}},
 	} {
 		n := k.calls[0] + k.calls[1]
 		l := BudgetLine{Kind: k.kind, Model: models[k.kind], Calls: k.calls,
