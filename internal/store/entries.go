@@ -586,10 +586,7 @@ func markCount(w string) int {
 // PersonByName returns the person with that short name, enabled or not, or
 // ErrNotFound. Names are stored in lower case.
 func (s *Store) PersonByName(ctx context.Context, name string) (Person, error) {
-	var p Person
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, email, disabled, COALESCE(last_seen, ''), created
-		FROM people WHERE name = ?`, strings.ToLower(strings.TrimSpace(name))).
-		Scan(&p.ID, &p.Name, &p.Email, &p.Disabled, &p.LastSeen, &p.Created)
+	p, err := scanPerson(s.DB.QueryRowContext(ctx, `SELECT `+personCols+` FROM people WHERE name = ?`, strings.ToLower(strings.TrimSpace(name))))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Person{}, ErrNotFound
 	}
