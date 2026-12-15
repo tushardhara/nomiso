@@ -1,5 +1,5 @@
 Nōmiso eval on dataset m2: OFFLINE
-Answers: recordings written from the answer key (job place: TestPlaceSeededDataset's, with four misses on purpose; refresh, review, digest and brief: jobs.EvalOracle's).
+Answers: recordings written from the answer key (job place: TestPlaceSeededDataset's, with four misses on purpose; refresh and review: jobs.EvalOracle's).
 These answers were written from the answer key, not by a model: a pass proves the pipeline and the checks, not
 model quality. The M2 and M3 exit checks need `nomisod admin eval` with the configured models (docs/M3-eval.md).
 
@@ -8,8 +8,7 @@ Pipeline, on the dataset's calendar (Asia/Kolkata):
   place     Thu 3 Dec 14:30  58     done; its author filed the draft e42 in thread 4, where it stays a draft
   refresh   Thu 3 Dec 15:00  9      done; 9 stale threads queued
   review    Thu 3 Dec 15:30  1      done
-  digest    Thu 3 Dec 20:00  1      done
-  brief     Fri 4 Dec 09:30  1      done
+  meeting   Fri 4 Dec 09:30  0      done; prepare_meeting: the brief for the Fri 4 Dec 10:00 meeting, from Fri 27 Nov 10:00, shows or cites 26 entries
   team      Fri 4 Dec 09:45  0      done; 3 people, 8 threads, 4 open insights, 4 proposed contradictions or duplicates, 5 decisions listed
   withdraw  Fri 4 Dec 10:00  1      done; e58 (entry 57) withdrawn by its author; the refresh it queued ran
 
@@ -34,20 +33,22 @@ Checks:
                             53 sentences in 9 threads; 0 citation problems
   PASS           M3       cite-insights: every sentence of every insight cites shared entries
                             4 insights, 8 sentences; 0 citation problems
-  PASS           M3       cite-digest: every point of the written daily digest cites shared entries
-                            daily digest 1: 12 points; 0 citation problems
-  PASS           M3       cite-brief: every point of the written meeting brief cites shared entries
-                            meeting brief 2: 32 points; 0 citation problems
+  PASS           OSS 4    meeting: prepare_meeting, with no model, cites only shared entries and drops a withdrawn one
+                            the brief for the meeting on Fri 4 Dec 10:00, from Fri 27 Nov 10:00: 26 entries shown or cited, 26 cited
+                            the draft (e42) is not in it
+                            the withdrawn entry (e29) is not in it
+                            the personal entry (e39) is not in it; it is shared, outside the brief's period, and the brief lists every shared entry of its period
+                            no pasted detail of the dataset's 14 entries with one is in it
+                            asked again for the same moment after the withdrawal, it no longer shows e58 (entry 57), which it showed before
   PASS           M3       withdrawal: a withdrawn entry leaves the thread understanding within one refresh
                             withdrew e58 (entry 57), cited by the understanding of thread 6
                             1 refresh call for its thread afterwards
                             after one refresh the understanding does not cite it
-                            the stored meeting brief 2, which showed it, was made again without it and labelled corrected
   PASS           PRD 18   model-inputs: no draft, withdrawn or personal text, and no secret, in what the model was sent
                             the draft (e42) reached no model, though its author filed it in a thread
                             the withdrawn entry (e29) reached no model
-                            the personal entry (e39) reached no refresh, review or digest; it reached job place 2 times, which must judge it as it is shared
-                            no input matches the secret patterns, across 71 calls
+                            the personal entry (e39) reached no refresh or review; it reached job place 2 times, which must judge it as it is shared
+                            no input matches the secret patterns, across 69 calls
   PASS           PRD 7.3  decisions: decisions stay as people left them: the AI suggestion is never confirmed
                             confirmed decisions: e46 (entry 45)
                             the AI suggestion e26 (entry 26) is unconfirmed
@@ -55,9 +56,9 @@ Checks:
   PASS           PRD 8    team-context: get_team_context runs on the result and lists shared entries only
                             3 people, 8 threads, 4 open insights, 4 proposed contradictions or duplicates, 5 decisions, 10 questions
   PASS           PRD 18   pipeline: every stage finished and no job failed or is left waiting
-                            72 jobs done, 0 failed
+                            70 jobs done, 0 failed
 
-Result: 13 checks: 13 passed, 0 failed, 0 not evaluated.
+Result: 12 checks: 12 passed, 0 failed, 0 not evaluated.
 Offline, so this is not the M2 or M3 exit: it shows the run and its checks work.
 
 Retrieval benchmark (M2, no model) on this run's threads: PRD 12 rule (right entry or its thread in the top 5 for at least 80% of the questions in other words): 19 of 25 (76%), FAILS.
@@ -68,7 +69,6 @@ Model calls recorded in llm_usage:
   place    test-model-small   58     92380   1840    -
   refresh  test-model-strong  10     14145   1861    -
   review   test-model-large   1      7053    319     -
-  digest   test-model-digest  2      8655    2110    -
-  total                       71     122233  6130    -
+  total                       69     113578  4020    -
   No cost: NOMISO_LLM_PRICES is not set.
 Caps: daily token cap 300000, per Asia/Kolkata day; no per-kind caps.

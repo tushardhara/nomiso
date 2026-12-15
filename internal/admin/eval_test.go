@@ -24,9 +24,8 @@ func evalEnv(over map[string]string) func(string) string {
 		llm.EnvModel(llm.Place):   "test-model-small",
 		llm.EnvModel(llm.Refresh): "test-model-strong",
 		llm.EnvModel(llm.Review):  "test-model-large",
-		llm.EnvModel(llm.Digest):  "test-model-digest",
 		llm.EnvDailyTokens:        "1000000",
-		llm.EnvPrices:             "test-model-small=0.10/0.50; test-model-strong=2/10; test-model-large=2/10; test-model-digest=2/10",
+		llm.EnvPrices:             "test-model-small=0.10/0.50; test-model-strong=2/10; test-model-large=2/10",
 	}
 	for k, v := range over {
 		env[k] = v
@@ -85,10 +84,11 @@ func TestEvalRefuses(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "needs ANTHROPIC_API_KEY") || !strings.Contains(errOut, "TestEvalSeededDataset") {
 		t.Fatalf("no key: %d %q", code, errOut)
 	}
-	// No model for one of the kinds it calls.
-	code, _, errOut = runEnv(t, db, evalEnv(map[string]string{llm.EnvModel(llm.Digest): ""}), "eval", "-yes")
-	if code != 1 || !strings.Contains(errOut, "NOMISO_LLM_MODEL_DIGEST") {
-		t.Fatalf("no digest model: %d %q", code, errOut)
+	// No model for one of the kinds it calls. The digest is retired: its
+	// model is neither needed nor named.
+	code, _, errOut = runEnv(t, db, evalEnv(map[string]string{llm.EnvModel(llm.Review): ""}), "eval", "-yes")
+	if code != 1 || !strings.Contains(errOut, "NOMISO_LLM_MODEL_REVIEW") || strings.Contains(errOut, "DIGEST") {
+		t.Fatalf("no review model: %d %q", code, errOut)
 	}
 	// The default daily cap is under the run's budget: refused, with the
 	// value to set, before anything is sent, -yes or not.
@@ -104,7 +104,8 @@ func TestEvalRefuses(t *testing.T) {
 	// Without -yes it prints the budget and spends nothing.
 	code, out, errOut = runEnv(t, db, evalEnv(nil), "eval")
 	if code != 1 || !strings.Contains(errOut, "Nothing was sent") || !strings.Contains(errOut, "-yes") ||
-		!strings.Contains(out, "place    test-model-small") || !strings.Contains(out, "COST AT MOST") || strings.Contains(out, "test-key-not-real") {
+		!strings.Contains(out, "place    test-model-small") || !strings.Contains(out, "COST AT MOST") || strings.Contains(out, "test-key-not-real") ||
+		strings.Contains(out, "digest") {
 		t.Fatalf("without -yes: %d %q %q", code, out, errOut)
 	}
 	stillReady(t, db)
@@ -187,7 +188,7 @@ func TestEvalRunsAndScores(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("eval: %d\n%s\n%s", code, out, errOut)
 	}
-	for _, want := range []string{"Budget for one eval run", "Nōmiso eval on dataset m2: LIVE", "Result: 13 checks: 13 passed",
+	for _, want := range []string{"Budget for one eval run", "Nōmiso eval on dataset m2: LIVE", "Result: 12 checks: 12 passed",
 		"54 of 58 entries in the expected thread", "withdrew e58", "Every check passed on this live run", "place    test-model-small"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
