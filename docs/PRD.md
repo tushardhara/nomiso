@@ -541,13 +541,12 @@ Built in M1 (PR 9): `nomiso pause` writes `~/.local/state/nomiso/paused` (with a
 |---|---|
 | Coding-session transcript (redacted) | The model provider used by `summarizer_cmd` on that Mac. Not to the Nōmiso server |
 | Pasted chat text | The Nōmiso server, then the Claude API for extraction. Deleted from the server after extraction or after 24 hours |
-| Shared entries | The Claude API during place, refresh, review and digest jobs |
+| Shared entries | The Claude API during place, refresh and review jobs |
 | Drafts | Stored on the server. Not sent to any LLM |
-| Digests and briefs | Resend, which delivers them by email |
 | Sign-in emails (address, link and code) | Resend |
 | The whole database, drafts included | Cloudflare R2, as the Litestream backup (section 11.5) |
 
-This table is shown on the web interface's About page.
+This table is shown on the web interface's About page. Digest and meeting-brief emails stopped with the open-source release (`docs/PRD-oss.md` section 4): meeting briefs are built on request by `prepare_meeting` and are not emailed.
 
 ### 10.5 Deletion and correction
 

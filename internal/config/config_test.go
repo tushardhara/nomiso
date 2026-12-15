@@ -135,6 +135,17 @@ func TestPublicURL(t *testing.T) {
 	}
 }
 
+// The digest's model and cap still set after the upgrade: a warning each,
+// no error (open-source PRD section 4: accept legacy config with a warning).
+func TestRetiredVars(t *testing.T) {
+	env := map[string]string{"NOMISO_LLM_MODEL_DIGEST": "some-model", "NOMISO_LLM_DAILY_TOKENS_DIGEST": "50000"}
+	_, warn, err := Load(func(k string) string { return env[k] }, "")
+	if err != nil || len(warn) != 2 || !strings.Contains(warn[0], "NOMISO_LLM_MODEL_DIGEST is retired") ||
+		!strings.Contains(warn[1], "NOMISO_LLM_DAILY_TOKENS_DIGEST is retired") {
+		t.Fatalf("warnings %q, %v", warn, err)
+	}
+}
+
 const from = "Nōmiso <signin@example.com>"
 
 // smtp is a complete SMTP configuration with kv applied over it.
