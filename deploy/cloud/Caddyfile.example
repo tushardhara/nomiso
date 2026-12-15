@@ -1,0 +1,36 @@
+# The shared reverse proxy for Nōmiso cloud workspaces (docs/cloud.md).
+# Copy it to the proxy container's /etc/caddy/Caddyfile. Each workspace
+# <id>.<domain> is a file workspace.sh writes to the routes directory,
+# mounted read-only at /etc/caddy/workspaces; it reloads Caddy after each
+# change. No global options here: put them in a { } block above this one.
+# Directives checked against https://caddyserver.com/docs on 15 Dec 2026
+# (Caddy 2.11): caddyfile/concepts#addresses, caddyfile/directives/import,
+# caddyfile/directives/handle, caddyfile/directives/tls, automatic-https.
+#
+# One site for every workspace: *.<domain> matches exactly one label, so
+# a.b.<domain> and the bare domain are not served here.
+*.{$NOMISO_CLOUD_DOMAIN} {
+	# TLS: one wildcard certificate. Let's Encrypt issues wildcards only by
+	# the DNS challenge, which needs a Caddy build with your DNS provider's
+	# module (github.com/caddy-dns). A wildcard also keeps workspace ids out
+	# of the public Certificate Transparency logs, and needs no new
+	# certificate per workspace. Fill in and uncomment, e.g.:
+	# tls {
+	# 	dns <provider> <provider options>
+	# }
+	# A certificate you obtain yourself works too:
+	# tls /etc/caddy/certs/wildcard.crt /etc/caddy/certs/wildcard.key
+	# On-demand TLS is not used: every host is known when it is created.
+
+	# No log directive: requests carry bearer tokens and session cookies.
+	encode zstd gzip
+
+	# Each file holds one workspace's "@ws_<id> host <id>.<domain>" and
+	# "handle @ws_<id>"; an empty directory is not an error.
+	import workspaces/*.caddy
+
+	# Any other host under the domain: 404, nothing proxied.
+	handle {
+		respond 404
+	}
+}
