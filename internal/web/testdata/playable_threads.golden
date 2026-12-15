@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Threads · Nōmiso</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+header{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:baseline;border-bottom:1px solid #ddd;padding-bottom:.5rem;margin-bottom:1rem}
+header nav{display:flex;flex-wrap:wrap;gap:.25rem 1rem;align-items:baseline}
+form.inline{display:inline;margin:0}
+button{font:inherit;padding:.35rem .9rem;cursor:pointer}
+button.link{border:0;background:none;padding:0;color:#06c;text-decoration:underline}
+textarea,input[type=text],select{font:inherit;padding:.4rem;box-sizing:border-box;width:100%;margin:.2rem 0 .6rem}
+textarea.chat{min-height:18rem;font-family:ui-monospace,monospace;font-size:.9rem}
+.note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}
+.item{border:1px solid #ddd;border-radius:6px;padding:.75rem 1rem;margin:1rem 0}
+.item h3{margin:.1rem 0 .3rem;font-size:1.05rem}
+.meta{color:#555;font-size:.85rem}
+.tag{display:inline-block;border:1px solid #bbb;border-radius:4px;padding:0 .35rem;font-size:.8rem;margin-right:.3rem}
+.proposal{border-color:#c90;color:#850}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:.4rem;text-align:left;vertical-align:top}
+details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
+</style>
+</head><body>
+<header><strong>Nōmiso</strong>
+<nav><a href="/">My page</a><a href="/team">Team</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
+<form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="CSRF"><button class="link">Sign out (ada)</button></form>
+</nav></header>
+<main>
+<h1>Research threads</h1>
+<p>Nōmiso files each shared entry in a research thread within a minute. Counts include your own drafts, which only you can see.</p>
+<p>No research threads yet.</p>
+</main></body></html>

@@ -102,7 +102,7 @@ func (t *tools) correct(ctx context.Context, req *mcp.CallToolRequest, in Correc
 		out.Changed = []string{}
 	}
 	t.correctedThread(ctx, &out, res.ThreadID)
-	out.Note = correctNote(res)
+	out.Note = correctNote(res, t.org.Member())
 	return nil, out, nil
 }
 
@@ -120,7 +120,7 @@ func (t *tools) correctedThread(ctx context.Context, out *CorrectOutput, threadI
 	out.Thread = &ThreadRef{ID: th.ID, Title: th.Title}
 }
 
-func correctNote(res store.CorrectResult) string {
+func correctNote(res store.CorrectResult, member string) string {
 	switch {
 	case len(res.Changed) == 0 && res.NewID != 0:
 		return fmt.Sprintf("Entry %d was already replaced by entry %d, which reads like that; nothing changed.", res.ID, res.NewID)
@@ -130,7 +130,7 @@ func correctNote(res store.CorrectResult) string {
 		note := fmt.Sprintf("The corrected entry (%s changed) is saved as entry %d, shared with the team now. It replaces entry %d, "+
 			"which is kept as history, marked as superseded by %d.", strings.Join(res.Changed, ", "), res.NewID, res.ID, res.NewID)
 		if res.Kind == "decision" {
-			note += " The new decision is a proposed decision until a founder confirms it."
+			note += " The new decision is a proposed decision until a " + member + " confirms it."
 		}
 		if res.ThreadStale {
 			note += " Its thread's understanding will be refreshed."
@@ -142,7 +142,7 @@ func correctNote(res store.CorrectResult) string {
 		note += " It is a draft, which nobody else has seen, so it was corrected in place rather than superseded."
 	}
 	if res.Unconfirmed {
-		note += " It was a confirmed decision; it is a proposed decision again until a founder confirms it."
+		note += " It was a confirmed decision; it is a proposed decision again until a " + member + " confirms it."
 	}
 	if res.ThreadStale {
 		note += " Its thread's understanding will be refreshed."

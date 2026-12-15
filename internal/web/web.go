@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/signin"
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -68,6 +69,7 @@ type Config struct {
 	LLM            llm.LLM
 	ExtractTimeout time.Duration    // default DefaultExtractTimeout
 	CaptureMode    string           // the MCP capture mode's name, shown on About; "" is "ask"
+	Org            org.Org          // names the team in the pages' words; zero: "your team"
 	Zone           *time.Location   // times are shown in it; default UTC
 	Now            func() time.Time // the team page's window ends now; default time.Now
 	Logf           func(format string, args ...any)
@@ -139,6 +141,8 @@ type request struct {
 	*http.Request
 	person store.Person
 	csrf   string
+	org    org.Org
+	zone   *time.Location
 }
 
 type handlerFunc func(w http.ResponseWriter, r request)
@@ -152,7 +156,7 @@ func (h *Handler) page(fn handlerFunc) http.Handler {
 			http.Redirect(w, r, "/signin", http.StatusSeeOther)
 			return
 		}
-		fn(w, request{Request: r, person: p, csrf: csrfToken(r)})
+		fn(w, request{Request: r, person: p, csrf: csrfToken(r), org: h.cfg.Org, zone: h.cfg.Zone})
 	})
 }
 
@@ -185,7 +189,7 @@ func (h *Handler) post(limit int64, fn handlerFunc) http.Handler {
 			http.Error(w, "form expired or not from this site; reload the page and try again", http.StatusForbidden)
 			return
 		}
-		fn(w, request{Request: r, person: p, csrf: want})
+		fn(w, request{Request: r, person: p, csrf: want, org: h.cfg.Org, zone: h.cfg.Zone})
 	})
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/entrycheck"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/oauth"
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -255,6 +256,7 @@ func securitySchemes(scopes ...string) mcp.Meta {
 type tools struct {
 	store               *store.Store
 	mode                Mode
+	org                 org.Org
 	meetings            jobs.Meetings
 	zone                *time.Location
 	now                 func() time.Time

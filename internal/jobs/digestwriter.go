@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/llm"
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -130,7 +131,7 @@ type writeInsight struct {
 func digestWriteInput(in store.DigestInput, loc *time.Location) (json.RawMessage, error) {
 	wi := writeInput{
 		Period: in.Start.In(loc).Format("Mon 2 Jan 2006 15:04") + " to " + in.End.In(loc).Format("Mon 2 Jan 2006 15:04") +
-			", India time",
+			", " + org.ZoneLabel(loc),
 		Entries: []writeEntry{}, EarlierEntries: []writeEntry{}, Threads: []writeThread{}, Links: []writeLink{},
 		Insights: []writeInsight{},
 	}

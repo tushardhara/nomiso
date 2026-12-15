@@ -1,0 +1,74 @@
+
+
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team · Nōmiso</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222}
+header{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:baseline;border-bottom:1px solid #ddd;padding-bottom:.5rem;margin-bottom:1rem}
+header nav{display:flex;flex-wrap:wrap;gap:.25rem 1rem;align-items:baseline}
+form.inline{display:inline;margin:0}
+button{font:inherit;padding:.35rem .9rem;cursor:pointer}
+button.link{border:0;background:none;padding:0;color:#06c;text-decoration:underline}
+textarea,input[type=text],select{font:inherit;padding:.4rem;box-sizing:border-box;width:100%;margin:.2rem 0 .6rem}
+textarea.chat{min-height:18rem;font-family:ui-monospace,monospace;font-size:.9rem}
+.note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}
+.item{border:1px solid #ddd;border-radius:6px;padding:.75rem 1rem;margin:1rem 0}
+.item h3{margin:.1rem 0 .3rem;font-size:1.05rem}
+.meta{color:#555;font-size:.85rem}
+.tag{display:inline-block;border:1px solid #bbb;border-radius:4px;padding:0 .35rem;font-size:.8rem;margin-right:.3rem}
+.proposal{border-color:#c90;color:#850}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:.4rem;text-align:left;vertical-align:top}
+details{margin:.3rem 0}pre{white-space:pre-wrap;font:inherit}
+</style>
+</head><body>
+<header><strong>Nōmiso</strong>
+<nav><a href="/">My page</a><a href="/team">Team</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
+<form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="CSRF"><button class="link">Sign out (ada)</button></form>
+</nav></header>
+<main>
+<h1>Team</h1>
+
+
+<form method="get" action="/team">
+<label for="days">Days back</label><input type="text" id="days" name="days" value="14" inputmode="numeric">
+<label for="person">Person</label><select id="person" name="person"><option value="">everyone</option><option>ada</option><option>bo</option></select>
+<label for="topic">Topic (words)</label><input type="text" id="topic" name="topic" value="">
+<button>Show</button></form>
+<p class="note">The last 14 days, since 26 Nov 2026 09:00. Shared work only: drafts, withdrawn entries and searches never appear here, and everyone sees the same page. Assistants get the same picture from get_team_context.</p>
+
+<h2>1. What is everyone working on?</h2>
+<div class="item"><h3>ada</h3>
+<p class="meta">Captures: no captures received yet</p>
+<p>Nothing shared in these 14 days.</p>
+</div><div class="item"><h3>bo</h3>
+<p class="meta">Captures: no captures received yet</p>
+<p>Nothing shared in these 14 days.</p>
+</div>
+
+<h2>2. What changed in these 14 days?</h2>
+<p class="note">Open threads (active or blocked) with entries shared in the period, most recently active first.</p>
+<p>No thread had an entry shared in this period.</p>
+
+<h2>3. What did we learn?</h2>
+<p>No thread above has a summarised understanding yet.</p>
+
+<h2>4. Where are we blocked, duplicating or disagreeing?</h2>
+<h3>Blocked threads</h3>
+<p>No thread is marked blocked.</p>
+<h3>Insights</h3>
+<p>No open insights.</p>
+
+<h3>Possible contradictions and duplicates</h3>
+<p>None proposed.</p>
+
+
+<h2>5. What decisions are needed?</h2>
+<h3>Proposed decisions</h3>
+<p class="note">A proposed decision is not decided until a founder confirms it.</p>
+<p>No proposed decision is waiting.</p>
+
+
+<h3>Open questions</h3>
+<p>No open questions.</p>
+</main></body></html>

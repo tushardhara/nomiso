@@ -29,6 +29,7 @@ import (
 
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/oauth"
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/store"
 	"github.com/tushardhara/nomiso/internal/version"
 )
@@ -45,6 +46,9 @@ type Config struct {
 	// Mode is the capture mode ($NOMISO_CAPTURE_MODE): ModeAsk ("" too) or
 	// ModeAsked.
 	Mode string
+	// Org is the organization the texts name. The zero Org is an unnamed
+	// team on the default profile ("your team").
+	Org org.Org
 	// Zone is where a since date like 2026-12-09 starts, and the zone of
 	// the meeting times. Nil means UTC.
 	Zone *time.Location
@@ -75,7 +79,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if cfg.Store == nil || cfg.Auth == nil {
 		return nil, errors.New("mcpserver: Store and Auth are required")
 	}
-	mode, err := ModeFor(cfg.Mode)
+	mode, err := ModeFor(cfg.Mode, cfg.Org)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +87,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil || pub.Host == "" || (pub.Scheme != "https" && pub.Scheme != "http") {
 		return nil, fmt.Errorf("mcpserver: public URL %q must be scheme://host[:port]", cfg.PublicURL)
 	}
-	t := &tools{store: cfg.Store, mode: mode, meetings: cfg.Meetings, zone: cfg.Zone, now: cfg.Now, logf: cfg.Logf,
+	t := &tools{store: cfg.Store, mode: mode, org: cfg.Org, meetings: cfg.Meetings, zone: cfg.Zone, now: cfg.Now, logf: cfg.Logf,
 		resourceMetadataURL: cfg.Auth.ResourceMetadataURL()}
 	if t.zone == nil {
 		t.zone = time.UTC

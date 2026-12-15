@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tushardhara/nomiso/internal/org"
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
@@ -215,7 +216,7 @@ func PrepareMeeting(ctx context.Context, st *store.Store, ms Meetings, loc *time
 		heading = briefHeading(end, loc)
 		note = "Built again on request: the emailed brief cited an entry that has been withdrawn since."
 	default:
-		heading = "Nōmiso meeting brief, made on request at " + now.In(loc).Format("Mon 2 Jan 2006, 15:04") + " India time"
+		heading = "Nōmiso meeting brief, made on request at " + now.In(loc).Format("Mon 2 Jan 2006, 15:04") + " " + org.ZoneLabel(loc)
 		if next, ok := ms.Next(now, loc); ok {
 			pb.Meeting = next
 			note = "Next meeting: " + next.In(loc).Format("Mon 2 Jan 2006, 15:04") + "."
@@ -249,7 +250,7 @@ func briefEntryIDs(in store.DigestInput, body string) []int64 {
 // period ending at end is for.
 func briefHeading(end time.Time, loc *time.Location) string {
 	return "Nōmiso meeting brief for the meeting on " + end.Add(MeetingBriefLead).In(loc).Format("Mon 2 Jan 2006, 15:04") +
-		" India time"
+		" " + org.ZoneLabel(loc)
 }
 
 // renderBrief writes the template meeting brief (PRD 14's seven parts that

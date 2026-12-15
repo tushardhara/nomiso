@@ -15,6 +15,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/tushardhara/nomiso/internal/config"
 	"github.com/tushardhara/nomiso/internal/jobs"
 	"github.com/tushardhara/nomiso/internal/seed"
 	"github.com/tushardhara/nomiso/internal/store"
@@ -35,7 +36,7 @@ commands:
   person enable NAME      allow sign-in again (revoked tokens stay revoked)
   usage [-days N]         LLM tokens and estimated cost by job kind and model, and per day
                           against the daily cap, for today and the N-1 days before
-                          (India time; N from 1 to 180, default 7)
+                          (the team's time zone; N from 1 to 180, default 7)
   seed                    load a made-up dataset (PRD 18) into a scratch database: three
                           fictional authors, their entries, threads and links. A second run
                           changes nothing. -unplaced leaves out threads and links (the input
@@ -46,7 +47,7 @@ commands:
                           answer was rejected six times). A running nomisod places them
                           within a minute; nomisod also does this at every start.
   refresh --all           queue job refresh for every stale thread that has none queued or
-                          running, as the nightly run at 00:30 India time does
+                          running, as the nightly run at 00:30 team time does
   refresh -thread ID      queue job refresh for one thread now, unless it is up to date
                           (not stale) or a refresh is already queued. A running nomisod
                           refreshes it within a minute, on the stronger model and its caps.
@@ -55,7 +56,7 @@ commands:
                           -unplaced load, also the placement score of what job place did
                           there. Refuses any database that holds more than the dataset.
                           Changes no data.
-  review                  queue job review now, besides its nightly run at 02:00 India time,
+  review                  queue job review now, besides its nightly run at 02:00 team time,
                           unless one is already queued or running. A running nomisod runs it
                           within a minute, through the LLM's token caps.
   eval                    the M2 and M3 exit checks, live (docs/M3-eval.md), on a fresh scratch
@@ -71,14 +72,32 @@ commands:
 `
 
 // openStore opens the database as nomisod does, so a withdrawal (the
-// seeder's) or migration 0011's catch-up renders a stored digest again with
-// the same template (PRD 10.5 step 4).
+// seeder's) renders a stored digest again with the same template, in the
+// configured time zone (PRD 10.5 step 4).
 func openStore(ctx context.Context, path string) (*store.Store, error) {
-	team, err := time.LoadLocation(jobs.TeamZone)
+	s, _, err := openConfigured(ctx, path, os.Getenv)
+	return s, err
+}
+
+// openConfigured is openStore that also returns the configuration, read as
+// nomisod reads it (internal/config, with the database's profile marker).
+func openConfigured(ctx context.Context, path string, getenv func(string) string) (*store.Store, config.Config, error) {
+	s, err := store.Open(ctx, path)
 	if err != nil {
-		return nil, err
+		return nil, config.Config{}, err
 	}
-	return store.Open(ctx, path, store.WithDigestRender(jobs.CorrectedDigestRender(team)))
+	stored, err := s.InstallSetting(ctx, store.SettingProfile)
+	if err != nil {
+		s.Close()
+		return nil, config.Config{}, err
+	}
+	cfg, _, err := config.Load(getenv, stored)
+	if err != nil {
+		s.Close()
+		return nil, config.Config{}, err
+	}
+	s.SetDigestRender(jobs.CorrectedDigestRender(cfg.Zone))
+	return s, cfg, nil
 }
 
 // DefaultDB is the database path when neither -db nor $NOMISO_DB is set.

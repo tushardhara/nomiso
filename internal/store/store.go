@@ -154,6 +154,8 @@ var migrationHooks = map[int]func(*Store, context.Context, *sql.Tx) error{
 	// 0011: entries withdrawn before PR 23 leave nothing behind either
 	// (PRD 10.5).
 	11: (*Store).backfillWithdrawals,
+	// 0012: an upgraded database keeps the Playable profile.
+	12: (*Store).markPlayableUpgrade,
 }
 
 // migrate applies every migration newer than the database's version, each in

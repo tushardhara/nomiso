@@ -8,11 +8,14 @@ import (
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// TeamZone is the zone the team's schedules are set in (PRD section 14).
-// The server must load it without the host's zone files, so cmd/nomisod
-// imports time/tzdata ("go doc time/tzdata" and "go doc time.LoadLocation",
-// Go 1.26.4, checked 10 Dec 2026: LoadLocation falls back to the embedded copy
-// when the system has none).
+// TeamZone is the Playable founding team's zone: the m2 dataset's calendar
+// (internal/eval, internal/seed) and the Playable profile's default
+// (org.Org.DefaultZone). nomisod's own zone is configuration
+// (NOMISO_TIMEZONE, internal/config). The server loads zones without the
+// host's zone files, so cmd/nomisod imports time/tzdata ("go doc
+// time/tzdata" and "go doc time.LoadLocation", Go 1.26.4, checked 10 Dec
+// 2026: LoadLocation falls back to the embedded copy when the system has
+// none).
 const TeamZone = "Asia/Kolkata"
 
 // DefaultTick is how often the scheduler looks for a due period.
@@ -25,8 +28,9 @@ type Schedule struct {
 	Last func(now time.Time) time.Time
 }
 
-// Daily is due every day at hour:minute in loc. DST gaps and repeats follow
-// time.Date; Asia/Kolkata has neither.
+// Daily is due every day at hour:minute in loc. A time a daylight-saving
+// change skips or repeats is normalised by time.Date, so the job still runs
+// once that day (schedule_dst_test.go).
 func Daily(kind string, hour, minute int, loc *time.Location) Schedule {
 	return Schedule{Kind: kind, Last: func(now time.Time) time.Time {
 		n := now.In(loc)
