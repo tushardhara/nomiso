@@ -1,16 +1,22 @@
 # Configuration
 
-nomisod and the `nomiso` CLI are configured with environment variables. This page lists every one they read, and the settings of the cloud kit's `workspace.sh`. `deploy/nomisod/docs_test.go` fails if the code or `workspace.sh` reads a variable that has no row on this page.
+nomisod and the `nomiso` CLI read their settings from environment variables. This page lists every variable they read. It also lists the settings of `workspace.sh`, the cloud kit's provisioner.
 
-Where to set them:
+Variables are grouped by what they set. Retired variables are listed at the end. A test keeps the page complete: `deploy/nomisod/docs_test.go` fails if the code or `workspace.sh` reads a variable that has no row on this page.
 
-- **Standalone install** (`compose.yaml`, [quickstart.md](quickstart.md)): in `.env`, copied from `env.example`.
-- **Install behind Caddy** (`deploy/nomisod/`, [DEPLOY.md](DEPLOY.md)): settings in `config.env`, secrets in `secrets.env`. `config.env.example` and `secrets.env.example` describe both files line by line.
-- **A binary you run yourself:** the process environment.
+## Where to set them
 
-nomisod checks its settings at start-up. A value it cannot parse stops it, with a message that names the variable. A typo never turns a feature off quietly or sends data somewhere unexpected. The start-up log says what was chosen. It never prints a secret.
+- Standalone install (`compose.yaml`, [quickstart.md](quickstart.md)): in `.env`, copied from `env.example`.
+- Install behind Caddy (`deploy/nomisod/`, [DEPLOY.md](DEPLOY.md)): settings in `config.env`, secrets in `secrets.env`. `config.env.example` and `secrets.env.example` describe both files line by line.
+- A binary you run yourself: the process environment.
 
-"Secret: yes" means the value is a credential. Keep it out of chats, issues, commits, command lines and logs.
+## How settings are checked
+
+nomisod checks its settings at start-up. A value it cannot parse stops it, with a message that names the variable. A typo never turns a feature off quietly or sends data somewhere unexpected.
+
+The start-up log says what was chosen. It never prints a secret.
+
+"Secret: yes" in a table means the value is a credential. Keep it out of chats, issues, commits, command lines and logs.
 
 ## Core
 
@@ -25,7 +31,7 @@ nomisod checks its settings at start-up. A value it cannot parse stops it, with 
 | `NOMISO_CONFIG_VERSION` | empty | The configuration schema version the settings were written for. The current version is 1. A newer number stops start-up | No | no |
 | `NOMISO_MAX_PEOPLE` | empty: no limit | The most people enabled at once, unused invitations included. `bootstrap`, `person add`, invitations at `/admin` and enabling someone again are refused at the limit; disabling someone frees a place ([admin.md](admin.md#limit-of-people)). A whole number from 1. The cloud kit sets 5 | No | no |
 
-Command-line flags of `nomisod`: `-listen` (default `:8080`), `-db` (default `$NOMISO_DB`) and `-public-url` (default `$NOMISO_PUBLIC_URL`). `nomisod admin` takes `-db` before its command.
+`nomisod` also takes three command-line flags: `-listen` (default `:8080`), `-db` (default `$NOMISO_DB`) and `-public-url` (default `$NOMISO_PUBLIC_URL`). `nomisod admin` takes `-db` before its command.
 
 ## Organization profile
 
@@ -54,7 +60,7 @@ Email carries sign-in codes and invitations only. Nōmiso sends no digest or mee
 
 ## LLM jobs
 
-A few background jobs use a language model. Capture, search, team context, threads and `prepare_meeting` need none. What each job sends, and to whom: [models.md](models.md) and [architecture.md](architecture.md).
+Four optional background jobs use a language model. Capture, search, team context, threads and `prepare_meeting` need none. What each job sends, and to whom: [models.md](models.md) and [architecture.md](architecture.md).
 
 | Name | Default | What it does | Required | Secret |
 |---|---|---|---|---|
@@ -79,7 +85,7 @@ A few background jobs use a language model. Capture, search, team context, threa
 | `NOMISO_LLM_PRICES` | empty: tokens without cost | Prices for `nomisod admin usage`, in US dollars per million input/output tokens, such as `model-a=0.10/0.50,>100000=0.50/2.50; model-b=2/10`. An unknown price never lifts a cap | No | no |
 | `NOMISO_DEV_LLM_REPLAY` | empty | Development only: a directory of recorded model outputs, replayed by provider `replay` | No | no |
 
-A job kind with no model is off: its jobs fail at once and send nothing. Each cap must be a whole number above 0.
+A job kind with no model is off. Its jobs fail at once and send nothing. Each cap must be a whole number above 0.
 
 ## Retrieval
 
@@ -143,7 +149,7 @@ The cloud kit's template (`deploy/cloud/workspace.compose.yaml`) sets `NOMISO_HO
 
 ## Cloud operator (`workspace.sh`)
 
-Read by `deploy/cloud/workspace.sh` on the operator's host, not by nomisod ([cloud.md](cloud.md)). The cloud kit is supervised and for internal validation only: there is no public sign-up, and the owner must approve a budget before any public launch. `workspace.sh` checks every value before it changes anything.
+Read by `deploy/cloud/workspace.sh` on the operator's host, not by nomisod ([cloud.md](cloud.md)). The cloud kit is supervised and for internal validation only. There is no public sign-up, and the owner must approve a budget before any public launch. `workspace.sh` checks every value before it changes anything.
 
 | Name | Default | What it does | Required | Secret |
 |---|---|---|---|---|
@@ -157,7 +163,7 @@ Read by `deploy/cloud/workspace.sh` on the operator's host, not by nomisod ([clo
 | `NOMISO_CLOUD_LLM_DAILY_TOKENS` | `100000` (a planning number, not an approved budget) | Passed to each workspace as `NOMISO_LLM_DAILY_TOKENS` | No | no |
 | `NOMISO_CLOUD_LLM_MONTHLY_TOKENS` | `2000000` (a planning number, not an approved budget) | Passed to each workspace as `NOMISO_LLM_MONTHLY_TOKENS` | No | no |
 
-`workspace.sh` also sets `NOMISO_WS_ID` and `NOMISO_WS_ORG` for the Compose template itself; do not set them. `DOCKER` (default `docker`) names the docker command; the tests use it to stub Docker.
+`workspace.sh` also sets `NOMISO_WS_ID` and `NOMISO_WS_ORG` for the Compose template itself. Do not set them. `DOCKER` (default `docker`) names the docker command. The tests use it to stub Docker.
 
 ## Retired variables
 
