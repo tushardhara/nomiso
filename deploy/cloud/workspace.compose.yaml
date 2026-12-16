@@ -29,6 +29,9 @@ services:
       # All model jobs together, tokens a day; nomisod's own default is
       # 300000. This is a planning number, not an approved budget.
       NOMISO_LLM_DAILY_TOKENS: ${NOMISO_CLOUD_LLM_DAILY_TOKENS:-100000}
+      # The same per calendar month: about 20 full days of the daily cap.
+      # A planning number too, until the owner approves a budget.
+      NOMISO_LLM_MONTHLY_TOKENS: ${NOMISO_CLOUD_LLM_MONTHLY_TOKENS:-2000000}
       # Written by the proxy route (workspace.sh), overwriting anything the
       # client sent; nomisod trusts it only from a private peer.
       NOMISO_CLIENT_IP_HEADER: Nomiso-Client-IP

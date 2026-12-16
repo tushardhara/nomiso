@@ -20,6 +20,10 @@ const (
 	// EnvDailyTokens is the daily cap across all job kinds, in tokens
 	// (input and output together). Unset: DefaultDailyTokens.
 	EnvDailyTokens = "NOMISO_LLM_DAILY_TOKENS"
+	// EnvMonthlyTokens caps all job kinds together per calendar month in
+	// the team's zone. Unset: no monthly cap; the daily cap still bounds a
+	// month at about 31 days of it.
+	EnvMonthlyTokens = "NOMISO_LLM_MONTHLY_TOKENS"
 )
 
 // EnvKindTokens is the variable that sets a job kind's own daily cap, such as
@@ -62,16 +66,22 @@ type CapError struct {
 	JobKind JobKind
 	// Kind is true when the kind's own cap was reached, false for the cap
 	// across all kinds.
-	Kind  bool
-	Limit int64     // the cap, in tokens per day
-	Used  int64     // tokens used today, plus those reserved by calls in flight
-	Need  int64     // what this call reserves (Reservation)
-	Reset time.Time // when the day ends and the cap resets, in the caps' zone
+	Kind bool
+	// Monthly is true when the monthly cap was reached; Limit, Used and
+	// Reset are then the month's.
+	Monthly bool
+	Limit   int64     // the cap, in tokens per day
+	Used    int64     // tokens used today, plus those reserved by calls in flight
+	Need    int64     // what this call reserves (Reservation)
+	Reset   time.Time // when the day ends and the cap resets, in the caps' zone
 }
 
 func (e *CapError) Error() string {
 	scope := "daily token cap"
-	if e.Kind {
+	switch {
+	case e.Monthly:
+		scope = "monthly token cap"
+	case e.Kind:
 		scope = "daily token cap for " + string(e.JobKind)
 	}
 	return fmt.Sprintf("llm: %s: %s reached (%d of %d used, this call may need %d); resets %s",
@@ -91,6 +101,8 @@ type Caps struct {
 	DailyDefault bool
 	// Kind holds the kinds with a daily cap of their own.
 	Kind map[JobKind]int64
+	// Monthly caps all job kinds together per calendar month; 0: none.
+	Monthly int64
 	// Zone is where a day starts: the team's zone. Nil means UTC.
 	Zone *time.Location
 }
@@ -106,6 +118,13 @@ func CapsFromEnv(getenv func(string) string, zone *time.Location) (Caps, error) 
 			return Caps{}, err
 		}
 		c.Daily, c.DailyDefault = n, false
+	}
+	if v := strings.TrimSpace(getenv(EnvMonthlyTokens)); v != "" {
+		n, err := parseTokens(EnvMonthlyTokens, v)
+		if err != nil {
+			return Caps{}, err
+		}
+		c.Monthly = n
 	}
 	for _, k := range JobKinds {
 		name := EnvKindTokens(k)
@@ -143,6 +162,15 @@ func (c Caps) Day(t time.Time) (start, end time.Time) {
 	return start, time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, loc)
 }
 
+// Month returns the start and end of the calendar month t falls in, in the
+// caps' zone.
+func (c Caps) Month(t time.Time) (start, end time.Time) {
+	loc := c.zone()
+	l := t.In(loc)
+	start = time.Date(l.Year(), l.Month(), 1, 0, 0, 0, 0, loc)
+	return start, start.AddDate(0, 1, 0)
+}
+
 // Describe says what the caps are, for the start-up log.
 func (c Caps) Describe() string {
 	var b strings.Builder
@@ -161,6 +189,9 @@ func (c Caps) Describe() string {
 		b.WriteString("; per kind: " + strings.Join(kinds, ", "))
 	} else {
 		b.WriteString("; no per-kind caps")
+	}
+	if c.Monthly > 0 {
+		fmt.Fprintf(&b, "; monthly token cap %d", c.Monthly)
 	}
 	return b.String()
 }
@@ -292,6 +323,25 @@ func (c *Capped) reserve(ctx context.Context, kind JobKind, need int64) error {
 		mine := used[string(kind)] + c.pending[kind]
 		if mine+need > limit {
 			return &CapError{JobKind: kind, Kind: true, Limit: limit, Used: mine, Need: need, Reset: end}
+		}
+	}
+	if c.Caps.Monthly > 0 {
+		mstart, mend := c.Caps.Month(c.now())
+		month, err := c.Usage.LLMTokensSince(ctx, mstart)
+		if err != nil {
+			return fmt.Errorf("llm: %s: read this month's usage: %w", kind, err)
+		}
+		var mtotal int64
+		for k, n := range month {
+			if k != EmbedUsageKind {
+				mtotal += n
+			}
+		}
+		for _, n := range c.pending {
+			mtotal += n
+		}
+		if mtotal+need > c.Caps.Monthly {
+			return &CapError{JobKind: kind, Monthly: true, Limit: c.Caps.Monthly, Used: mtotal, Need: need, Reset: mend}
 		}
 	}
 	if c.pending == nil {
