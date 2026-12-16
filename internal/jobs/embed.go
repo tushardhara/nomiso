@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 	"unicode/utf8"
@@ -42,12 +43,22 @@ type Embedder struct {
 }
 
 // Handle is the job handler for KindEmbed. A provider error fails the run,
-// which the queue retries; capture and search never wait on it.
+// which the queue retries; capture and search never wait on it. The daily
+// cap (embed.ErrCapReached) ends the run without failing it: the scheduled
+// runs continue once the day is over.
 func (e *Embedder) Handle(ctx context.Context, _ Job) error {
 	n, tokens, err := e.Sweep(ctx, EmbedRunLimit)
-	if n > 0 && e.Logf != nil {
-		// Counts only: never a text.
-		e.Logf("embed: %d entries embedded with %s (%d input tokens reported)", n, e.Embed.Model(), tokens)
+	if e.Logf != nil {
+		if n > 0 {
+			// Counts only: never a text.
+			e.Logf("embed: %d entries embedded with %s (%d input tokens reported)", n, e.Embed.Model(), tokens)
+		}
+		if errors.Is(err, embed.ErrCapReached) {
+			e.Logf("embed: stopped by the daily cap; search uses FTS5 for the entries not embedded yet: %v", err)
+		}
+	}
+	if errors.Is(err, embed.ErrCapReached) {
+		return nil
 	}
 	return err
 }

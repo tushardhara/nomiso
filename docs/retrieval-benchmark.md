@@ -27,6 +27,7 @@ Run on 15 Dec 2026. Embeddings from `nomic-embed-text:latest` (Ollama id 0a109f4
 | `NOMISO_EMBED_MODEL` | the provider's model id, such as `nomic-embed-text` | none (required with a provider) |
 | `NOMISO_EMBED_URL` | base URL; https, or http to a loopback address only | `http://127.0.0.1:11434` (Ollama), `https://api.openai.com/v1` (OpenAI) |
 | `NOMISO_RETRIEVAL` | `fts`, `hybrid` | `fts` |
+| `NOMISO_EMBED_DAILY_TOKENS` | daily cap on embedding input tokens; calls are recorded in `llm_usage` as kind `embed` | `2000000` |
 | `NOMISO_HOSTED` | `1` refuses a custom `NOMISO_EMBED_URL` | empty |
 | `OPENAI_API_KEY` | secret, for `openai` only | none |
 

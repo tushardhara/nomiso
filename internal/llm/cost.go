@@ -179,7 +179,7 @@ type UsageDay struct {
 type UsageReport struct {
 	Lines    []UsageLine // by job kind, then model
 	Models   []UsageLine // by model
-	Days     []UsageDay  // the days with any usage, oldest first
+	Days     []UsageDay  // the days with any usage, oldest first; embeddings left out
 	Total    UsageLine
 	Unpriced []string // models with usage and no price, sorted
 }
@@ -211,12 +211,15 @@ func Summarize(rows []UsageRow, prices Prices, zone *time.Location) UsageReport 
 			models[r.Model] = &UsageLine{Model: r.Model}
 		}
 		models[r.Model].add(r, cost, ok)
+		rep.Total.add(r, cost, ok)
+		if r.JobKind == EmbedUsageKind {
+			continue // Days are measured against the daily cap, which embeddings are outside
+		}
 		start, _ := Caps{Zone: zone}.Day(r.Created)
 		if days[start] == nil {
 			days[start] = &UsageDay{Day: start}
 		}
 		days[start].add(r, cost, ok)
-		rep.Total.add(r, cost, ok)
 	}
 
 	kindOrder := map[string]int{}
