@@ -50,7 +50,7 @@ func jobsCmd(ctx context.Context, dbPath string, args []string, stdout, stderr i
 	}
 	start, _ := llm.Caps{Zone: cfg.Zone}.Day(at)
 	since := start.AddDate(0, 0, -(*days - 1))
-	waiting, oldest, placed, err := s.PlacementBacklog(ctx, since)
+	backlog, err := s.PlacementBacklog(ctx, since)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -80,24 +80,28 @@ func jobsCmd(ctx context.Context, dbPath string, args []string, stdout, stderr i
 			fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", q.Kind, q.Due, q.Later, q.Running, q.Done, q.Failed, q.Retried, age)
 		}
 		tw.Flush()
-		fmt.Fprintln(stdout, "\nLATER: postponed (a token cap, or a retry after a failure). RETRIED: claimed more than once.")
+		fmt.Fprintln(stdout, "\nLATER: not due yet (scheduled, postponed by a token cap, or a retry after a failure). RETRIED: tried more than once.")
 	}
 
 	fmt.Fprintln(stdout)
-	switch {
-	case waiting == 0:
-		fmt.Fprintln(stdout, "Placement: no shared entry is waiting for a thread.")
-	default:
-		fmt.Fprintf(stdout, "Placement: %d shared %s waiting for a thread, the oldest shared %s ago. They are searchable meanwhile.\n",
-			waiting, plural(waiting, "entry", "entries"), ago(at.Sub(oldest)))
+	if backlog.Waiting == 0 {
+		fmt.Fprintln(stdout, "Placement: no shared entry is queued for a thread.")
+	} else {
+		fmt.Fprintf(stdout, "Placement: %d shared %s queued for a thread, the oldest shared %s ago.\n",
+			backlog.Waiting, plural(backlog.Waiting, "entry", "entries"), ago(at.Sub(backlog.OldestWaiting)))
 	}
+	if backlog.Unfiled > 0 {
+		fmt.Fprintf(stdout, "%d shared %s in no thread and not queued for one (a place job failed for good, see below, or none was queued). "+
+			"Fix the cause, then run `nomisod admin place --all`.\n", backlog.Unfiled, plural(backlog.Unfiled, "entry is", "entries are"))
+	}
+	fmt.Fprintln(stdout, "Entries in no thread are searchable meanwhile.")
 	fmt.Fprintf(stdout, "Job place over %d %s: %d calls, %d input and %d output tokens, %d %s placed",
-		*days, plural(*days, "day", "days"), place.Calls, place.InTokens, place.OutTokens, placed, plural(placed, "entry", "entries"))
-	if placed > 0 {
-		per := float64(place.InTokens+place.OutTokens) / float64(placed)
+		*days, plural(*days, "day", "days"), place.Calls, place.InTokens, place.OutTokens, backlog.Placed, plural(backlog.Placed, "entry", "entries"))
+	if backlog.Placed > 0 {
+		per := float64(place.InTokens+place.OutTokens) / float64(backlog.Placed)
 		fmt.Fprintf(stdout, "; %.0f tokens per entry placed, %.0f per 1,000", per, per*1000)
 		if place.Calls > 0 && place.Unpriced == 0 {
-			fmt.Fprintf(stdout, " ($%.2f per 1,000 at %s)", place.Cost/float64(placed)*1000, llm.EnvPrices)
+			fmt.Fprintf(stdout, " ($%.2f per 1,000 at %s)", place.Cost/float64(backlog.Placed)*1000, llm.EnvPrices)
 		}
 	}
 	fmt.Fprintln(stdout, ".")

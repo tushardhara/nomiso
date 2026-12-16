@@ -52,9 +52,16 @@ func TestJobQueueFailuresBacklog(t *testing.T) {
 	if _, err := s.ApplyPlacement(ctx, job, Placement{EntryID: a}); err != nil {
 		t.Fatal(err)
 	}
-	waiting, oldest, placed, err := s.PlacementBacklog(ctx, testNow.Add(-time.Hour))
-	if err != nil || waiting != 1 || !oldest.Equal(testNow) || placed != 1 {
-		t.Fatalf("backlog = %d, %v, %d, %v", waiting, oldest, placed, err)
+	b, err := s.PlacementBacklog(ctx, testNow.Add(-time.Hour))
+	if err != nil || b != (Backlog{Waiting: 1, OldestWaiting: testNow, Placed: 1}) {
+		t.Fatalf("backlog = %+v, %v", b, err)
+	}
+	// A place job that failed for good leaves its entry unfiled, not waiting.
+	if _, err := s.DB.Exec(`UPDATE jobs SET state = 'failed' WHERE kind = 'place' AND state = 'queued'`); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = s.PlacementBacklog(ctx, testNow.Add(-time.Hour)); err != nil || b != (Backlog{Unfiled: 1, Placed: 1}) {
+		t.Fatalf("backlog after failure = %+v, %v", b, err)
 	}
 }
 

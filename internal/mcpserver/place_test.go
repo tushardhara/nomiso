@@ -135,4 +135,20 @@ func TestSyncSaysWhenFilingIsBehind(t *testing.T) {
 		strings.Contains(out.Note, "within a minute") || strings.Contains(out.Note, "Plan cards") {
 		t.Fatalf("note = %q", out.Note)
 	}
+	// A draft reply says nothing about filing.
+	d := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Unasked draft", "b")),
+		"share", "draft", "conversation_key", "chat-3"))
+	if strings.Contains(d.Note, "behind") {
+		t.Fatalf("draft note = %q", d.Note)
+	}
+	// A place job that failed for good (no model) promises nothing: no job
+	// will file the entry, so the reply does not say it will.
+	if _, err := e.st.DB.Exec(`UPDATE jobs SET state = 'failed' WHERE kind = 'place'`); err != nil {
+		t.Fatal(err)
+	}
+	again := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Third finding", "b")),
+		"share", "now", "conversation_key", "chat-4"))
+	if strings.Contains(again.Note, "behind") {
+		t.Fatalf("note after failures = %q", again.Note)
+	}
 }

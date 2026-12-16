@@ -273,7 +273,16 @@ func TestThreadsPageSaysWhenFilingIsBehind(t *testing.T) {
 	e.seed(e.ada, "w", true, "Waiting entry")
 	body := html.UnescapeString(ada.do("GET", "/threads", nil).Body.String())
 	if !strings.Contains(body, `<p class="note" role="status">Filing is behind: 1 shared entry is waiting for a thread, the oldest since 10 Dec 2026 09:00.`) ||
-		strings.Contains(body, "Waiting entry") {
+		strings.Contains(body, "Waiting entry") || strings.Contains(body, "in no thread because") {
 		t.Fatalf("page:\n%s", body)
+	}
+	// Its place job failed for good: no longer "behind", but not filed.
+	if _, err := e.st.DB.Exec(`UPDATE jobs SET state = 'failed' WHERE kind = 'place'`); err != nil {
+		t.Fatal(err)
+	}
+	body = html.UnescapeString(ada.do("GET", "/threads", nil).Body.String())
+	if strings.Contains(body, "Filing is behind") ||
+		!strings.Contains(body, `<p class="note" role="status">1 shared entry is in no thread because filing failed or no AI model is configured.`) {
+		t.Fatalf("page after failure:\n%s", body)
 	}
 }

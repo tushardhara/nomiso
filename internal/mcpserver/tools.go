@@ -448,12 +448,13 @@ func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 // the assistant can mention them at once. It needs no model
 // (store.Suggest). A failure leaves them out; the save stands.
 func (t *tools) suggest(ctx context.Context, out *SyncOutput, in []EntryInput) {
-	provisional := false
+	provisional, shared := false, false
 	for i := range out.Entries {
 		se := &out.Entries[i]
 		if se.Status != store.StatusShared {
 			continue
 		}
+		shared = true
 		hint := ""
 		if i < len(in) {
 			hint = in[i].ThreadHint
@@ -471,7 +472,10 @@ func (t *tools) suggest(ctx context.Context, out *SyncOutput, in []EntryInput) {
 			se.Related = append(se.Related, RelatedEntry{ID: m.ID, Author: m.Author, Kind: m.Kind, Title: m.Title})
 		}
 	}
-	behind := t.behind(ctx)
+	behind := ""
+	if shared {
+		behind = t.behind(ctx)
+	}
 	switch {
 	case behind != "":
 		if provisional {
@@ -488,18 +492,18 @@ func (t *tools) suggest(ctx context.Context, out *SyncOutput, in []EntryInput) {
 // read it is logged and treated as not behind.
 func (t *tools) behind(ctx context.Context) string {
 	now := t.now()
-	n, oldest, _, err := t.store.PlacementBacklog(ctx, now)
+	b, err := t.store.PlacementBacklog(ctx, now)
 	if err != nil {
 		t.logf("mcp: placement backlog: %v", err)
 		return ""
 	}
-	if n == 0 || now.Sub(oldest) <= store.PlacementBehind {
+	if b.Waiting == 0 || now.Sub(b.OldestWaiting) <= store.PlacementBehind {
 		return ""
 	}
 	return fmt.Sprintf("Filing is behind: %d shared %s waiting for a thread, the oldest since %s %s time "+
-		"(the team's daily model budget may be used up, or no model is configured). "+
+		"(the team's daily model budget may be used up, or the model is failing and being retried). "+
 		"Waiting entries are searchable now and are filed when Nōmiso can.",
-		n, plural(n, "entry is", "entries are"), oldest.In(t.zone).Format("2 Jan 15:04"), t.zone)
+		b.Waiting, plural(b.Waiting, "entry is", "entries are"), b.OldestWaiting.In(t.zone).Format("2 Jan 15:04"), t.zone)
 }
 
 // shareOf reads the share argument for the mode: whether the entries are
