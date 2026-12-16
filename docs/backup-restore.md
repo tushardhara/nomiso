@@ -78,9 +78,9 @@ What it does, in order:
 1. **Refuses an existing database** unless you add `-force`. That includes a lone `-wal`, `-shm` or `-journal` file at the target, which must never meet the restored database. With `-force` the old files are kept, never deleted: `nomiso.db` becomes `nomiso.db.before-restore-<UTC time>`, its `-wal` and `-shm` beside it with the same name, so the old database still opens. Delete them once you are sure.
 2. With `-force`, **reads what the existing database withdrew, disabled and revoked**: its withdrawn entries, its disabled people and its live sign-ins. If it cannot be read, the restore stops here and nothing changes (see [Withdrawals and restores](#withdrawals-and-restores)).
 3. Writes `nomiso.db.restore-failed`, saying a restore has started.
-4. Copies the backup to a new file in the target's directory and runs the same checks as `backup` on the copy. A backup that fails them is not used.
+4. Copies the backup to a new file in the target's directory and runs the same checks as `backup` on the copy. A backup that fails them is not used. Then it opens the copy as `nomisod` does, which applies any newer migrations, and **carries over** what step 2 read, still on the copy. If that fails, nothing at the target has moved, so a second restore reads the existing database whole again.
 5. Moves the old files aside (with `-force`), renames the copy into place (atomic on one file system) and syncs the directory.
-6. Opens it as `nomisod` does, which applies any newer migrations, and **carries over** what step 2 read. Then it checks the database again and prints the counts and what was carried over.
+6. Opens it again, checks it and prints the counts and what was carried over.
 7. Removes `nomiso.db.restore-failed`.
 
 ### The restore-failed marker
@@ -116,7 +116,7 @@ A backup is older than the database it replaces. When a restore replaces an exis
 carried over from the database it replaced: 2 entries withdrawn, 1 people disabled, 5 sign-ins revoked
 ```
 
-A restore that has nothing to carry over from cannot do this, so a withdrawal made after the backup is not applied. That covers a clean instance, a lost database, and `-no-reconcile`. Its author must withdraw it again (My page, or `delete_entry` in their assistant), and an admin must disable again anyone who should not have access. The restore says so. After such a restore, tell the team which period the backup is from.
+A database with nobody in it, such as one that a stray `nomisod admin` command created on a new server, is not used as a source: read as one, it would revoke every sign-in in the backup. A restore that has nothing to carry over from cannot do this, so a withdrawal made after the backup is not applied. That covers a clean instance, a lost database, and `-no-reconcile`. Its author must withdraw it again (My page, or `delete_entry` in their assistant), and an admin must disable again anyone who should not have access. The restore says so. After such a restore, tell the team which period the backup is from.
 
 **If the existing database cannot be read** (it is damaged, which may be why you restore), the restore refuses and changes nothing. If you can recover a readable copy of it, put that copy at the database path in place of the damaged file, then restore with `-force`: the carry-over reads the copy. Only when no readable copy can be had, run the restore with `-force -no-reconcile` and repeat withdrawals and disables by hand. The damaged file is still kept aside.
 

@@ -19,7 +19,9 @@ type Revocations struct {
 	// Live holds the token hashes of the credentials there that are not
 	// revoked. Any other credential in the restored database was revoked,
 	// signed out or removed since the backup, or never existed there.
-	Live map[string]bool
+	Live map[string]bool // People counts the people there; 0 means an empty database, which
+	// has nothing to carry over.
+	People int
 }
 
 // WithdrawnRef identifies a withdrawn entry: its id, author and creation
@@ -57,6 +59,9 @@ func ReadRevocations(ctx context.Context, path string) (Revocations, error) {
 		return Revocations{}, fmt.Errorf("store: read revocations of %s: %w", path, err)
 	}
 	if r.Disabled, err = column(ctx, db, `SELECT name FROM people WHERE disabled = 1 ORDER BY name`); err != nil {
+		return Revocations{}, fmt.Errorf("store: read revocations of %s: %w", path, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM people`).Scan(&r.People); err != nil {
 		return Revocations{}, fmt.Errorf("store: read revocations of %s: %w", path, err)
 	}
 	live, err := column(ctx, db, `SELECT token_hash FROM credentials WHERE revoked = 0`)

@@ -140,7 +140,12 @@ func runRestore(ctx context.Context, dbPath string, args []string, stdout, stder
 				"with -no-reconcile and repeat them by hand (docs/backup-restore.md)\n", err, *target)
 			return 1
 		}
-		rev = &r
+		// A database with nobody in it (one a stray command created on a
+		// new server) has nothing to carry over; read as a source, it
+		// would revoke every sign-in in the backup.
+		if r.People > 0 {
+			rev = &r
+		}
 		existing = existingFiles(*target)
 	}
 	marker := RestoreMarker(*target)
@@ -186,8 +191,8 @@ func runRestore(ctx context.Context, dbPath string, args []string, stdout, stder
 		fmt.Fprintln(stdout, "-no-reconcile: withdrawals, disabled people and revoked sign-ins since this backup are not in it: "+
 			"repeat them by hand (docs/backup-restore.md)")
 	default:
-		fmt.Fprintln(stdout, "there was no database to carry withdrawals over from: withdrawals, disabled people and revoked sign-ins "+
-			"made after this backup was taken are not in it; repeat them by hand (docs/backup-restore.md)")
+		fmt.Fprintln(stdout, "there was no database, or only an empty one, to carry withdrawals over from: withdrawals, disabled people "+
+			"and revoked sign-ins made after this backup was taken are not in it; repeat them by hand (docs/backup-restore.md)")
 	}
 	return 0
 }
@@ -204,9 +209,9 @@ func existingFiles(target string) []string {
 }
 
 // restore copies from into a new file beside target, checks the copy,
-// moves the existing files aside, renames the copy into place, opens it as
-// nomisod would, which applies newer migrations, and carries rev over to it
-// (none when rev is nil). It returns the files moved aside, also on failure.
+// carries rev over to it (none when rev is nil), moves the existing files
+// aside, renames the copy into place and opens it as nomisod would. It
+// returns the files moved aside, also on failure.
 func restore(ctx context.Context, from, target string, existing []string, rev *store.Revocations,
 	now func() time.Time) (store.Counts, store.Carried, []string, error) {
 	var carried store.Carried
@@ -231,6 +236,27 @@ func restore(ctx context.Context, from, target string, existing []string, rev *s
 	if _, err := store.VerifyFile(ctx, name); err != nil {
 		return store.Counts{}, carried, nil, fmt.Errorf("the backup failed its checks: %w", err)
 	}
+	// Carry over on the copy, before anything at target moves: a failure
+	// here leaves the replaced database where it was, so a second restore
+	// reads it whole again.
+	if rev != nil {
+		s, err := store.Open(ctx, name)
+		if err != nil {
+			return store.Counts{}, carried, nil, fmt.Errorf("open the restored copy: %w", err)
+		}
+		if carried, err = s.CarryOver(ctx, *rev); err != nil {
+			s.Close()
+			return store.Counts{}, carried, nil, fmt.Errorf("carry over the replaced database's withdrawals and revocations: %w", err)
+		}
+		if err := s.Close(); err != nil {
+			return store.Counts{}, carried, nil, err
+		}
+		// Closing checkpoints the copy's write-ahead log into it; only the
+		// main file is renamed, so a log left behind would lose the carry-over.
+		if _, err := os.Lstat(name + "-wal"); err == nil {
+			return store.Counts{}, carried, nil, fmt.Errorf("the restored copy kept a write-ahead log after closing; nothing was changed")
+		}
+	}
 	var aside []string
 	stamp := now().UTC().Format("20060102T150405Z")
 	for _, p := range existing {
@@ -252,12 +278,6 @@ func restore(ctx context.Context, from, target string, existing []string, rev *s
 	s, err := store.Open(ctx, target)
 	if err != nil {
 		return store.Counts{}, carried, aside, fmt.Errorf("open the restored database: %w", err)
-	}
-	if rev != nil {
-		if carried, err = s.CarryOver(ctx, *rev); err != nil {
-			s.Close()
-			return store.Counts{}, carried, aside, fmt.Errorf("carry over the replaced database's withdrawals and revocations: %w", err)
-		}
 	}
 	if err := s.Close(); err != nil {
 		return store.Counts{}, carried, aside, err

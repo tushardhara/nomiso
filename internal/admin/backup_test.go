@@ -346,3 +346,33 @@ func TestRestoreRefusesUnreadableCurrent(t *testing.T) {
 		t.Fatalf("restore -no-reconcile: %d %q %q", code, stdout, errOut)
 	}
 }
+
+// A restore over an empty database (one a stray command created on a new
+// server, docs/BACKUP.md) carries nothing over: it would otherwise revoke
+// every sign-in in the backup.
+func TestRestoreOverEmptyDatabase(t *testing.T) {
+	ctx := context.Background()
+	src, _, _ := teamDB(t)
+	bak := filepath.Join(t.TempDir(), "nomiso.bak")
+	if code, _, errOut := run(t, src, "backup", "-out", bak); code != 0 {
+		t.Fatalf("backup: %q", errOut)
+	}
+	target := filepath.Join(t.TempDir(), "nomiso.db")
+	empty, err := store.Open(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty.Close()
+	code, stdout, errOut := run(t, target, "restore", "-from", bak, "-force")
+	if code != 0 || !strings.Contains(stdout, "only an empty one") {
+		t.Fatalf("restore over an empty database: %d %q %q", code, stdout, errOut)
+	}
+	s, err := store.Open(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if scalar[bool](t, s, `SELECT revoked FROM credentials WHERE token_hash = 'feedfacefeedface'`) {
+		t.Error("the backup's sign-in was revoked")
+	}
+}
