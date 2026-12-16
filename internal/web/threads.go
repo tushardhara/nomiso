@@ -30,10 +30,20 @@ func (h *Handler) threads(w http.ResponseWriter, r request) {
 		rows[i] = threadRow{ID: t.ID, Title: t.Title, State: t.State, Contributors: strings.Join(t.Contributors, ", "),
 			LastActive: h.when(t.LastActivity), Entries: t.Entries, Stale: t.Stale}
 	}
+	behind := ""
+	now := h.cfg.Now()
+	if n, oldest, _, err := h.cfg.Store.PlacementBacklog(r.Context(), now); err != nil {
+		h.cfg.Logf("web: placement backlog: %v", err)
+	} else if n > 0 && now.Sub(oldest) > store.PlacementBehind {
+		behind = fmt.Sprintf("Filing is behind: %d shared %s waiting for a thread, the oldest since %s. "+
+			"Waiting entries are searchable now and are filed when Nōmiso can.", n, map[bool]string{true: "entry is", false: "entries are"}[n == 1],
+			oldest.In(h.cfg.Zone).Format("2 Jan 2006 15:04"))
+	}
 	render(w, http.StatusOK, "threads", struct {
 		base
 		Threads []threadRow
-	}{r.base("Threads"), rows})
+		Behind  string
+	}{r.base("Threads"), rows, behind})
 }
 
 type threadEntryRow struct {

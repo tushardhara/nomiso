@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -113,5 +114,25 @@ func TestSyncSuggestsThreadAndRelated(t *testing.T) {
 	d := ok[SyncOutput](t, ada, "sync_research", with(syncArgs(entry("finding", "observation", "SQLite lock errors, my draft", "x")), "share", "draft"))
 	if d.Entries[0].Thread != nil || d.Entries[0].Related != nil {
 		t.Fatalf("draft = %+v", d.Entries[0])
+	}
+}
+
+// While job place keeps up, the reply says nothing about filing; once a
+// shared entry has waited longer than store.PlacementBehind (a token cap,
+// no model), the reply says filing is behind instead of "within a minute".
+func TestSyncSaysWhenFilingIsBehind(t *testing.T) {
+	e := newEnv(t, ModeAsked)
+	cs := e.session(e.connect("ada", "read write"), "")
+	first := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Plan cards beat the table", "b")),
+		"share", "now", "conversation_key", "chat-1"))
+	if strings.Contains(first.Note, "behind") {
+		t.Fatalf("note = %q", first.Note)
+	}
+	e.advance(store.PlacementBehind + time.Minute)
+	out := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Annual toggle misread", "b")),
+		"share", "now", "conversation_key", "chat-2"))
+	if !strings.Contains(out.Note, "Filing is behind: 2 shared entries are waiting for a thread") ||
+		strings.Contains(out.Note, "within a minute") || strings.Contains(out.Note, "Plan cards") {
+		t.Fatalf("note = %q", out.Note)
 	}
 }

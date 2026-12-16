@@ -471,9 +471,35 @@ func (t *tools) suggest(ctx context.Context, out *SyncOutput, in []EntryInput) {
 			se.Related = append(se.Related, RelatedEntry{ID: m.ID, Author: m.Author, Kind: m.Kind, Title: m.Title})
 		}
 	}
-	if provisional {
+	behind := t.behind(ctx)
+	switch {
+	case behind != "":
+		if provisional {
+			out.Note += " A thread marked provisional is a first guess."
+		}
+		out.Note += " " + behind
+	case provisional:
 		out.Note += " A thread marked provisional is a first guess: Nōmiso files each entry in a thread within a minute."
 	}
+}
+
+// behind says that filing is behind, or "" when it is not: shared entries
+// have waited for job place longer than store.PlacementBehind. A failure to
+// read it is logged and treated as not behind.
+func (t *tools) behind(ctx context.Context) string {
+	now := t.now()
+	n, oldest, _, err := t.store.PlacementBacklog(ctx, now)
+	if err != nil {
+		t.logf("mcp: placement backlog: %v", err)
+		return ""
+	}
+	if n == 0 || now.Sub(oldest) <= store.PlacementBehind {
+		return ""
+	}
+	return fmt.Sprintf("Filing is behind: %d shared %s waiting for a thread, the oldest since %s %s time "+
+		"(the team's daily model budget may be used up, or no model is configured). "+
+		"Waiting entries are searchable now and are filed when Nōmiso can.",
+		n, plural(n, "entry is", "entries are"), oldest.In(t.zone).Format("2 Jan 15:04"), t.zone)
 }
 
 // shareOf reads the share argument for the mode: whether the entries are
@@ -747,4 +773,11 @@ func joinIDs(ids []int64) string {
 		parts[i] = "#" + strconv.FormatInt(id, 10)
 	}
 	return strings.Join(parts, ", ")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

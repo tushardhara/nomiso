@@ -391,6 +391,12 @@ func failureReason(msg string) string {
 	return b.String()
 }
 
+// PlacementBehind is how long an entry may wait for job place before the
+// capture reply and the threads page say filing is behind: the queue
+// normally files one within a minute (PRD 7.2), and a token cap, a failure
+// or no model configured can hold it for a day or more (#341).
+const PlacementBehind = 10 * time.Minute
+
 // PlacementBacklog counts the shared entries still waiting for job place
 // (in no thread, not decided) and when the oldest was shared, and how many
 // entries job place decided since a time.
