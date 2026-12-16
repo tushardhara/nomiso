@@ -74,7 +74,8 @@ var pages = template.Must(template.New("pages").Parse(`
 
 {{define "threads"}}{{template "head" .}}
 <h1>Research threads</h1>
-<p>Nōmiso files each shared entry in a research thread within a minute. Counts include your own drafts, which only you can see.</p>
+<p>Nōmiso files each shared entry in a research thread within a minute. Counts include your own drafts, which only you can see.</p>{{range .Behind}}
+<p class="note" role="status">{{.}}</p>{{end}}
 {{if .Threads}}<div class="scroll"><table class="wide"><tr><th>Thread</th><th>State</th><th>Entries</th><th>Contributors</th><th>Last activity</th></tr>
 {{range .Threads}}<tr><td><a href="/threads/{{.ID}}">{{.Title}}</a></td><td>{{.State}}{{if .Stale}} <span class="tag">needs refresh</span>{{end}}</td><td>{{.Entries}}</td><td>{{.Contributors}}</td><td>{{.LastActive}}</td></tr>
 {{end}}</table></div>

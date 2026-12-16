@@ -391,6 +391,12 @@ func failureReason(msg string) string {
 	return b.String()
 }
 
+// PlacementBehind is how long a queued entry may wait for job place before
+// the capture reply and the threads page say filing is behind: the queue
+// normally files one within a minute (PRD 7.2), and a token cap or retries
+// can hold it for a day or more (#341).
+const PlacementBehind = 10 * time.Minute
+
 // Backlog is where the shared entries in no thread stand with job place.
 type Backlog struct {
 	// Waiting have a place job queued or running: filed when the queue gets

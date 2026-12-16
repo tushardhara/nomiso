@@ -448,12 +448,13 @@ func (t *tools) sync(ctx context.Context, req *mcp.CallToolRequest, in SyncInput
 // the assistant can mention them at once. It needs no model
 // (store.Suggest). A failure leaves them out; the save stands.
 func (t *tools) suggest(ctx context.Context, out *SyncOutput, in []EntryInput) {
-	provisional := false
+	provisional, shared := false, false
 	for i := range out.Entries {
 		se := &out.Entries[i]
 		if se.Status != store.StatusShared {
 			continue
 		}
+		shared = true
 		hint := ""
 		if i < len(in) {
 			hint = in[i].ThreadHint
@@ -471,9 +472,38 @@ func (t *tools) suggest(ctx context.Context, out *SyncOutput, in []EntryInput) {
 			se.Related = append(se.Related, RelatedEntry{ID: m.ID, Author: m.Author, Kind: m.Kind, Title: m.Title})
 		}
 	}
-	if provisional {
+	behind := ""
+	if shared {
+		behind = t.behind(ctx)
+	}
+	switch {
+	case behind != "":
+		if provisional {
+			out.Note += " A thread marked provisional is a first guess."
+		}
+		out.Note += " " + behind
+	case provisional:
 		out.Note += " A thread marked provisional is a first guess: Nōmiso files each entry in a thread within a minute."
 	}
+}
+
+// behind says that filing is behind, or "" when it is not: shared entries
+// have waited for job place longer than store.PlacementBehind. A failure to
+// read it is logged and treated as not behind.
+func (t *tools) behind(ctx context.Context) string {
+	now := t.now()
+	b, err := t.store.PlacementBacklog(ctx, now)
+	if err != nil {
+		t.logf("mcp: placement backlog: %v", err)
+		return ""
+	}
+	if b.Waiting == 0 || now.Sub(b.OldestWaiting) <= store.PlacementBehind {
+		return ""
+	}
+	return fmt.Sprintf("Filing is behind: %d shared %s waiting for a thread, the oldest since %s %s time "+
+		"(the team's daily or monthly model budget may be used up, or the model is failing and being retried). "+
+		"Waiting entries are searchable now and are filed when Nōmiso can.",
+		b.Waiting, plural(b.Waiting, "entry is", "entries are"), b.OldestWaiting.In(t.zone).Format("2 Jan 15:04"), t.zone)
 }
 
 // shareOf reads the share argument for the mode: whether the entries are
@@ -747,4 +777,11 @@ func joinIDs(ids []int64) string {
 		parts[i] = "#" + strconv.FormatInt(id, 10)
 	}
 	return strings.Join(parts, ", ")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

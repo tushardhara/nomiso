@@ -30,10 +30,33 @@ func (h *Handler) threads(w http.ResponseWriter, r request) {
 		rows[i] = threadRow{ID: t.ID, Title: t.Title, State: t.State, Contributors: strings.Join(t.Contributors, ", "),
 			LastActive: h.when(t.LastActivity), Entries: t.Entries, Stale: t.Stale}
 	}
+	var behind []string
+	now := h.cfg.Now()
+	if b, err := h.cfg.Store.PlacementBacklog(r.Context(), now); err != nil {
+		h.cfg.Logf("web: placement backlog: %v", err)
+	} else {
+		if b.Waiting > 0 && now.Sub(b.OldestWaiting) > store.PlacementBehind {
+			behind = append(behind, fmt.Sprintf("Filing is behind: %d shared %s waiting for a thread, the oldest since %s. "+
+				"Waiting entries are searchable now and are filed when Nōmiso can.", b.Waiting, entries(b.Waiting),
+				b.OldestWaiting.In(h.cfg.Zone).Format("2 Jan 2006 15:04")))
+		}
+		if b.Unfiled > 0 {
+			behind = append(behind, fmt.Sprintf("%d shared %s in no thread because filing failed or no AI model is configured. "+
+				"They are searchable. An admin can file them with nomisod admin place --all once a model works.", b.Unfiled, entries(b.Unfiled)))
+		}
+	}
 	render(w, http.StatusOK, "threads", struct {
 		base
 		Threads []threadRow
-	}{r.base("Threads"), rows})
+		Behind  []string
+	}{r.base("Threads"), rows, behind})
+}
+
+func entries(n int) string {
+	if n == 1 {
+		return "entry is"
+	}
+	return "entries are"
 }
 
 type threadEntryRow struct {
