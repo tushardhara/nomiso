@@ -501,7 +501,7 @@ func (t *tools) behind(ctx context.Context) string {
 		return ""
 	}
 	return fmt.Sprintf("Filing is behind: %d shared %s waiting for a thread, the oldest since %s %s time "+
-		"(the team's daily model budget may be used up, or the model is failing and being retried). "+
+		"(the team's daily or monthly model budget may be used up, or the model is failing and being retried). "+
 		"Waiting entries are searchable now and are filed when Nōmiso can.",
 		b.Waiting, plural(b.Waiting, "entry is", "entries are"), b.OldestWaiting.In(t.zone).Format("2 Jan 15:04"), t.zone)
 }
