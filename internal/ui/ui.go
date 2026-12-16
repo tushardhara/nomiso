@@ -25,6 +25,23 @@ const CSP = "style-src 'self'; img-src 'self'; font-src 'self'"
 // Path is where Handler is mounted.
 const Path = "/assets/"
 
+// styleURL is the stylesheet's address with its content hash: a new
+// stylesheet gets a new URL, so no cache in between (Cloudflare rewrites
+// no-cache to a 4-hour browser cache, Nōmiso #355) can serve an old one.
+// Handler ignores the query.
+var styleURL = func() string {
+	b, err := files.ReadFile("assets/app.css")
+	if err != nil {
+		panic(err) // compiled in; a failure here is a build fault
+	}
+	sum := sha256.Sum256(b)
+	return Path + "app.css?v=" + hex.EncodeToString(sum[:6])
+}()
+
+// StyleURL returns the stylesheet's versioned address, for the pages'
+// templates.
+func StyleURL() string { return styleURL }
+
 var types = map[string]string{
 	".css":   "text/css; charset=utf-8",
 	".svg":   "image/svg+xml",
