@@ -157,6 +157,13 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 		return 2
 	}
 	rest := fs.Args()
+	// restore and import write a new database; seed fills a scratch one.
+	if len(rest) >= 1 && rest[0] != "restore" && rest[0] != "import" && rest[0] != "seed" {
+		if err := CheckExists(*dbPath, getenv); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+	}
 	if len(rest) >= 1 && rest[0] == "usage" {
 		return usageCmd(ctx, *dbPath, rest[1:], stdout, stderr, now, getenv)
 	}
