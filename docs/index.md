@@ -1,48 +1,39 @@
-# Documentation
+# Nōmiso documentation
 
-## Run it
+## Get started
 
-| Document | What it covers |
-|---|---|
-| [quickstart.md](quickstart.md) | Run Nōmiso on one machine with Docker Compose; upgrade; versions and platforms |
-| [DEPLOY.md](DEPLOY.md) | Self-host behind Caddy on a VPS, with Cloudflare in front and Litestream to R2 (the `deploy/nomisod` kit) |
-| [configuration.md](configuration.md) | Every environment variable nomisod and the CLI read: default, purpose, when required, secret or not |
-| [admin.md](admin.md) | The first admin, invitations, disabling people and what the admin role may do |
-| [mail.md](mail.md) | Sign-in and invitation email: SMTP, Resend, development mode or disabled |
-| [models.md](models.md) | LLM providers, what each job sends, output checks, token caps and prices |
-| [retrieval-benchmark.md](retrieval-benchmark.md) | Optional hybrid search with embeddings, and the benchmark behind keeping it off by default |
-| [backup-restore.md](backup-restore.md) | The default backup: `nomisod admin backup` and `restore`, and the restore-failed marker |
-| [BACKUP.md](BACKUP.md) | Optional continuous backup with Litestream to R2, health checks and the restore drill |
-| [export-format.md](export-format.md) | Team and personal export, and import into another installation |
-| [cloud.md](cloud.md) | The supervised cloud kit: several teams' workspaces on one host, for internal validation only; no public sign-up |
+- [Quickstart](quickstart.md): try Nōmiso on your computer.
+- [Self-host for your team](self-host.md): a public https address, email and invitations.
+- [Stop, upgrade, roll back or remove](upgrade.md).
 
 ## Use it
 
-| Document | What it covers |
-|---|---|
-| [connectors.md](connectors.md) | Sign in, connect Claude, ChatGPT, Claude Code and Codex, the OAuth flow and what each MCP tool does |
-| [cli.md](cli.md) | The `nomiso` CLI on macOS and Linux: credentials, the schedule, unsupported environments, uninstall |
+- [Connect your assistant](connectors.md): Claude, ChatGPT, Claude Code and Codex.
+- [The nomiso CLI](cli.md): share Claude Code and Codex sessions.
+- [Manage people](admin.md): invitations, admins, disabling people.
 
-## How it works
+## Run it
 
-| Document | What it covers |
-|---|---|
-| [architecture.md](architecture.md) | The parts of nomisod, the store, the jobs and what leaves the server |
-| [PRD-oss.md](PRD-oss.md) | The open-source product direction (15 Dec 2026), which supersedes the PRD where they conflict |
-| [PRD.md](PRD.md) | The original product requirements, v0.3 (9 Dec 2026) |
-| [oss/plan.md](oss/plan.md) | The open-source build plan, split into pull requests |
-| [oss/baseline.md](oss/baseline.md) | The baseline and audit the open-source work started from |
-| [oss/rights-review.md](oss/rights-review.md) | The rights review for the Apache-2.0 release: contributors, dependencies, assets |
+- [Configuration](configuration.md): every setting.
+- [Email](mail.md): SMTP, Resend or the local mailbox.
+- [AI models](models.md): optional providers, what they receive, token caps.
+- [Back up and restore](backup-restore.md).
+- [Continuous backup with Litestream](BACKUP.md).
+- [Deploy on a shared server behind Cloudflare](DEPLOY.md): the `deploy/nomisod` kit.
+- [Export and import](export-format.md).
+- [Hosted workspaces](cloud.md): an operator kit for several teams; not a public service.
 
-## Results and records
+## Understand it
 
-| Document | What it covers |
-|---|---|
-| [M1-notes.md](M1-notes.md) | Checks of the outside services Nōmiso relies on, with sources (9 and 10 Dec 2026) |
-| [M2-benchmark.md](M2-benchmark.md) | The M2 search benchmark and placement check, FTS5 only |
-| [M3-eval.md](M3-eval.md) | The end-to-end checks on the fictional dataset, and how to run the live one |
-| [HOSTING.md](HOSTING.md) | How the M0 stub was hosted on a shared server (historical; documents `deploy/vps/`) |
-| [prompts/](prompts/) | The prompts the milestones were built from |
-| [archive/](archive/) | The M0 feasibility experiment: matrix, notes, report, runbook and its prompts |
+- [How Nōmiso works](architecture.md): the parts, the jobs and what leaves the server.
+- [Project status](production-readiness.md): what is tested, known limits and open decisions.
+- Benchmarks: [cost](cost-benchmark.md), [placement](intelligence-benchmark.md), [hybrid search](retrieval-benchmark.md), [search baseline](M2-benchmark.md) and [end-to-end checks](M3-eval.md).
 
-Elsewhere in the repository: [README](../README.md), [CONTRIBUTING](../CONTRIBUTING.md), [SECURITY](../SECURITY.md), [CHANGELOG](../CHANGELOG.md) and [examples/playable](../examples/playable/), the founding team's profile.
+## Design records
+
+These are kept because code cites their section numbers. You do not need them to use Nōmiso.
+
+- [PRD.md](PRD.md): the original product requirements.
+- [PRD-oss.md](PRD-oss.md): the open-source plan.
+- [Rights review](oss/rights-review.md): licences and assets for the Apache 2.0 release.
+- Older build notes and experiments were removed from the tree. Read them [at commit 2d8426a](https://github.com/tushardhara/nomiso/tree/2d8426adc5670228236edc096091901ee09c1eb8/docs).
