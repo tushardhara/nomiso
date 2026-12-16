@@ -112,6 +112,8 @@ func runRestore(ctx context.Context, dbPath string, args []string, stdout, stder
 	from := fs.String("from", "", "backup file written by `nomisod admin backup`")
 	target := fs.String("db", dbPath, "database file to restore to")
 	force := fs.Bool("force", false, "move an existing database aside instead of refusing")
+	noReconcile := fs.Bool("no-reconcile", false, "with -force, do not carry the existing database's withdrawals, "+
+		"disabled people and revocations over (only for a database that cannot be read)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -119,16 +121,32 @@ func runRestore(ctx context.Context, dbPath string, args []string, stdout, stder
 		fs.Usage()
 		return 2
 	}
-	var existing []string
-	for _, suf := range sideFiles {
-		if _, err := os.Lstat(*target + suf); err == nil {
-			existing = append(existing, *target+suf)
-		}
-	}
+	existing := existingFiles(*target)
 	if len(existing) > 0 && !*force {
 		fmt.Fprintf(stderr, "error: %s exists (%s); nothing changed. Stop nomisod, then run again with -force: "+
 			"the old files are kept beside it as %s.before-restore-<time>\n", *target, strings.Join(existing, ", "), *target)
 		return 1
+	}
+	// What the database being replaced withdrew, disabled and revoked
+	// since the backup is carried over to the restored one, so a restore
+	// never brings back withdrawn text or access taken away. Read first:
+	// reading may checkpoint its -wal away, so the files are listed again.
+	var rev *store.Revocations
+	if _, err := os.Lstat(*target); err == nil && !*noReconcile {
+		r, err := store.ReadRevocations(ctx, *target)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v; nothing changed. The withdrawals, disabled people and revoked sign-ins of %s "+
+				"must be carried over to the restored database, and it cannot be read. If it is damaged, run again "+
+				"with -no-reconcile and repeat them by hand (docs/backup-restore.md)\n", err, *target)
+			return 1
+		}
+		// A database with nobody in it (one a stray command created on a
+		// new server) has nothing to carry over; read as a source, it
+		// would revoke every sign-in in the backup.
+		if r.People > 0 {
+			rev = &r
+		}
+		existing = existingFiles(*target)
 	}
 	marker := RestoreMarker(*target)
 	started := now().UTC().Format(time.RFC3339)
@@ -136,7 +154,7 @@ func runRestore(ctx context.Context, dbPath string, args []string, stdout, stder
 		fmt.Fprintf(stderr, "error: write %s: %v; nothing changed\n", marker, err)
 		return 1
 	}
-	c, aside, err := restore(ctx, *from, *target, existing, now)
+	c, carried, aside, err := restore(ctx, *from, *target, existing, rev, now)
 	if err != nil {
 		state := *target + " was not changed."
 		if len(aside) > 0 {
@@ -157,19 +175,50 @@ func runRestore(ctx context.Context, dbPath string, args []string, stdout, stder
 	for _, a := range aside {
 		fmt.Fprintf(stdout, "the old %s is kept as %s; delete it when you no longer need it\n", filepath.Base(*target), a)
 	}
-	fmt.Fprintln(stdout, "withdrawals made after this backup was taken are not in it: withdraw those entries again (docs/backup-restore.md)")
+	switch {
+	case rev != nil:
+		fmt.Fprintf(stdout, "carried over from the database it replaced: %d entries withdrawn, %d people disabled, %d sign-ins revoked\n",
+			carried.Withdrawn, carried.Disabled, carried.Revoked)
+		if len(carried.Mismatched) > 0 {
+			fmt.Fprintf(stdout, "warning: entries %v were withdrawn in the replaced database but are other entries in the backup "+
+				"(another installation's backup?), so they were left alone; check them\n", carried.Mismatched)
+		}
+		if len(carried.Kept) > 0 {
+			fmt.Fprintf(stdout, "warning: %s, disabled in the replaced database, is the backup's last admin and stays enabled: "+
+				"add another admin, then run `nomisod admin person disable NAME`\n", strings.Join(carried.Kept, ", "))
+		}
+	case *noReconcile:
+		fmt.Fprintln(stdout, "-no-reconcile: withdrawals, disabled people and revoked sign-ins since this backup are not in it: "+
+			"repeat them by hand (docs/backup-restore.md)")
+	default:
+		fmt.Fprintln(stdout, "there was no database, or only an empty one, to carry withdrawals over from: withdrawals, disabled people "+
+			"and revoked sign-ins made after this backup was taken are not in it; repeat them by hand (docs/backup-restore.md)")
+	}
 	return 0
 }
 
+// existingFiles lists the database file and its side files at target.
+func existingFiles(target string) []string {
+	var out []string
+	for _, suf := range sideFiles {
+		if _, err := os.Lstat(target + suf); err == nil {
+			out = append(out, target+suf)
+		}
+	}
+	return out
+}
+
 // restore copies from into a new file beside target, checks the copy,
-// moves the existing files aside, renames the copy into place and opens it
-// as nomisod would, which applies newer migrations. It returns the files
-// moved aside, also on failure.
-func restore(ctx context.Context, from, target string, existing []string, now func() time.Time) (store.Counts, []string, error) {
+// carries rev over to it (none when rev is nil), moves the existing files
+// aside, renames the copy into place and opens it as nomisod would. It
+// returns the files moved aside, also on failure.
+func restore(ctx context.Context, from, target string, existing []string, rev *store.Revocations,
+	now func() time.Time) (store.Counts, store.Carried, []string, error) {
+	var carried store.Carried
 	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, filepath.Base(target)+".restoring-*")
 	if err != nil {
-		return store.Counts{}, nil, err
+		return store.Counts{}, carried, nil, err
 	}
 	name := tmp.Name()
 	defer func() {
@@ -182,38 +231,59 @@ func restore(ctx context.Context, from, target string, existing []string, now fu
 		err = cerr
 	}
 	if err != nil {
-		return store.Counts{}, nil, fmt.Errorf("copy the backup: %w", err)
+		return store.Counts{}, carried, nil, fmt.Errorf("copy the backup: %w", err)
 	}
 	if _, err := store.VerifyFile(ctx, name); err != nil {
-		return store.Counts{}, nil, fmt.Errorf("the backup failed its checks: %w", err)
+		return store.Counts{}, carried, nil, fmt.Errorf("the backup failed its checks: %w", err)
+	}
+	// Carry over on the copy, before anything at target moves: a failure
+	// here leaves the replaced database where it was, so a second restore
+	// reads it whole again.
+	if rev != nil {
+		s, err := store.Open(ctx, name)
+		if err != nil {
+			return store.Counts{}, carried, nil, fmt.Errorf("open the restored copy: %w", err)
+		}
+		if carried, err = s.CarryOver(ctx, *rev); err != nil {
+			s.Close()
+			return store.Counts{}, carried, nil, fmt.Errorf("carry over the replaced database's withdrawals and revocations: %w", err)
+		}
+		if err := s.Close(); err != nil {
+			return store.Counts{}, carried, nil, err
+		}
+		// Closing checkpoints the copy's write-ahead log into it; only the
+		// main file is renamed, so a log left behind would lose the carry-over.
+		if _, err := os.Lstat(name + "-wal"); err == nil {
+			return store.Counts{}, carried, nil, fmt.Errorf("the restored copy kept a write-ahead log after closing; nothing was changed")
+		}
 	}
 	var aside []string
 	stamp := now().UTC().Format("20060102T150405Z")
 	for _, p := range existing {
 		dst := target + ".before-restore-" + stamp + strings.TrimPrefix(p, target)
 		if _, err := os.Lstat(dst); err == nil {
-			return store.Counts{}, aside, fmt.Errorf("%s already exists; try again in a second", dst)
+			return store.Counts{}, carried, aside, fmt.Errorf("%s already exists; try again in a second", dst)
 		}
 		if err := os.Rename(p, dst); err != nil {
-			return store.Counts{}, aside, err
+			return store.Counts{}, carried, aside, err
 		}
 		aside = append(aside, dst)
 	}
 	if err := os.Rename(name, target); err != nil {
-		return store.Counts{}, aside, err
+		return store.Counts{}, carried, aside, err
 	}
 	if err := syncDir(dir); err != nil {
-		return store.Counts{}, aside, err
+		return store.Counts{}, carried, aside, err
 	}
 	s, err := store.Open(ctx, target)
 	if err != nil {
-		return store.Counts{}, aside, fmt.Errorf("open the restored database: %w", err)
+		return store.Counts{}, carried, aside, fmt.Errorf("open the restored database: %w", err)
 	}
 	if err := s.Close(); err != nil {
-		return store.Counts{}, aside, err
+		return store.Counts{}, carried, aside, err
 	}
 	c, err := store.VerifyFile(ctx, target)
-	return c, aside, err
+	return c, carried, aside, err
 }
 
 func copyInto(dst *os.File, from string) error {
