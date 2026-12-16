@@ -25,4 +25,6 @@ site/assets/logos/openai.svg
   affiliated with or endorsed by their owners.
 
 Binaries built from this source also include third-party Go modules under
-their own licenses. They are listed in docs/oss/rights-review.md.
+their own licenses. They are listed in docs/oss/rights-review.md, and their
+license texts are in THIRD_PARTY_LICENSES in every release archive and in
+/usr/share/doc/nomiso in the released image.

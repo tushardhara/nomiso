@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -257,5 +258,31 @@ func TestThreadLinkConfirmDismiss(t *testing.T) {
 	if w := bo.post(fmt.Sprintf("/links/%d/dismiss", f.boLink), url.Values{"thread": {"x"}}); w.Header().Get("Location") !=
 		fmt.Sprintf("/threads?done=link-dismissed&n=%d", f.boLink) {
 		t.Fatalf("no thread: %q", w.Header().Get("Location"))
+	}
+}
+
+// The threads page says when filing is behind: a shared entry has waited
+// for job place longer than store.PlacementBehind.
+func TestThreadsPageSaysWhenFilingIsBehind(t *testing.T) {
+	later := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC) // an hour after the store's clock
+	e := newEnv(t, func(c *Config) { c.Now = func() time.Time { return later } })
+	ada := e.signedIn(e.ada)
+	if body := ada.do("GET", "/threads", nil).Body.String(); strings.Contains(body, "behind") {
+		t.Fatalf("behind with nothing waiting:\n%s", body)
+	}
+	e.seed(e.ada, "w", true, "Waiting entry")
+	body := html.UnescapeString(ada.do("GET", "/threads", nil).Body.String())
+	if !strings.Contains(body, `<p class="note" role="status">Filing is behind: 1 shared entry is waiting for a thread, the oldest since 10 Dec 2026 09:00.`) ||
+		strings.Contains(body, "Waiting entry") || strings.Contains(body, "in no thread because") {
+		t.Fatalf("page:\n%s", body)
+	}
+	// Its place job failed for good: no longer "behind", but not filed.
+	if _, err := e.st.DB.Exec(`UPDATE jobs SET state = 'failed' WHERE kind = 'place'`); err != nil {
+		t.Fatal(err)
+	}
+	body = html.UnescapeString(ada.do("GET", "/threads", nil).Body.String())
+	if strings.Contains(body, "Filing is behind") ||
+		!strings.Contains(body, `<p class="note" role="status">1 shared entry is in no thread because filing failed or no AI model is configured.`) {
+		t.Fatalf("page after failure:\n%s", body)
 	}
 }

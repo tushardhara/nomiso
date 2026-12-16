@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/org"
+	"github.com/tushardhara/nomiso/internal/ui"
 )
 
 // base is what every page's layout needs.
@@ -22,17 +23,18 @@ type base struct {
 	Section string
 }
 
-var pages = template.Must(template.New("pages").Parse(`
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"styleURL": ui.StyleURL}).Parse(`
 {{define "head"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Nōmiso</title>
-<link rel="stylesheet" href="/assets/app.css"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{styleURL}}"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head><body>
+<a class="skip" href="#main">Skip to content</a>
 <header><div class="bar"><a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="52" height="48"><strong>Nōmiso</strong></a>
 <nav>{{if .Person}}<a href="/"{{if eq .Section ""}} aria-current="page"{{end}}>My page</a><a href="/team"{{if eq .Section "team"}} aria-current="page"{{end}}>Team</a><a href="/threads"{{if eq .Section "threads"}} aria-current="page"{{end}}>Threads</a><a href="/insights"{{if eq .Section "insights"}} aria-current="page"{{end}}>Insights</a><a href="/paste"{{if eq .Section "paste"}} aria-current="page"{{end}}>Paste a chat</a><a href="/about"{{if eq .Section "about"}} aria-current="page"{{end}}>About</a>{{if .Admin}}<a href="/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>Admin</a>{{end}}
 <form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out ({{.Person}})</button></form>
 {{else}}<a href="/about"{{if eq .Section "about"}} aria-current="page"{{end}}>About</a><a href="/signin">Sign in</a>{{end}}</nav></div></header>
-<main>{{end}}
+<main id="main">{{end}}
 {{define "foot"}}</main></body></html>{{end}}
 
 {{define "message"}}{{template "head" .}}<h1>{{.Title}}</h1><p>{{.Msg}}</p>
@@ -74,7 +76,8 @@ var pages = template.Must(template.New("pages").Parse(`
 
 {{define "threads"}}{{template "head" .}}
 <h1>Research threads</h1>
-<p>Nōmiso files each shared entry in a research thread within a minute. Counts include your own drafts, which only you can see.</p>
+<p>Nōmiso files each shared entry in a research thread within a minute. Counts include your own drafts, which only you can see.</p>{{range .Behind}}
+<p class="note" role="status">{{.}}</p>{{end}}
 {{if .Threads}}<div class="scroll"><table class="wide"><tr><th>Thread</th><th>State</th><th>Entries</th><th>Contributors</th><th>Last activity</th></tr>
 {{range .Threads}}<tr><td><a href="/threads/{{.ID}}">{{.Title}}</a></td><td>{{.State}}{{if .Stale}} <span class="tag">needs refresh</span>{{end}}</td><td>{{.Entries}}</td><td>{{.Contributors}}</td><td>{{.LastActive}}</td></tr>
 {{end}}</table></div>

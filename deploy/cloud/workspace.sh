@@ -18,6 +18,7 @@
 #   NOMISO_CLOUD_MAX_WORKSPACES   capacity ceiling (default 100)
 #   NOMISO_CLOUD_PURGE_DAYS       recovery window after delete (default 30)
 #   NOMISO_CLOUD_LLM_DAILY_TOKENS per-workspace daily model tokens (default 100000)
+#   NOMISO_CLOUD_LLM_MONTHLY_TOKENS per-workspace monthly model tokens (default 2000000)
 #   DOCKER                        the docker command (default docker; tests stub it)
 set -eu
 umask 077
@@ -75,6 +76,9 @@ need NOMISO_CLOUD_MAX_WORKSPACES "$MAX" '[0-9]{1,5}' "a whole number"
 need NOMISO_CLOUD_PURGE_DAYS "$PURGE_DAYS" '[0-9]{1,4}' "a whole number of days"
 if [ -n "${NOMISO_CLOUD_LLM_DAILY_TOKENS:-}" ]; then
 	need NOMISO_CLOUD_LLM_DAILY_TOKENS "$NOMISO_CLOUD_LLM_DAILY_TOKENS" '[1-9][0-9]{0,9}' "a whole number of tokens above 0"
+fi
+if [ -n "${NOMISO_CLOUD_LLM_MONTHLY_TOKENS:-}" ]; then
+	need NOMISO_CLOUD_LLM_MONTHLY_TOKENS "$NOMISO_CLOUD_LLM_MONTHLY_TOKENS" '[1-9][0-9]{0,11}' "a whole number of tokens above 0"
 fi
 INV=$STATE/inventory
 ROUTES=$STATE/routes

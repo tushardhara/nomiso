@@ -309,7 +309,7 @@ func TestPlaceSeededDataset(t *testing.T) {
 		count(`SELECT COUNT(*) FROM links`) != links || count(`SELECT COUNT(*) FROM threads`) != threads {
 		t.Fatal("second run changed the database")
 	}
-	if n, err := EnqueueUnplaced(ctx, st, pinned); err != nil || n != 0 {
+	if n, err := EnqueueUnplaced(ctx, st, pinned, false); err != nil || n != 0 {
 		t.Fatalf("sweep after the run queued %d, %v", n, err)
 	}
 }

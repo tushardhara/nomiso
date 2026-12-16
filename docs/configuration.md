@@ -18,6 +18,7 @@ nomisod checks its settings at start-up. A value it cannot parse stops it, with 
 |---|---|---|---|---|
 | `NOMISO_PUBLIC_URL` | `http://localhost:8080` | The URL people reach the server at, as `scheme://host[:port]`, no path, no trailing slash. Sign-in links, OAuth metadata and the MCP resource are built from it. An `http` URL on a remote host starts with a warning: Claude, ChatGPT and browsers need `https` | Yes, for any install other people use | no |
 | `NOMISO_DB` | `nomiso.db` in the working directory. The root image sets `/data/nomiso.db`; the `deploy/nomisod` image sets `/var/lib/nomiso/nomiso.db` | The SQLite database file. nomisod, `nomisod admin` and Litestream read it. The `-db` flag overrides it | No | no |
+| `NOMISO_REQUIRE_DB` | empty: off | `1`: `nomisod` and `nomisod admin` (except `restore`, `import` and `seed`) refuse to run when the database file is missing, instead of creating an empty one. Set it once the first start has created the database. Then a server whose backup was not restored refuses to start, where it would otherwise serve no data and replicate the empty file. This happens with Litestream's "no backup found, starting fresh" on a wrong bucket, and with a restore forgotten on a new server | Recommended in production | no |
 | `NOMISO_CLIENT_IP_HEADER` | empty: the TCP peer | The header a local reverse proxy writes the client address to, used for the per-IP OAuth limits. It is trusted only when the TCP peer is a loopback or private address, and the last address in it is used. Behind Caddy: `X-Forwarded-For` | Behind a reverse proxy | no |
 | `NOMISO_CAPTURE_MODE` | `ask` | What assistants are told about saving. `ask`: in a work chat the assistant asks once whether to share the chat. `asked`: it saves only when the user types "nomiso sync" or asks; anything saved unasked is a draft | No | no |
 | `NOMISO_MEETINGS` | empty: `prepare_meeting` covers the last 7 days | The team's weekly meetings in `NOMISO_TIMEZONE`, such as `mon 10:00, thu 16:00`. `prepare_meeting` then covers the time since the previous meeting. Nothing is emailed | No | no |
@@ -68,7 +69,8 @@ A few background jobs use a language model. Capture, search, team context, threa
 | `NOMISO_LLM_MODEL_REFRESH` | empty: off | Model for `refresh`: rewriting a thread's cited understanding | No | no |
 | `NOMISO_LLM_MODEL_REVIEW` | empty: off | Model for `review`: the nightly search for conflicts and duplicates | No | no |
 | `NOMISO_LLM_MODEL_DIGEST` | empty | **Retired.** There is no digest job: nomisod no longer writes or emails a digest or meeting brief. Not read; set, it only logs a warning. Remove it | No | no |
-| `NOMISO_LLM_DAILY_TOKENS` | `300000` | Daily token cap across all kinds, input and output together, per day in `NOMISO_TIMEZONE`. A call that could pass a cap is refused before it is sent | No | no |
+| `NOMISO_LLM_DAILY_TOKENS` | `300000` | Daily token cap across all kinds, input and output together, per day in `NOMISO_TIMEZONE`. Embeddings have their own cap (`NOMISO_EMBED_DAILY_TOKENS`). A call that could pass a cap is refused before it is sent | No | no |
+| `NOMISO_LLM_MONTHLY_TOKENS` | empty: none | Token cap across all kinds per calendar month in `NOMISO_TIMEZONE`, input and output together. A call that could pass it is refused before it is sent, and postponed jobs run again on the 1st. Embeddings are outside it. The daily cap still applies | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_EXTRACT` | empty: none | That kind's own daily cap, within the one above | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_PLACE` | empty: none | As above, for `place` | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_REFRESH` | empty: none | As above, for `refresh` | No | no |
@@ -89,6 +91,7 @@ Hybrid retrieval is off by default. Details and the benchmark behind the default
 | `NOMISO_EMBED_PROVIDER` | `disabled` | `ollama`, `openai` or `disabled`. `openai` uses `OPENAI_API_KEY` | With `hybrid` | no |
 | `NOMISO_EMBED_MODEL` | empty | The embedding model, such as `nomic-embed-text` | With a provider | no |
 | `NOMISO_EMBED_URL` | `http://127.0.0.1:11434` (`ollama`) or `https://api.openai.com/v1` (`openai`) | The provider's base URL. `https`, or `http` to a loopback address only | No | no |
+| `NOMISO_EMBED_DAILY_TOKENS` | `2000000` | Daily cap on embedding input tokens, per day in `NOMISO_TIMEZONE`. Every embedding call is recorded in `llm_usage` as kind `embed`, so `nomisod admin usage` shows and prices it. It is not counted against `NOMISO_LLM_DAILY_TOKENS`. A call that could pass the cap is refused before it is sent: search and placement use FTS5 only, and job embed continues the next day | No | no |
 
 ## Backups (Litestream, `deploy/nomisod` only)
 
@@ -152,6 +155,7 @@ Read by `deploy/cloud/workspace.sh` on the operator's host, not by nomisod ([clo
 | `NOMISO_CLOUD_MAX_WORKSPACES` | `100` | Capacity ceiling: `create` refuses past it. Deleted workspaces count until they are purged | No | no |
 | `NOMISO_CLOUD_PURGE_DAYS` | `30` | Recovery window: `purge` removes a workspace deleted at least this many days ago | No | no |
 | `NOMISO_CLOUD_LLM_DAILY_TOKENS` | `100000` (a planning number, not an approved budget) | Passed to each workspace as `NOMISO_LLM_DAILY_TOKENS` | No | no |
+| `NOMISO_CLOUD_LLM_MONTHLY_TOKENS` | `2000000` (a planning number, not an approved budget) | Passed to each workspace as `NOMISO_LLM_MONTHLY_TOKENS` | No | no |
 
 `workspace.sh` also sets `NOMISO_WS_ID` and `NOMISO_WS_ORG` for the Compose template itself; do not set them. `DOCKER` (default `docker`) names the docker command; the tests use it to stub Docker.
 

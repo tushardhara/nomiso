@@ -55,6 +55,9 @@ func main() {
 	if err := admin.CheckRestore(*dbPath); err != nil {
 		log.Fatal(err)
 	}
+	if err := admin.CheckExists(*dbPath, getenv); err != nil {
+		log.Fatal(err)
+	}
 
 	// Opening applies pending migrations, so a bad schema stops the server
 	// before it listens.
@@ -89,6 +92,7 @@ func main() {
 	}
 	signins.Describe = auth.Describe
 	signins.Complete = auth.Complete
+	signins.AllowIP = auth.AllowSignin
 
 	// LLM jobs (PRD 7.2): paste extraction (job kind extract), job place,
 	// job refresh and job review use it. Start-up says whether it is configured and
@@ -109,7 +113,14 @@ func main() {
 	log.Printf("%s", embedCfg.Describe())
 	var embedder embed.Embedder
 	if embedCfg.Hybrid() {
-		embedder = embedCfg.New("nomisod/" + version.Version)
+		daily, err := embed.DailyFromEnv(getenv)
+		if err != nil {
+			st.Close()
+			log.Fatal(err)
+		}
+		// Every embedding call is recorded in llm_usage and capped per day.
+		embedder = &embed.Metered{Next: embedCfg.New("nomisod/" + version.Version), Usage: st, Daily: daily, Zone: team}
+		log.Printf("embeddings: at most %d input tokens a day (%s)", daily, embed.EnvDailyTokens)
 	}
 
 	// The team's meetings (NOMISO_MEETINGS): prepare_meeting's brief covers
@@ -136,7 +147,7 @@ func main() {
 	// Shared entries still waiting for job place (shared before it existed
 	// or while no model was configured, or whose job was lost to a stop)
 	// are queued again.
-	if n, err := jobs.EnqueueUnplaced(context.Background(), st, time.Now()); err != nil {
+	if n, err := jobs.EnqueueUnplaced(context.Background(), st, time.Now(), false); err != nil {
 		log.Fatal(err)
 	} else if n > 0 {
 		log.Printf("place: %d shared entries waiting to be placed were queued", n)

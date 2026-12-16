@@ -87,7 +87,7 @@ func TestOllamaRequestShape(t *testing.T) {
 		t.Fatalf("body fields = %v, want %v", keys, want)
 	}
 	if call.body["model"] != "test-model-small" || call.body["stream"] != false ||
-		!reflect.DeepEqual(call.body["options"], map[string]any{"num_predict": 2000.0}) {
+		!reflect.DeepEqual(call.body["options"], map[string]any{"num_predict": 2000.0, "num_ctx": 4096.0}) {
 		t.Errorf("model, stream, options = %v, %v, %v", call.body["model"], call.body["stream"], call.body["options"])
 	}
 	if !reflect.DeepEqual(call.body["format"], wireOf(t, req.Schema)) {
@@ -99,6 +99,35 @@ func TestOllamaRequestShape(t *testing.T) {
 		strings.Contains(sys["content"].(string), "Cache hit rate") || user["role"] != "user" ||
 		user["content"] != "<data>\n"+`{"entry":{"id":412,"title":"Cache hit rate"},"threads":[]}`+"\n</data>" {
 		t.Errorf("messages = %v", msgs)
+	}
+}
+
+// num_ctx grows with the prompt and the output allowance, in powers of two
+// from 4096 to 65536.
+func TestOllamaContext(t *testing.T) {
+	for _, c := range []struct{ bytes, out, want int }{
+		{0, 0, 4096}, {1000, 2000, 4096}, {12_000, 0, 4096}, {12_300, 100, 8192},
+		{24_000, 4000, 16384}, {56_000 + 4000, 8000, 32768}, {1 << 20, 16000, 65536},
+	} {
+		if got := ollamaContext(c.bytes, c.out); got != c.want {
+			t.Errorf("ollamaContext(%d, %d) = %d, want %d", c.bytes, c.out, got, c.want)
+		}
+	}
+}
+
+// A prompt the server cut to its window is rejected, not answered from the
+// half it read.
+func TestOllamaCutPromptRejected(t *testing.T) {
+	_, srv := newAPI(t, chatReply(true, "stop", validPlace)) // prompt_eval_count 120
+	usage := &memUsage{}
+	o, _ := testOllama(srv.URL, usage)
+	big := `{"entry":{"id":1,"body":"` + strings.Repeat("word ", 2000) + `"}}`
+	_, u, err := o.Complete(context.Background(), placeRequest(big))
+	if !errors.Is(err, ErrBadOutput) || !strings.Contains(err.Error(), "cut to the model's context window") {
+		t.Fatalf("err = %v", err)
+	}
+	if u.InTokens != 120 || len(usage.all()) != 1 {
+		t.Fatalf("usage = %+v, rows %v: a cut call is still recorded", u, usage.all())
 	}
 }
 

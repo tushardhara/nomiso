@@ -33,7 +33,7 @@ const usage = `usage: nomisod admin [-db FILE] bootstrap NAME EMAIL
        nomisod admin benchmark -heldout [-fake]
        nomisod admin [-db FILE] review
        nomisod admin [-db FILE] backup -out FILE
-       nomisod admin restore -from FILE [-db TARGET] [-force]
+       nomisod admin restore -from FILE [-db TARGET] [-force [-no-reconcile]]
        nomisod admin [-db FILE] export -out FILE.json
        nomisod admin import -in FILE.json [-db TARGET]
 
@@ -50,15 +50,20 @@ commands:
   usage [-days N]         LLM tokens and estimated cost by job kind and model, and per day
                           against the daily cap, for today and the N-1 days before
                           (the team's time zone; N from 1 to 180, default 7)
+  jobs [-days N]          the background queue by job kind (due, postponed, running, done,
+                          failed, retried, age of the oldest due job), failed jobs grouped by
+                          reason, the shared entries waiting for a thread, and job place's
+                          tokens (and cost, with NOMISO_LLM_PRICES) per entry placed. Reads only.
   seed                    load a made-up dataset (PRD 18) into a scratch database: three
                           fictional authors, their entries, threads and links. A second run
                           changes nothing. -unplaced leaves out threads and links (the input
                           for scoring job place). -force loads beside other people, which a
                           real team's database must never get.
   place --all             queue job place for every shared entry still waiting to be placed
-                          that has no place job queued or running (for example after its
-                          answer was rejected six times). A running nomisod places them
-                          within a minute; nomisod also does this at every start.
+                          that has no place job queued or running, including entries whose
+                          answers were rejected twice. A running nomisod places them within a
+                          minute. nomisod does this at every start too, but skips entries
+                          whose answers were rejected, so a restart does not pay for them again.
   refresh --all           queue job refresh for every stale thread that has none queued or
                           running, as the nightly run at 00:30 team time does
   refresh -thread ID      queue job refresh for one thread now, unless it is up to date
@@ -74,6 +79,12 @@ commands:
                           the fictional teams under FTS5, embeddings and hybrid, with the
                           embedding provider of NOMISO_EMBED_PROVIDER and NOMISO_EMBED_MODEL
                           (sends the fictional texts to it), or -fake for the offline one.
+  benchmark -placement    what job place sends on the fictional teams merged into one
+                          (docs/intelligence-benchmark.md), in a temporary database: size,
+                          the caps' estimate and whether the right thread is offered, under
+                          the -threads and -understanding limits given. -live also asks the
+                          configured model (billed with a paid provider; at most -max-calls
+                          calls, default 120) and scores its answers, never applying them.
   review                  queue job review now, besides its nightly run at 02:00 team time,
                           unless one is already queued or running. A running nomisod runs it
                           within a minute, through the LLM's token caps.
@@ -92,7 +103,9 @@ commands:
   restore -from FILE      checks the backup, then puts it at -db (nomisod stopped). An existing
                           database is refused unless -force, which keeps it (and its -wal/-shm) as
                           TARGET.before-restore-<time>. Until a restore succeeds, TARGET.restore-failed
-                          exists and nomisod refuses to start.
+                          exists and nomisod refuses to start. With -force, the existing database's
+                          withdrawals, disabled people and revoked sign-ins are carried over; if it
+                          cannot be read the restore refuses, unless -no-reconcile.
   export -out FILE.json   the team export (docs/export-format.md): people, shared entries, withdrawn
                           entries as ids without text, threads, links, insights, settings. No drafts,
                           no sign-in credentials. Never overwrites a file.
@@ -157,8 +170,18 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 		return 2
 	}
 	rest := fs.Args()
+	// restore and import write a new database; seed fills a scratch one.
+	if len(rest) >= 1 && rest[0] != "restore" && rest[0] != "import" && rest[0] != "seed" {
+		if err := CheckExists(*dbPath, getenv); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+	}
 	if len(rest) >= 1 && rest[0] == "usage" {
 		return usageCmd(ctx, *dbPath, rest[1:], stdout, stderr, now, getenv)
+	}
+	if len(rest) >= 1 && rest[0] == "jobs" {
+		return jobsCmd(ctx, *dbPath, rest[1:], stdout, stderr, now, getenv)
 	}
 	if len(rest) >= 1 && rest[0] == "seed" {
 		return runSeed(ctx, *dbPath, rest[1:], stdout, stderr)
@@ -375,7 +398,7 @@ func runPlace(ctx context.Context, dbPath string, args []string, stdout, stderr 
 		return 1
 	}
 	defer s.Close()
-	n, err := jobs.EnqueueUnplaced(ctx, s, now())
+	n, err := jobs.EnqueueUnplaced(ctx, s, now(), true)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

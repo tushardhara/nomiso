@@ -40,7 +40,16 @@ const (
 	placeDetailRunes = 1000
 	// placeHintRunes caps a thread hint, like a thread title.
 	placeHintRunes = store.PlaceHintRunes
+	// PlaceRejectTries is how many answers one place job pays for before a
+	// rejected answer ends it: the model is asked once more (its answers
+	// vary), then the entry waits, searchable, for a person or for
+	// `nomisod admin place --all`. Each try costs a full call (#341).
+	PlaceRejectTries = 2
 )
+
+// rejectedMark is in the last_error of a place job that ended on a rejected
+// answer (llm.OutputError's text), so the start-up sweep can skip its entry.
+const rejectedMark = "output rejected"
 
 // PlacePayload is a place job's payload, as the store queues it when an
 // entry is shared and as Handle and EnqueueUnplaced queue it.
@@ -74,6 +83,26 @@ type Placer struct {
 	Queue *Queue
 	Now   func() time.Time // default time.Now
 	Logf  func(format string, args ...any)
+	// ThreadLimit is PlaceThreadLimit and UnderstandingRunes
+	// store.PlaceUnderstandingRunes unless set: how many recent open threads
+	// are offered besides the candidates' threads and the hint's, and how
+	// much of each one's understanding. internal/bench/placement varies them.
+	ThreadLimit        int
+	UnderstandingRunes int
+}
+
+func (p *Placer) threadLimit() int {
+	if p.ThreadLimit > 0 {
+		return p.ThreadLimit
+	}
+	return PlaceThreadLimit
+}
+
+func (p *Placer) understandingRunes() int {
+	if p.UnderstandingRunes > 0 {
+		return min(p.UnderstandingRunes, store.PlaceUnderstandingRunes)
+	}
+	return store.PlaceUnderstandingRunes
 }
 
 func (p *Placer) now() time.Time {
@@ -95,12 +124,16 @@ func (p *Placer) logf(format string, args ...any) {
 // Sharing queues the job in the same transaction, so a stop loses none. The
 // worker polls every 5 seconds, so a queued entry is placed within a minute
 // (PRD 7.2) unless the queue is busy or a cap holds it.
-// nomisod runs it at start, and `nomisod admin place --all` on demand. It
-// returns how many it queued. An entry whose model answer was rejected six
-// times is queued again too, so a bad answer costs at most six calls per
-// start.
-func EnqueueUnplaced(ctx context.Context, st *store.Store, now time.Time) (int, error) {
-	ids, err := st.UnplacedEntries(ctx, KindPlace)
+// nomisod runs it at start with retryRejected false, so an entry whose
+// answers were rejected PlaceRejectTries times is not paid for again at
+// every restart; `nomisod admin place --all` runs it with retryRejected
+// true. It returns how many it queued.
+func EnqueueUnplaced(ctx context.Context, st *store.Store, now time.Time, retryRejected bool) (int, error) {
+	skip := rejectedMark
+	if retryRejected {
+		skip = ""
+	}
+	ids, err := st.UnplacedEntries(ctx, KindPlace, skip)
 	if err != nil {
 		return 0, fmt.Errorf("place: %w", err)
 	}
@@ -121,8 +154,8 @@ func EnqueueUnplaced(ctx context.Context, st *store.Store, now time.Time) (int, 
 // A token cap (llm.CapError) postpones the placement to a new job at the
 // time the cap resets, and this one ends; with no model configured the job fails
 // at once, as retrying cannot help, and EnqueueUnplaced picks the entry up
-// again once one is. A rejected answer or an API failure is retried by the
-// queue.
+// again once one is. An API failure is retried by the queue; a rejected
+// answer only until the job has paid for PlaceRejectTries answers.
 func (p *Placer) Handle(ctx context.Context, j Job) error {
 	var pl PlacePayload
 	if err := json.Unmarshal(j.Payload, &pl); err != nil || pl.EntryID <= 0 {
@@ -154,6 +187,10 @@ func (p *Placer) Handle(ctx context.Context, j Job) error {
 	if errors.Is(err, llm.ErrNotConfigured) || errors.Is(err, llm.ErrNoModel) {
 		return Permanent(fmt.Errorf("place entry %d: %w; it stays unplaced until a model is configured "+
 			"and nomisod restarts or `nomisod admin place --all` runs", pl.EntryID, err))
+	}
+	if errors.Is(err, llm.ErrBadOutput) && j.Attempts >= PlaceRejectTries {
+		return Permanent(fmt.Errorf("place entry %d: %w; given up after %d tries: the entry stays unplaced "+
+			"and searchable until a person files it or `nomisod admin place --all` runs", pl.EntryID, err, j.Attempts))
 	}
 	return fmt.Errorf("place entry %d: %w", pl.EntryID, err)
 }
@@ -224,16 +261,11 @@ func (p *Placer) Place(ctx context.Context, entryID int64, threadHint string) (P
 	if pd.Skipped != "" {
 		return pd, nil
 	}
-	in, err := p.input(ctx, e, threadHint)
+	in, req, err := p.request(ctx, e, threadHint)
 	if err != nil {
 		return pd, err
 	}
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return pd, fmt.Errorf("place: encode input: %w", err)
-	}
-	out, _, err := p.LLM.Complete(ctx, llm.Request{JobKind: llm.Place, System: PlaceSystem, Input: raw,
-		Schema: placeSchema, MaxTokens: PlaceMaxTokens})
+	out, _, err := p.LLM.Complete(ctx, req)
 	if err != nil {
 		return pd, err
 	}
@@ -253,6 +285,69 @@ func (p *Placer) Place(ctx context.Context, entryID int64, threadHint string) (P
 	pd.ThreadID, pd.Created, pd.Reused = res.ThreadID, res.Created, res.Reused
 	pd.Links, pd.Dropped = len(res.Links), pd.Dropped+res.Skipped
 	return pd, nil
+}
+
+// request builds the call job place makes for e.
+func (p *Placer) request(ctx context.Context, e store.PlaceSubject, hint string) (placeInput, llm.Request, error) {
+	in, err := p.input(ctx, e, hint)
+	if err != nil {
+		return in, llm.Request{}, err
+	}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return in, llm.Request{}, fmt.Errorf("place: encode input: %w", err)
+	}
+	return in, llm.Request{JobKind: llm.Place, System: PlaceSystem, Input: raw, Schema: placeSchema, MaxTokens: PlaceMaxTokens}, nil
+}
+
+// Asked is what Ask did for one entry.
+type Asked struct {
+	Request llm.Request
+	Offered []int64 // the threads offered, by id
+	// The checked answer, when the model was asked: existing (in ThreadID),
+	// new or none. Err is the call's or the check's error.
+	Placement string
+	ThreadID  int64
+	Usage     llm.Usage
+	Err       error
+}
+
+// Ask builds job place's request for a waiting entry and, unless dry, asks
+// p.LLM and checks the answer as Place does, but never applies it: for
+// benchmarks (internal/bench/placement). An entry that is not waiting is
+// an error.
+func (p *Placer) Ask(ctx context.Context, entryID int64, hint string, dry bool) (Asked, error) {
+	e, err := p.Store.PlaceSubject(ctx, entryID)
+	if err != nil {
+		return Asked{}, err
+	}
+	if !e.Waiting() {
+		return Asked{}, fmt.Errorf("place: entry %d is not waiting to be placed", entryID)
+	}
+	in, req, err := p.request(ctx, e, hint)
+	if err != nil {
+		return Asked{}, err
+	}
+	a := Asked{Request: req}
+	for _, t := range in.Threads {
+		a.Offered = append(a.Offered, t.ID)
+	}
+	if dry {
+		return a, nil
+	}
+	out, u, err := p.LLM.Complete(ctx, req)
+	a.Usage = u
+	if err != nil {
+		a.Err = err
+		return a, nil
+	}
+	d, _, err := decidePlacement(out, in)
+	if err != nil {
+		a.Err = err
+		return a, nil
+	}
+	a.Placement, a.ThreadID = d.answer, d.ThreadID
+	return a, nil
 }
 
 // placeInput is the data job place sends (PRD 7.2: "the entry, the list of
@@ -325,13 +420,13 @@ func (p *Placer) input(ctx context.Context, e store.PlaceSubject, hint string) (
 		}
 	}
 	include = append(include, p.semantic(ctx, e, &in)...)
-	threads, err := p.Store.PlaceThreads(ctx, PlaceThreadLimit, include...)
+	threads, err := p.Store.PlaceThreads(ctx, p.threadLimit(), include...)
 	if err != nil {
 		return placeInput{}, err
 	}
 	for _, t := range threads {
 		in.Threads = append(in.Threads, placeThread{ID: t.ID, Title: t.Title, Objective: t.Objective, State: t.State,
-			Understanding: t.Understanding})
+			Understanding: cutRunes(t.Understanding, p.understandingRunes())})
 	}
 	return in, nil
 }
@@ -426,7 +521,7 @@ The data has: "entry", the entry to file; "threads", the team's research threads
 
 Answer with one JSON object:
 - "placement": "existing" if the entry serves the objective of one of the threads; give that thread's id as "thread_id". Prefer an existing thread when the entry is about the same question, even if it reaches a different answer.
-- "placement": "new" if no thread fits but the entry is team research that starts a question the team will follow up. Give "new_thread" a short title naming the question (at most 140 characters) and an objective in one or two sentences saying what the team wants to find out or decide. Set "thread_id" to 0.
+- "placement": "new" if no thread fits but the entry is team research that starts a question the team will follow up. Give "new_thread" a short title naming the question (at most 140 characters) and an objective in one or two sentences saying what the team wants to find out or decide. Both must be filled in: "new" with an empty title or objective is rejected. Set "thread_id" to 0.
 - "placement": "none" if the entry is not about the team's work: a personal topic (health, family, travel, money, errands) or off-topic. Set "thread_id" to 0.
 Unless the placement is "new", "new_thread" has an empty title and objective.
 

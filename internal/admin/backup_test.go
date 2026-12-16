@@ -123,7 +123,7 @@ func TestBackupRestore(t *testing.T) {
 	target := filepath.Join(dir, "restored.db")
 	t0 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	code, stdout, errOut = runAt(t, t0, "restore", "-from", bak, "-db", target)
-	if code != 0 || !strings.Contains(stdout, counts) || !strings.Contains(stdout, "withdraw those entries again") {
+	if code != 0 || !strings.Contains(stdout, counts) || !strings.Contains(stdout, "repeat them by hand") {
 		t.Fatalf("restore: %d %q %q", code, stdout, errOut)
 	}
 	if err := CheckRestore(target); err != nil {
@@ -264,5 +264,115 @@ func TestVerifyFileMissing(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("VerifyFile created the file")
+	}
+}
+
+// A restore over an existing database carries over what that database
+// withdrew, disabled and revoked since the backup: withdrawn text never
+// comes back, and access taken away stays taken away.
+func TestRestoreCarriesOverRevocations(t *testing.T) {
+	ctx := context.Background()
+	src, _, _ := teamDB(t)
+	bak := filepath.Join(t.TempDir(), "nomiso.bak")
+	if code, _, errOut := run(t, src, "backup", "-out", bak); code != 0 {
+		t.Fatalf("backup: %q", errOut)
+	}
+	// After the backup: a withdrawal, a person disabled, a token revoked.
+	s, err := store.Open(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := scalar[int64](t, s, `SELECT id FROM entries WHERE status = 'shared' ORDER BY id LIMIT 1`)
+	author := scalar[int64](t, s, `SELECT author_id FROM entries WHERE id = ?`, gone)
+	if _, err := s.Withdraw(ctx, author, gone, "web"); err != nil {
+		t.Fatal(err)
+	}
+	name := scalar[string](t, s, `SELECT name FROM people WHERE disabled = 0 AND is_admin = 0 AND id <> 1 ORDER BY id LIMIT 1`)
+	if _, err := s.DisablePerson(ctx, name); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeCredential(ctx, "feedfacefeedface"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	code, stdout, errOut := runAt(t, t0, "-db", src, "restore", "-from", bak, "-force")
+	if code != 0 || !strings.Contains(stdout, "carried over from the database it replaced: 1 entries withdrawn, 1 people disabled, 1 sign-ins revoked") {
+		t.Fatalf("restore: %d %q %q", code, stdout, errOut)
+	}
+	if s, err = store.Open(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if st, title := scalar[string](t, s, `SELECT status FROM entries WHERE id = ?`, gone), scalar[string](t, s, `SELECT title FROM entries WHERE id = ?`, gone); st != "withdrawn" || title != "" {
+		t.Errorf("entry %d after restore: %s %q", gone, st, title)
+	}
+	if !scalar[bool](t, s, `SELECT disabled FROM people WHERE name = ?`, name) {
+		t.Errorf("%s enabled again", name)
+	}
+	if !scalar[bool](t, s, `SELECT revoked FROM credentials WHERE token_hash = 'feedfacefeedface'`) {
+		t.Error("revoked token valid again")
+	}
+	// A second restore of the same backup over it changes nothing more
+	// than the first: the same three are carried over again.
+	s.Close()
+	if code, stdout, _ := runAt(t, t0.Add(time.Minute), "-db", src, "restore", "-from", bak, "-force"); code != 0 || !strings.Contains(stdout, "1 entries withdrawn, 1 people disabled, 1 sign-ins revoked") {
+		t.Fatalf("second restore: %d %q", code, stdout)
+	}
+}
+
+// A current database that cannot be read stops the restore before anything
+// changes, unless -no-reconcile says to restore anyway.
+func TestRestoreRefusesUnreadableCurrent(t *testing.T) {
+	src, _, _ := teamDB(t)
+	bak := filepath.Join(t.TempDir(), "nomiso.bak")
+	if code, _, errOut := run(t, src, "backup", "-out", bak); code != 0 {
+		t.Fatalf("backup: %q", errOut)
+	}
+	target := filepath.Join(t.TempDir(), "nomiso.db")
+	if err := os.WriteFile(target, []byte("not a database, and long enough to look like a damaged one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := run(t, target, "restore", "-from", bak, "-force")
+	if code != 1 || !strings.Contains(errOut, "nothing changed") || !strings.Contains(errOut, "-no-reconcile") {
+		t.Fatalf("restore over a damaged database: %d %q", code, errOut)
+	}
+	if _, err := os.Stat(RestoreMarker(target)); !os.IsNotExist(err) {
+		t.Fatalf("marker after a refused restore: %v", err)
+	}
+	code, stdout, errOut := run(t, target, "restore", "-from", bak, "-force", "-no-reconcile")
+	if code != 0 || !strings.Contains(stdout, "-no-reconcile: withdrawals") {
+		t.Fatalf("restore -no-reconcile: %d %q %q", code, stdout, errOut)
+	}
+}
+
+// A restore over an empty database (one a stray command created on a new
+// server, docs/BACKUP.md) carries nothing over: it would otherwise revoke
+// every sign-in in the backup.
+func TestRestoreOverEmptyDatabase(t *testing.T) {
+	ctx := context.Background()
+	src, _, _ := teamDB(t)
+	bak := filepath.Join(t.TempDir(), "nomiso.bak")
+	if code, _, errOut := run(t, src, "backup", "-out", bak); code != 0 {
+		t.Fatalf("backup: %q", errOut)
+	}
+	target := filepath.Join(t.TempDir(), "nomiso.db")
+	empty, err := store.Open(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty.Close()
+	code, stdout, errOut := run(t, target, "restore", "-from", bak, "-force")
+	if code != 0 || !strings.Contains(stdout, "only an empty one") {
+		t.Fatalf("restore over an empty database: %d %q %q", code, stdout, errOut)
+	}
+	s, err := store.Open(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if scalar[bool](t, s, `SELECT revoked FROM credentials WHERE token_hash = 'feedfacefeedface'`) {
+		t.Error("the backup's sign-in was revoked")
 	}
 }

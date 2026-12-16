@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tushardhara/nomiso/internal/embed"
 	"github.com/tushardhara/nomiso/internal/llm"
@@ -122,5 +123,36 @@ func TestPlaceAddsSemanticCandidates(t *testing.T) {
 	}
 	if !strings.Contains(e.logs.String(), "embedding failed, FTS5 candidates only") {
 		t.Fatal(e.logs.String())
+	}
+}
+
+// The daily embedding cap ends a run without failing the job, and the
+// rows it records are the ones the generative caps leave out.
+func TestEmbedCapEndsRunQuietly(t *testing.T) {
+	if embed.UsageKind != llm.EmbedUsageKind {
+		t.Fatalf("embed.UsageKind %q, llm.EmbedUsageKind %q", embed.UsageKind, llm.EmbedUsageKind)
+	}
+	e := newPlaceEnv(t, mustNotCall{t})
+	ctx := context.Background()
+	for i := range 3 {
+		e.save(e.ada, true, fmt.Sprintf("Finding %d", i), "Shared body.")
+	}
+	fake := &embed.Fake{}
+	var logs []string
+	m := &embed.Metered{Next: fake, Usage: e.st, Daily: 1}
+	em := &Embedder{Store: e.st, Embed: m, Logf: func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }}
+	if err := em.Handle(ctx, Job{}); err != nil {
+		t.Fatalf("capped run failed the job: %v", err)
+	}
+	if fake.Calls.Load() != 0 || len(logs) != 1 || !strings.Contains(logs[0], "stopped by the daily cap") {
+		t.Fatalf("calls %d, logs %q", fake.Calls.Load(), logs)
+	}
+	m.Daily = embed.DefaultDailyTokens
+	if err := em.Handle(ctx, Job{}); err != nil {
+		t.Fatal(err)
+	}
+	used, err := e.st.LLMTokensSince(ctx, time.Time{})
+	if err != nil || used[embed.UsageKind] == 0 {
+		t.Fatalf("embedding usage not recorded: %v, %v", used, err)
 	}
 }

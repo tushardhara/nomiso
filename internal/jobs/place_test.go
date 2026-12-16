@@ -455,7 +455,7 @@ func TestPlaceCapPostpones(t *testing.T) {
 	if e.runOnce() {
 		t.Fatal("a job ran before the cap reset")
 	}
-	if n, err := EnqueueUnplaced(ctx, e.st, e.clock.Now()); err != nil || n != 0 {
+	if n, err := EnqueueUnplaced(ctx, e.st, e.clock.Now(), false); err != nil || n != 0 {
 		t.Fatalf("sweep queued %d, %v", n, err)
 	}
 	e.clock.Set(reset)
@@ -510,36 +510,85 @@ func TestPlaceNotConfiguredThenSwept(t *testing.T) {
 
 	s := &scripted{t: t, dir: t.TempDir(), usage: e.st, answer: func(placeInput) any { return answer("new", 0, "Onboarding", "Find out.") }}
 	e.p.LLM = s
-	n, err := EnqueueUnplaced(ctx, e.st, e.clock.Now())
+	n, err := EnqueueUnplaced(ctx, e.st, e.clock.Now(), false)
 	if err != nil || n != 1 {
 		t.Fatalf("sweep queued %d, %v", n, err)
 	}
-	if n, _ := EnqueueUnplaced(ctx, e.st, e.clock.Now()); n != 0 {
+	if n, _ := EnqueueUnplaced(ctx, e.st, e.clock.Now(), false); n != 0 {
 		t.Fatalf("second sweep queued %d", n)
 	}
 	e.runOnce()
 	if e.subject(id).Waiting() {
 		t.Fatal("entry still waiting")
 	}
-	if n, _ := EnqueueUnplaced(ctx, e.st, e.clock.Now()); n != 0 {
+	if n, _ := EnqueueUnplaced(ctx, e.st, e.clock.Now(), false); n != 0 {
 		t.Fatalf("sweep after placing queued %d", n)
 	}
 }
 
-// A rejected answer is retried by the queue with backoff, like any failure.
+// A rejected answer is asked again once, then the job ends (#341: each try
+// is a full-price call). The entry stays waiting and searchable; the
+// start-up sweep does not pay for it again, `admin place --all` does.
 func TestPlaceRejectedAnswerRetried(t *testing.T) {
-	s := &scripted{t: t, dir: t.TempDir(), answer: func(placeInput) any { return answer("existing", 999, "", "") }}
+	s := &scripted{t: t, dir: t.TempDir(), answer: func(placeInput) any { return answer("new", 0, "", "") }}
 	e := newPlaceEnv(t, s)
 	s.usage = e.st
-	e.save(e.ada, true, "One", "b")
+	ctx := context.Background()
+	id := e.save(e.ada, true, "One", "b")
 	e.runOnce()
 	j := e.placeJobs()[0]
-	if j.State != "queued" || j.Attempts != 1 || !strings.Contains(j.LastError, "thread_id is not one of the threads offered") {
+	if j.State != "queued" || j.Attempts != 1 || !strings.Contains(j.LastError, "a new thread needs a title and an objective") {
 		t.Fatalf("job = %+v", j)
 	}
 	if strings.Contains(j.LastError, "One") {
 		t.Fatalf("entry text in last_error: %s", j.LastError)
 	}
+	e.clock.Set(e.clock.Now().Add(Backoff(1)))
+	e.runOnce()
+	j = e.placeJobs()[0]
+	if j.State != "failed" || j.Attempts != PlaceRejectTries || !strings.Contains(j.LastError, "given up after 2 tries") ||
+		!strings.Contains(j.LastError, rejectedMark) {
+		t.Fatalf("job after the second rejection = %+v", j)
+	}
+	if n := len(s.calls()); n != PlaceRejectTries {
+		t.Fatalf("%d calls, want %d", n, PlaceRejectTries)
+	}
+	if !e.subject(id).Waiting() {
+		t.Fatal("entry no longer waiting")
+	}
+	if n := e.count(`SELECT COUNT(*) FROM llm_usage WHERE job_kind = 'place'`); n != PlaceRejectTries {
+		t.Fatalf("%d usage rows, want one per paid answer", n)
+	}
+	if n, err := EnqueueUnplaced(ctx, e.st, e.clock.Now(), false); err != nil || n != 0 {
+		t.Fatalf("start-up sweep queued %d, %v", n, err)
+	}
+	s.answer = func(placeInput) any { return answer("new", 0, "Onboarding", "Find out.") }
+	if n, err := EnqueueUnplaced(ctx, e.st, e.clock.Now(), true); err != nil || n != 1 {
+		t.Fatalf("admin sweep queued %d, %v", n, err)
+	}
+	e.runOnce()
+	if e.subject(id).Waiting() {
+		t.Fatal("entry still waiting after the admin sweep")
+	}
+}
+
+// An API failure is not a rejected answer: it keeps the queue's full retries.
+func TestPlaceAPIFailureKeepsRetries(t *testing.T) {
+	e := newPlaceEnv(t, failing{errors.New("llm: place: status 529")})
+	e.save(e.ada, true, "One", "b")
+	for i := 1; i <= PlaceRejectTries; i++ {
+		e.runOnce()
+		e.clock.Set(e.clock.Now().Add(Backoff(i)))
+	}
+	if j := e.placeJobs()[0]; j.State != "queued" || j.Attempts != PlaceRejectTries {
+		t.Fatalf("job = %+v", j)
+	}
+}
+
+type failing struct{ err error }
+
+func (f failing) Complete(context.Context, llm.Request) (json.RawMessage, llm.Usage, error) {
+	return nil, llm.Usage{}, f.err
 }
 
 func TestPlaceBadPayload(t *testing.T) {

@@ -240,3 +240,38 @@ func TestRegisterJunkDoesNotSpendBudget(t *testing.T) {
 	}
 	e.register(claudeCB)
 }
+
+// Sign-in form posts are limited per client IP, so one address cannot use
+// up the server-wide sign-in limit and lock everyone out.
+func TestSigninIPLimit(t *testing.T) {
+	e := newEnv(t)
+	post := func(ip string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", testPublicURL+"/signin", strings.NewReader("email=nobody%40example.com"))
+		r.RemoteAddr = ip + ":5555"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", testPublicURL)
+		w := httptest.NewRecorder()
+		e.mux.ServeHTTP(w, r)
+		e.signins.Wait()
+		return w
+	}
+	for i := range SigninPerHour {
+		if w := post("192.0.2.9"); w.Code != http.StatusOK {
+			t.Fatalf("post %d: %d", i+1, w.Code)
+		}
+	}
+	w := post("192.0.2.9")
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), "Try again later") {
+		t.Fatalf("over the limit: %d %q", w.Code, w.Header().Get("Retry-After"))
+	}
+	if w := post("192.0.2.10"); w.Code != http.StatusOK {
+		t.Fatalf("another address: %d", w.Code)
+	}
+	// A private address (a proxy with no client-IP header, or the LAN) is
+	// never counted, so it cannot become one bucket for the whole team.
+	for i := range SigninPerHour + 5 {
+		if w := post("10.0.0.5"); w.Code != http.StatusOK {
+			t.Fatalf("private address, post %d: %d", i+1, w.Code)
+		}
+	}
+}

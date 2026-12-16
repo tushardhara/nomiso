@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tushardhara/nomiso/internal/store"
 )
@@ -113,5 +114,41 @@ func TestSyncSuggestsThreadAndRelated(t *testing.T) {
 	d := ok[SyncOutput](t, ada, "sync_research", with(syncArgs(entry("finding", "observation", "SQLite lock errors, my draft", "x")), "share", "draft"))
 	if d.Entries[0].Thread != nil || d.Entries[0].Related != nil {
 		t.Fatalf("draft = %+v", d.Entries[0])
+	}
+}
+
+// While job place keeps up, the reply says nothing about filing; once a
+// shared entry has waited longer than store.PlacementBehind (a token cap,
+// no model), the reply says filing is behind instead of "within a minute".
+func TestSyncSaysWhenFilingIsBehind(t *testing.T) {
+	e := newEnv(t, ModeAsked)
+	cs := e.session(e.connect("ada", "read write"), "")
+	first := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Plan cards beat the table", "b")),
+		"share", "now", "conversation_key", "chat-1"))
+	if strings.Contains(first.Note, "behind") {
+		t.Fatalf("note = %q", first.Note)
+	}
+	e.advance(store.PlacementBehind + time.Minute)
+	out := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Annual toggle misread", "b")),
+		"share", "now", "conversation_key", "chat-2"))
+	if !strings.Contains(out.Note, "Filing is behind: 2 shared entries are waiting for a thread") ||
+		strings.Contains(out.Note, "within a minute") || strings.Contains(out.Note, "Plan cards") {
+		t.Fatalf("note = %q", out.Note)
+	}
+	// A draft reply says nothing about filing.
+	d := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Unasked draft", "b")),
+		"share", "draft", "conversation_key", "chat-3"))
+	if strings.Contains(d.Note, "behind") {
+		t.Fatalf("draft note = %q", d.Note)
+	}
+	// A place job that failed for good (no model) promises nothing: no job
+	// will file the entry, so the reply does not say it will.
+	if _, err := e.st.DB.Exec(`UPDATE jobs SET state = 'failed' WHERE kind = 'place'`); err != nil {
+		t.Fatal(err)
+	}
+	again := ok[SyncOutput](t, cs, "sync_research", with(syncArgs(entry("finding", "observation", "Third finding", "b")),
+		"share", "now", "conversation_key", "chat-4"))
+	if strings.Contains(again.Note, "behind") {
+		t.Fatalf("note after failures = %q", again.Note)
 	}
 }

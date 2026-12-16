@@ -43,6 +43,7 @@ The tests that check this are listed in [Isolation tests](#isolation-tests).
 | Workspaces per host | 100 (capacity ceiling) | `NOMISO_CLOUD_MAX_WORKSPACES`. Deleted workspaces count until they are purged. |
 | New workspaces | can be paused | `workspace.sh pause` / `resume` |
 | Model tokens per workspace per day | 100,000 (planning number) | `NOMISO_CLOUD_LLM_DAILY_TOKENS`, passed to `NOMISO_LLM_DAILY_TOKENS`. A call that could pass the cap is refused before it is sent; captured entries stay searchable. |
+| Model tokens per workspace per calendar month | 2,000,000 (planning number) | `NOMISO_CLOUD_LLM_MONTHLY_TOKENS`, passed to `NOMISO_LLM_MONTHLY_TOKENS`: about 20 full days of the daily cap. Refused the same way; postponed jobs run again on the 1st. |
 | CPU, memory, processes per workspace | 0.5 CPU, 256 MiB, 128 | `workspace.compose.yaml` |
 | Container logs per workspace | 3 files of 10 MB | `workspace.compose.yaml` |
 
@@ -50,13 +51,13 @@ Rate and size limits that `nomisod` already has, per workspace (from the code):
 
 - 60 token-authenticated requests a minute per person (`/mcp` and `/api`);
 - per client IP: 30 a minute on `/authorize`, 60 on `/token`, 10 on `/register`; 100 client registrations an hour in all;
-- sign-in: 5 code emails an hour per address, 500 sign-ins an hour in all, 5 tries per code and 10 wrong codes a day per address;
+- sign-in: 5 code emails an hour per address, 30 sign-in form posts (an address or a typed code) an hour per client IP, 500 sign-ins an hour in all, 5 tries per code and 10 wrong codes a day per address;
 - 20 invitations an hour per admin;
 - at most 10 entries per capture; title 140, body 1,500 and detail 8,000 characters; 1 MiB per `/mcp` or `/api/captures` request.
 
 **Not built yet** (needed before anyone outside the team is let in, or before the limits above can be called a budget):
 
-- a **monthly** token or spend cap, and any cap across the whole fleet: today there is only the daily cap per workspace;
+- any cap across the whole fleet: each workspace has a daily and a monthly token cap, but nothing adds them up; the fleet's worst case is the number of workspaces times the monthly cap;
 - a budget alarm and a per-workspace cost report for the operator (each workspace's `nomisod admin usage` is the only view);
 - **backups** of cloud volumes: no per-workspace backup prefix or credentials; the operator's host backup is all there is;
 - **idle suspension** and a dormancy policy;

@@ -440,3 +440,70 @@ func TestReservation(t *testing.T) {
 		t.Fatal("whitespace changed the reservation")
 	}
 }
+
+// Embedding calls (embed.Metered's rows) have their own cap: a day of them
+// does not stop generation.
+func TestCapIgnoresEmbeddingUsage(t *testing.T) {
+	e := newCapsEnv(t)
+	req := placeRequest(`{"entry": {"id": 1}}`)
+	e.record(req, 900, 100)
+	e.used(EmbedUsageKind, 5_000_000)
+	c := e.capped(&Fake{Dir: e.dir, Usage: e.st}, Caps{Daily: Reservation(req)})
+	if _, _, err := c.Complete(context.Background(), req); err != nil {
+		t.Fatalf("refused because of embedding usage: %v", err)
+	}
+}
+
+// The monthly cap counts the calendar month in the team's zone, across
+// days and kinds, and resets on the 1st; embedding rows are outside it.
+func TestCapMonthly(t *testing.T) {
+	e := newCapsEnv(t)
+	req := placeRequest(`{"entry": {"id": 3}}`)
+	e.record(req, 900, 100)
+	need := Reservation(req)
+	c := e.capped(&Fake{Dir: e.dir, Usage: e.st}, Caps{Daily: 10 * need, Monthly: 3 * need})
+
+	e.clock.Set(time.Date(2026, 12, 2, 10, 0, 0, 0, india))
+	e.used(Refresh, need)
+	e.used(EmbedUsageKind, 50*need)
+	e.clock.Set(time.Date(2026, 12, 31, 23, 0, 0, 0, india))
+	e.used(Review, need)
+	// Two of three used this month, on other days: one more call fits
+	// only if it stays within the month's cap, and this one would not
+	// once the earlier call's usage is counted.
+	e.used(Place, need/2)
+	_, _, err := c.Complete(context.Background(), req)
+	var ce *CapError
+	if !errors.As(err, &ce) || !ce.Monthly || !ce.Reset.Equal(time.Date(2027, 1, 1, 0, 0, 0, 0, india)) ||
+		!strings.Contains(err.Error(), "monthly token cap") {
+		t.Fatalf("over the month's cap: %v", err)
+	}
+	// 1 Jan in India: a new month.
+	e.clock.Set(time.Date(2027, 1, 1, 0, 0, 0, 0, india))
+	if _, _, err := c.Complete(context.Background(), req); err != nil {
+		t.Fatalf("new month: %v", err)
+	}
+}
+
+func TestCapsFromEnvMonthly(t *testing.T) {
+	c, err := CapsFromEnv(func(k string) string {
+		if k == EnvMonthlyTokens {
+			return "2000000"
+		}
+		return ""
+	}, nil)
+	if err != nil || c.Monthly != 2_000_000 || !strings.Contains(c.Describe(), "monthly token cap 2000000") {
+		t.Fatalf("%+v, %v", c, err)
+	}
+	if c, _ := CapsFromEnv(func(string) string { return "" }, nil); c.Monthly != 0 || strings.Contains(c.Describe(), "monthly") {
+		t.Fatalf("unset: %+v", c)
+	}
+	if _, err := CapsFromEnv(func(k string) string {
+		if k == EnvMonthlyTokens {
+			return "0"
+		}
+		return ""
+	}, nil); err == nil {
+		t.Fatal("0 accepted")
+	}
+}

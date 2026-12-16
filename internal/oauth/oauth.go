@@ -108,6 +108,7 @@ type Server struct {
 	tokenIP     *limiter
 	registerIP  *limiter
 	registerAll *limiter
+	signinIP    *limiter
 }
 
 // New builds a Server.
@@ -133,6 +134,7 @@ func New(cfg Config) (*Server, error) {
 		tokenIP:     newLimiter(tokenPerMinute, time.Minute),
 		registerIP:  newLimiter(registerPerMinute, time.Minute),
 		registerAll: newLimiter(registerPerHour, time.Hour),
+		signinIP:    newLimiter(SigninPerHour, time.Hour),
 	}
 	if s.fetcher == nil {
 		s.fetcher = NewFetcher(FetcherOptions{})
@@ -266,10 +268,10 @@ func setPageHeaders(w http.ResponseWriter) {
 	h.Set("X-Content-Type-Options", "nosniff")
 }
 
-var errorPage = template.Must(template.New("error").Parse(`<!doctype html>
+var errorPage = template.Must(template.New("error").Funcs(template.FuncMap{"styleURL": ui.StyleURL}).Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nōmiso sign-in</title>
-<link rel="stylesheet" href="/assets/app.css"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{styleURL}}"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head><body class="solo"><main class="solo"><h1><img src="/assets/mark.svg" alt="" width="52" height="48">Nōmiso</h1><h2>Sign-in cannot continue</h2><p>{{.}}</p>
 <p>Go back to the app and connect again. If it keeps happening, tell whoever runs this Nōmiso server.</p>
 </main></body></html>`))

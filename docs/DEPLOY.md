@@ -370,6 +370,8 @@ Expect:
 
 Rollback: `remote <<< 'cd /opt/nomisod && docker compose down'`. This keeps `data` and the backup in R2. Before trying step 8 again with an empty `data`, read the restore-first rule: the bucket now holds this start's backup, and the next start restores it.
 
+Then turn on the guard against starting empty: in `config.env`, set `NOMISO_REQUIRE_DB=1`, and `docker compose up -d --wait --wait-timeout 180` again. From now on, if the data directory is ever empty and the bucket holds no backup (a wrong bucket or path, a recovery gone wrong), `nomisod` refuses to start instead of serving no data (`docs/BACKUP.md`). Keep the setting when you copy `config.env` to a new server.
+
 ### 9. The proxy joins nomisod_access (proxy-side change 1 of 2)
 
 #### 9a. Live, without a restart
