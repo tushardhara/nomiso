@@ -1,0 +1,60 @@
+# Cost benchmark
+
+What Nōmiso's model jobs cost in tokens, and what bounds that cost. Readiness PRD 2–3 and 7–8 (Nōmiso #362–#363, #367–#368). Every text is fictional.
+
+**What is not here yet.** No paid provider has been called and no live installation's usage has been read, so nothing here is a bill. Measured token counts come from a local model's tokenizer; the dollar figures apply the prices the repository already records to those counts. Both are labelled. The owner can supply the real numbers by running `nomisod admin usage --days 30` and `nomisod admin jobs` (PR #59) on the live install.
+
+## Measured: one place call
+
+From [`intelligence-benchmark.md`](intelligence-benchmark.md) (16 Dec 2026, six fictional teams merged, 36 open threads, Ollama 0.5.11 with `qwen2.5-coder:1.5b`; tokens are that model's, at 3.7 bytes of data a token):
+
+| place input policy | data sent | input tokens a call | output tokens a call |
+|---|---|---|---|
+| current: 50 threads offered, 300-character understandings | 21.2 KB | 5,693 | 227 |
+| 50 threads, 120-character understandings | 14.7 KB | 3,958 | 169 |
+
+The thread list is most of the prompt. It grows with the open threads offered, up to 50. Claude's tokenizer will count differently; the byte sizes are exact.
+
+## Estimated: cost per 1,000 placed entries
+
+Prices recorded in `deploy/nomisod/config.env.example` (taken from the Claude pricing page on 10 Dec 2026; confirm on the day): `claude-haiku-5-5` $0.10 / $0.50 and `claude-sonnet-5-5` $2 / $10 per million input / output tokens. Applied to the measured counts, one call per entry, no retries:
+
+| model for job place | current policy | 120-character understandings |
+|---|---|---|
+| claude-haiku-5-5 | about $0.68 | about $0.48 |
+| claude-sonnet-5-5 | about $13.70 | about $9.60 |
+
+Computed as tokens × price. The live install's model per job kind is not known here (`nomisod admin usage` shows it), and real token counts will differ from these.
+
+## What bounds the spend
+
+| bound | default | what it means for placement |
+|---|---|---|
+| `NOMISO_LLM_DAILY_TOKENS` | 300,000 a day | about 50 place calls a day at about 5,900 tokens each, if nothing else runs. Over it, jobs wait for the next day and entries stay searchable. |
+| `NOMISO_LLM_MONTHLY_TOKENS` (PR #67) | none self-hosted; 2,000,000 per cloud workspace | about 340 place calls a month per cloud workspace |
+| cloud `NOMISO_CLOUD_LLM_DAILY_TOKENS` | 100,000 a day | about 16 place calls a day per workspace |
+| rejected answers (PR #55) | at most 2 paid tries | before: up to 6 tries per start, and every restart queued them again |
+| `NOMISO_EMBED_DAILY_TOKENS` (PR #62) | 2,000,000 a day | embeddings were not recorded or capped at all before |
+
+The daily-cap arithmetic explains the #341 incident: 148 entries in 24 hours at about 5,900 tokens each is about 870,000 tokens of placement before any retry, refresh or review.
+
+## Levers, in order of evidence
+
+1. **Shorter understandings in the place prompt** (120 instead of 300 characters): 30% fewer input tokens, and every thread is still offered. Not switched: it waits for the paid live run to show no loss in placement quality.
+2. **Fewer threads offered:** smaller prompts, but the right thread drops out for about one placement in five on the fictional data. Not recommended.
+3. **Prompt caching** of the fixed part of the place prompt (instructions and thread list) across a burst of captures: not built, not measured. It needs the provider's current caching rules checked, and a paid run to measure.
+4. **Incremental refresh** (send only new entries, not the whole thread under 60 entries): not built, not measured.
+
+## Not measured
+
+- refresh, review and extract calls: per-call size and frequency;
+- real Claude, GPT or Gemini token counts, and placement quality (paid run, owner approval);
+- the live install's daily and monthly usage, model per kind, and failure rate.
+
+## Reproduce
+
+```sh
+nomisod admin benchmark -placement -split all                    # sizes only, nothing sent
+nomisod admin usage --days 30                                    # on an install: tokens and cost by kind and model
+nomisod admin jobs                                               # queue, failures, tokens per placed entry (PR #59)
+```
