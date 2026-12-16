@@ -111,6 +111,7 @@ func TestValidation(t *testing.T) {
 		{[]string{"NOMISO_CLOUD_IMAGE=nomiso:1 --privileged"}, []string{"create", "Acme", "ada", "ada@example.com"}, 1, "NOMISO_CLOUD_IMAGE"},
 		{[]string{"NOMISO_CLOUD_MAX_WORKSPACES=lots"}, []string{"list"}, 1, "NOMISO_CLOUD_MAX_WORKSPACES"},
 		{[]string{"NOMISO_CLOUD_LLM_DAILY_TOKENS=0"}, []string{"list"}, 1, "NOMISO_CLOUD_LLM_DAILY_TOKENS"},
+		{[]string{"NOMISO_CLOUD_LLM_MONTHLY_TOKENS=1e6"}, []string{"list"}, 1, "NOMISO_CLOUD_LLM_MONTHLY_TOKENS"},
 		{nil, []string{"stop", "../w0123456789abcde"}, 1, "ID"},
 		{nil, []string{"stop", "w0123456789abcde"}, 1, "no workspace"},
 		{nil, []string{"delete", "w0123456789abcde", "-yes"}, 2, "usage"},

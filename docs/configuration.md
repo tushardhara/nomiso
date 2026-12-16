@@ -69,6 +69,7 @@ A few background jobs use a language model. Capture, search, team context, threa
 | `NOMISO_LLM_MODEL_REVIEW` | empty: off | Model for `review`: the nightly search for conflicts and duplicates | No | no |
 | `NOMISO_LLM_MODEL_DIGEST` | empty | **Retired.** There is no digest job: nomisod no longer writes or emails a digest or meeting brief. Not read; set, it only logs a warning. Remove it | No | no |
 | `NOMISO_LLM_DAILY_TOKENS` | `300000` | Daily token cap across all kinds, input and output together, per day in `NOMISO_TIMEZONE`. Embeddings have their own cap (`NOMISO_EMBED_DAILY_TOKENS`). A call that could pass a cap is refused before it is sent | No | no |
+| `NOMISO_LLM_MONTHLY_TOKENS` | empty: none | Token cap across all kinds per calendar month in `NOMISO_TIMEZONE`, input and output together. A call that could pass it is refused before it is sent, and postponed jobs run again on the 1st. Embeddings are outside it. The daily cap still applies | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_EXTRACT` | empty: none | That kind's own daily cap, within the one above | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_PLACE` | empty: none | As above, for `place` | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_REFRESH` | empty: none | As above, for `refresh` | No | no |
@@ -153,6 +154,7 @@ Read by `deploy/cloud/workspace.sh` on the operator's host, not by nomisod ([clo
 | `NOMISO_CLOUD_MAX_WORKSPACES` | `100` | Capacity ceiling: `create` refuses past it. Deleted workspaces count until they are purged | No | no |
 | `NOMISO_CLOUD_PURGE_DAYS` | `30` | Recovery window: `purge` removes a workspace deleted at least this many days ago | No | no |
 | `NOMISO_CLOUD_LLM_DAILY_TOKENS` | `100000` (a planning number, not an approved budget) | Passed to each workspace as `NOMISO_LLM_DAILY_TOKENS` | No | no |
+| `NOMISO_CLOUD_LLM_MONTHLY_TOKENS` | `2000000` (a planning number, not an approved budget) | Passed to each workspace as `NOMISO_LLM_MONTHLY_TOKENS` | No | no |
 
 `workspace.sh` also sets `NOMISO_WS_ID` and `NOMISO_WS_ORG` for the Compose template itself; do not set them. `DOCKER` (default `docker`) names the docker command; the tests use it to stub Docker.
 
