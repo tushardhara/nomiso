@@ -46,12 +46,14 @@ func CheckExists(db string, getenv func(string) string) error {
 	default:
 		return fmt.Errorf("%s=%q: want 1 or 0", EnvRequireDB, v)
 	}
-	if _, err := os.Lstat(db); err == nil {
+	// A zero-byte file is no database either: SQLite would start an empty
+	// one in it.
+	if fi, err := os.Lstat(db); err == nil && fi.Size() > 0 {
 		return nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("database %s: %w", db, err)
 	}
-	return fmt.Errorf("%s=1 and there is no database at %s, so nothing will create an empty one there. "+
+	return fmt.Errorf("%s=1 and there is no database at %s (missing or empty), so nothing will create an empty one there. "+
 		"If Litestream runs nomisod, it found no backup to restore: check the bucket, endpoint and path in its configuration. "+
 		"Otherwise restore the database first (docs/backup-restore.md, docs/BACKUP.md)", EnvRequireDB, db)
 }

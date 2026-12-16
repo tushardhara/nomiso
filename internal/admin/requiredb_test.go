@@ -33,6 +33,15 @@ func TestRequireDB(t *testing.T) {
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatalf("a database was created: %v", err)
 	}
+	if err := os.WriteFile(db, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, errOut := run("1", "person", "list"); code != 1 || !strings.Contains(errOut, "missing or empty") {
+		t.Fatalf("person list on a zero-byte file: %d %q", code, errOut)
+	}
+	if err := os.Remove(db); err != nil {
+		t.Fatal(err)
+	}
 	if code, errOut := run("yes", "person", "list"); code != 1 || !strings.Contains(errOut, "want 1 or 0") {
 		t.Fatalf("bad value: %d %q", code, errOut)
 	}
