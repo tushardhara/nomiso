@@ -47,11 +47,27 @@ The daily-cap arithmetic explains the #341 incident: 148 entries in 24 hours at 
 3. **Prompt caching** of the fixed part of the place prompt (instructions and thread list) across a burst of captures: not built, not measured. It needs the provider's current caching rules checked, and a paid run to measure.
 4. **Incremental refresh** (send only new entries, not the whole thread under 60 entries): not built, not measured.
 
+## Measured: the live install, 7 days to 16 Dec 2026
+
+From `nomisod admin usage --days 7` and `nomisod admin jobs` on a copy of the live database, taken at the 16 Dec deploy. Cost is estimated from the install's `NOMISO_LLM_PRICES`, every input token at the plain input price.
+
+| kind | model | calls | input tokens | output tokens | estimated cost |
+|---|---|---|---|---|---|
+| place | claude-haiku-5-5 | 341 | 2,221,587 | 234,398 | $0.34 |
+| refresh | claude-sonnet-5-5 | 86 | 661,250 | 135,714 | $2.68 |
+| review | claude-sonnet-5-5 | 5 | 77,901 | 10,944 | $0.27 |
+| digest (retired) | claude-sonnet-5-5 | 7 | 80,320 | 14,404 | $0.30 |
+| total | | 439 | 3,041,058 | 395,460 | $3.59 |
+
+- **Place:** 7,266 tokens and about $1.00 per 1,000 entries placed, against this benchmark's estimate of about 5,900 tokens and $0.68. The live prompt is larger than the fictional one.
+- **The daily cap binds.** The install's cap is 1,000,000 tokens a day. It was 93%, 99% and 99% used on 14, 15 and 16 Dec, and 46 place jobs were postponed by it, the oldest 10 hours. Entries stay searchable meanwhile.
+- **Refresh costs the most:** $2.68 of $3.59, on Sonnet. 9 refresh jobs failed for good because the output broke citation rules: a citation in a sentence's text (6) or in a heading (3). Those calls were paid for and produced nothing.
+
 ## Not measured
 
 - refresh, review and extract calls: per-call size and frequency;
 - real Claude, GPT or Gemini token counts, and placement quality (paid run, owner approval);
-- the live install's daily and monthly usage, model per kind, and failure rate.
+- the live install's monthly usage (7 days are measured above), and refresh, review and extract sizes on fictional data.
 
 ## Reproduce
 

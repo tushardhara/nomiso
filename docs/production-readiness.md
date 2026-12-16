@@ -10,7 +10,7 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 
 ## Release verdict
 
-**Not ready for a public v0.x release, and not ready for a public free cloud.** Blocking: placement is not filing new entries on the live install (Nōmiso #371), job place's quality has never been measured on a live model that read the whole prompt, until PR #63 is merged a restore can bring back withdrawn research, two site images await a rights decision, and private vulnerability reporting is off. The fixes in PRs #55–#69 are written and tested, but none is merged or deployed.
+**Not ready for a public v0.x release, and not ready for a public free cloud.** Blocking: on the live install the daily token cap ran out on 14, 15 and 16 Dec 2026, so new entries wait for a thread (46 waiting at deploy) and 9 refresh jobs failed on rejected output; job place's quality has never been measured on a live model that read the whole prompt; two site images await a rights decision; and private vulnerability reporting is off. PRs #55–#59 and #61–#69 were merged and deployed to the live install on 16 Dec 2026 (version 91684a9). Deployed is not validated: only start-up, health, sign-in, the MCP endpoint's refusal without a token and the stylesheet were checked there.
 
 ## Phase A: intelligence reliability and cost (readiness 2–4)
 
@@ -66,19 +66,19 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 
 ## Owner decisions and steps
 
-1. Read-only numbers from the live install: `nomisod admin usage --days 7`, and after PR #59, `nomisod admin jobs`. They settle #341 and #371.
+1. Done 16 Dec 2026, on a copy of the live database at deploy ([`cost-benchmark.md`](cost-benchmark.md)): the 1,000,000-token daily cap was 93–99% used on 14, 15 and 16 Dec, and 46 placements were postponed by it. That explains #341 and #371. Decide whether to raise the cap or cut the place prompt (the 120-character understanding saves about 30%).
 2. A paid budget for the live evaluation (readiness 4). None is spent without it.
 3. Rights confirmation, the decision on the two site images, and turning on private vulnerability reporting.
 4. The full text of the readiness PRD details (Nōmiso #372), and the shape of per-job provider settings.
 5. Whether a larger local model may be downloaded for free local live checks (the machine has only `qwen2.5-coder:1.5b`, too small to judge placement quality).
 6. Whether to add `govulncheck` and `actionlint` to CI.
-7. After deploying PR #64: set `NOMISO_REQUIRE_DB=1` in the live install's `config.env`.
+7. PR #64 is deployed: set `NOMISO_REQUIRE_DB=1` in the live install's `config.env`.
 8. Whether `.tastemaker/` (design-tool notes, no secrets) stays tracked in the public repository.
 9. A cloud budget and the data and provider policy (`docs/cloud.md`) before any cloud launch.
 
 ## Pull requests
 
-None is merged or deployed. "Done" above means built and tested in its pull request.
+#55–#59 and #61–#69 were merged on 16 Dec 2026 and deployed as version 91684a9; this document (#60) merges last. "Done" above means built and tested in its pull request, not checked in live use.
 
 | PR | Phase | What | Merge after |
 |---|---|---|---|
