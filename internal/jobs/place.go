@@ -83,6 +83,26 @@ type Placer struct {
 	Queue *Queue
 	Now   func() time.Time // default time.Now
 	Logf  func(format string, args ...any)
+	// ThreadLimit is PlaceThreadLimit and UnderstandingRunes
+	// store.PlaceUnderstandingRunes unless set: how many recent open threads
+	// are offered besides the candidates' threads and the hint's, and how
+	// much of each one's understanding. internal/bench/placement varies them.
+	ThreadLimit        int
+	UnderstandingRunes int
+}
+
+func (p *Placer) threadLimit() int {
+	if p.ThreadLimit > 0 {
+		return p.ThreadLimit
+	}
+	return PlaceThreadLimit
+}
+
+func (p *Placer) understandingRunes() int {
+	if p.UnderstandingRunes > 0 {
+		return min(p.UnderstandingRunes, store.PlaceUnderstandingRunes)
+	}
+	return store.PlaceUnderstandingRunes
 }
 
 func (p *Placer) now() time.Time {
@@ -241,16 +261,11 @@ func (p *Placer) Place(ctx context.Context, entryID int64, threadHint string) (P
 	if pd.Skipped != "" {
 		return pd, nil
 	}
-	in, err := p.input(ctx, e, threadHint)
+	in, req, err := p.request(ctx, e, threadHint)
 	if err != nil {
 		return pd, err
 	}
-	raw, err := json.Marshal(in)
-	if err != nil {
-		return pd, fmt.Errorf("place: encode input: %w", err)
-	}
-	out, _, err := p.LLM.Complete(ctx, llm.Request{JobKind: llm.Place, System: PlaceSystem, Input: raw,
-		Schema: placeSchema, MaxTokens: PlaceMaxTokens})
+	out, _, err := p.LLM.Complete(ctx, req)
 	if err != nil {
 		return pd, err
 	}
@@ -270,6 +285,69 @@ func (p *Placer) Place(ctx context.Context, entryID int64, threadHint string) (P
 	pd.ThreadID, pd.Created, pd.Reused = res.ThreadID, res.Created, res.Reused
 	pd.Links, pd.Dropped = len(res.Links), pd.Dropped+res.Skipped
 	return pd, nil
+}
+
+// request builds the call job place makes for e.
+func (p *Placer) request(ctx context.Context, e store.PlaceSubject, hint string) (placeInput, llm.Request, error) {
+	in, err := p.input(ctx, e, hint)
+	if err != nil {
+		return in, llm.Request{}, err
+	}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return in, llm.Request{}, fmt.Errorf("place: encode input: %w", err)
+	}
+	return in, llm.Request{JobKind: llm.Place, System: PlaceSystem, Input: raw, Schema: placeSchema, MaxTokens: PlaceMaxTokens}, nil
+}
+
+// Asked is what Ask did for one entry.
+type Asked struct {
+	Request llm.Request
+	Offered []int64 // the threads offered, by id
+	// The checked answer, when the model was asked: existing (in ThreadID),
+	// new or none. Err is the call's or the check's error.
+	Placement string
+	ThreadID  int64
+	Usage     llm.Usage
+	Err       error
+}
+
+// Ask builds job place's request for a waiting entry and, unless dry, asks
+// p.LLM and checks the answer as Place does, but never applies it: for
+// benchmarks (internal/bench/placement). An entry that is not waiting is
+// an error.
+func (p *Placer) Ask(ctx context.Context, entryID int64, hint string, dry bool) (Asked, error) {
+	e, err := p.Store.PlaceSubject(ctx, entryID)
+	if err != nil {
+		return Asked{}, err
+	}
+	if !e.Waiting() {
+		return Asked{}, fmt.Errorf("place: entry %d is not waiting to be placed", entryID)
+	}
+	in, req, err := p.request(ctx, e, hint)
+	if err != nil {
+		return Asked{}, err
+	}
+	a := Asked{Request: req}
+	for _, t := range in.Threads {
+		a.Offered = append(a.Offered, t.ID)
+	}
+	if dry {
+		return a, nil
+	}
+	out, u, err := p.LLM.Complete(ctx, req)
+	a.Usage = u
+	if err != nil {
+		a.Err = err
+		return a, nil
+	}
+	d, _, err := decidePlacement(out, in)
+	if err != nil {
+		a.Err = err
+		return a, nil
+	}
+	a.Placement, a.ThreadID = d.answer, d.ThreadID
+	return a, nil
 }
 
 // placeInput is the data job place sends (PRD 7.2: "the entry, the list of
@@ -342,13 +420,13 @@ func (p *Placer) input(ctx context.Context, e store.PlaceSubject, hint string) (
 		}
 	}
 	include = append(include, p.semantic(ctx, e, &in)...)
-	threads, err := p.Store.PlaceThreads(ctx, PlaceThreadLimit, include...)
+	threads, err := p.Store.PlaceThreads(ctx, p.threadLimit(), include...)
 	if err != nil {
 		return placeInput{}, err
 	}
 	for _, t := range threads {
 		in.Threads = append(in.Threads, placeThread{ID: t.ID, Title: t.Title, Objective: t.Objective, State: t.State,
-			Understanding: t.Understanding})
+			Understanding: cutRunes(t.Understanding, p.understandingRunes())})
 	}
 	return in, nil
 }

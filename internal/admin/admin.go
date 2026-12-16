@@ -75,6 +75,12 @@ commands:
                           the fictional teams under FTS5, embeddings and hybrid, with the
                           embedding provider of NOMISO_EMBED_PROVIDER and NOMISO_EMBED_MODEL
                           (sends the fictional texts to it), or -fake for the offline one.
+  benchmark -placement    what job place sends on the fictional teams merged into one
+                          (docs/intelligence-benchmark.md), in a temporary database: size,
+                          the caps' estimate and whether the right thread is offered, under
+                          the -threads and -understanding limits given. -live also asks the
+                          configured model (billed with a paid provider; at most -max-calls
+                          calls, default 120) and scores its answers, never applying them.
   review                  queue job review now, besides its nightly run at 02:00 team time,
                           unless one is already queued or running. A running nomisod runs it
                           within a minute, through the LLM's token caps.
