@@ -10,13 +10,13 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 
 ## Release verdict
 
-**Not ready for a public v0.x release, and not ready for a public free cloud.** Blocking: on the live install the daily token cap ran out on 14, 15 and 16 Dec 2026, so new entries wait for a thread (46 waiting at deploy), and 9 refresh jobs failed on rejected output (PR #70 repairs the commonest form); job place's quality has never been measured on a live model that read the whole prompt; two site images await a rights decision; and private vulnerability reporting is off. PRs #55–#59 and #61–#69 were merged and deployed to the live install on 16 Dec 2026 (version 91684a9). Deployed is not validated: only start-up, health, sign-in, the MCP endpoint's refusal without a token and the stylesheet were checked there.
+**Not ready for a public v0.x release, and not ready for a public free cloud.** Blocking: on the live install the daily token cap ran out on 14, 15 and 16 Dec 2026, so new entries wait for a thread (46 waiting at deploy), and 9 refresh jobs failed on rejected output (PR #70 moves citations written into a sentence or heading out of the text); job place's quality has never been measured on a live model that read the whole prompt; two site images await a rights decision; and private vulnerability reporting is off. PRs #55–#59 and #61–#69 were merged and deployed to the live install on 16 Dec 2026 (version 91684a9). Deployed is not validated: only start-up, health, sign-in, the MCP endpoint's refusal without a token and the stylesheet were checked there.
 
 ## Phase A: intelligence reliability and cost (readiness 2–4)
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| #341 incident: rejected new-thread answers retried at full price | Partial | PR #55: a rejected answer is paid for at most twice, not up to six times per nomisod start, and a restart does not pay for it again. On 16 Dec the live install's 992k tokens went to 120 place calls, 118 of which placed an entry: the volume of entries, not retries ([`cost-benchmark.md`](cost-benchmark.md)). |
+| #341 incident: rejected new-thread answers retried at full price | Partial | PR #55: a rejected answer is paid for at most twice, not up to six times per nomisod start, and a restart does not pay for it again. Over the 7 days to 16 Dec the live install's 341 place calls placed 338 entries, so at most 3 calls in the week were paid retries: the volume of entries spent the cap, not retries ([`cost-benchmark.md`](cost-benchmark.md)). |
 | Entries still unplaced on live (#341–#370 have no thread) | Blocked | Seen through `search_brain` on 16 Dec (Nōmiso #371). The cause needs the live logs. |
 | Queue and cost observability (queue depth and age, tokens per job and per entry, retries, failures) | Partial | PR #59: `nomisod admin jobs` shows the queue by kind, the oldest due job's age, retries, failures grouped by reason, entries waiting for a thread, and place tokens per entry placed. Not yet on a web page. |
 | Compact placement input | Partial | PR #57: `nomisod admin benchmark -placement` measures what job place sends on six fictional teams merged into one (36 threads): about 21 KB, about 5,700 tokens, mostly the thread list. Fewer threads loses the right one (79% offered); 120-character understandings cut input by 30% and keep every thread. The default is unchanged until a paid live run. See [`intelligence-benchmark.md`](intelligence-benchmark.md). |
@@ -96,7 +96,7 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 | #67 | C | Monthly token cap, and per cloud workspace | #62 |
 | #68 | D | Stylesheet URL versioned by content | — |
 | #69 | D | Skip link on the app pages | #68 |
-| #70 | A | Refresh moves citations out of its text instead of rejecting the answer; at most two paid tries | — (open) |
+| #70 | A | Refresh moves citations out of its text instead of rejecting the answer; at most two paid answers per job, so a failing thread costs at most two calls a night | — (open) |
 | #60 | — | This document, `cost-benchmark.md`, `cloud-readiness.md` | last |
 
 All of #55–#69 merged together into one branch pass `make check` (checked 16 Dec).
