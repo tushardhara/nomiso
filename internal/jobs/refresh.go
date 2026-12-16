@@ -501,13 +501,18 @@ var (
 	spacePunct = regexp.MustCompile(`\s+([.,;:!?])`)
 )
 
-// repairCites takes citations out of a model's text: the commonest way a
-// refresh answer broke the citation rule, and each break cost a full call.
-// The ids of a citation list come back to be cited, and checked like the
-// rest. A "#N" in the prose comes back when given(N), that is when the model
-// was given entry N, so withdrawing N still drops the sentence; it loses its
-// "#" either way ("PR #55" becomes "PR 55"). Text with no "#" and digit
-// comes back unchanged.
+// repairCites takes citations out of a model's text, where each one used to
+// cost the whole answer and a full call on the refresh model. An id written
+// in the text, in a citation list ("[#12, #40]", "(#12)") or in the prose
+// ("as #12 shows"), comes back to be cited when given(id), that is when the
+// model was given that entry, so withdrawing it still drops the sentence.
+// Any other id is not cited: the model never saw such an entry, so the
+// sentence's words cannot come from it, and "PR #55" or "(#55)" is often
+// not an entry at all. A citation list is removed from the text; a "#N" in
+// the prose loses its "#" ("PR #55" becomes "PR 55"). Text with no "#" and
+// digit comes back unchanged. A false citation (a PR number that is also
+// the id of an entry given) is possible; it only makes withdrawal drop the
+// sentence too.
 func repairCites(text string, given func(int64) bool) (string, []int64) {
 	if !citeLike.MatchString(text) {
 		return text, nil
@@ -515,7 +520,7 @@ func repairCites(text string, given func(int64) bool) (string, []int64) {
 	var ids []int64
 	text = citeGroup.ReplaceAllStringFunc(text, func(g string) string {
 		for _, d := range digits.FindAllString(g, -1) {
-			if id, err := strconv.ParseInt(d, 10, 64); err == nil {
+			if id, err := strconv.ParseInt(d, 10, 64); err == nil && given(id) {
 				ids = append(ids, id)
 			}
 		}

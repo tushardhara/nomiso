@@ -340,11 +340,8 @@ func TestRefreshRejectsBadCitations(t *testing.T) {
 			return answerOf([]map[string]any{section("Load", cited("WAL is fast.", ids.wal))},
 				[]map[string]any{cited("What about writes?")})
 		}, "does not match the schema"},
-		// A citation list in the text is moved to the citations, and an
-		// id the model was not given is still refused.
-		"invented id in the text": {func(ids sqliteThread) any {
-			return answerOf([]map[string]any{section("Load", cited("WAL is fast [#999].", ids.wal))}, nil)
-		}, "cites an entry that was not in the input"},
+		// Ids written in the text are repaired (TestRepairCites); this
+		// form is not.
 		"citation the repair cannot take out": {func(ids sqliteThread) any {
 			return answerOf([]map[string]any{section("Load", cited("WAL is fast in C# 10.", ids.wal))}, nil)
 		}, "carries a citation in its text"},
@@ -870,7 +867,16 @@ func TestRepairCites(t *testing.T) {
 		{"WAL is fast (#1, #2), on staging.", []int64{1}, "WAL is fast, on staging.", []int64{1, 2}, ""},
 		{"As #2 shows, WAL is fast.", []int64{1}, "As 2 shows, WAL is fast.", []int64{1, 2}, ""},
 		{"PR #55 made WAL the default.", []int64{1}, "PR 55 made WAL the default.", []int64{1}, ""},
-		{"WAL is fast [#999].", []int64{1}, "", nil, "a sentence cites an entry that was not in the input"},
+		// Forms this team's own entries use: ids the model was not given
+		// are not cited, ids it was given are.
+		{"PRs #55–#69 were merged.", []int64{1}, "PRs 55–69 were merged.", []int64{1}, ""},
+		{"The stylesheet URL is versioned (answers #356).", []int64{1}, "The stylesheet URL is versioned (answers 356).", []int64{1}, ""},
+		{"Entries from #341 onward have no thread.", []int64{1}, "Entries from 341 onward have no thread.", []int64{1}, ""},
+		{"Entry #2 supersedes #1.", []int64{1}, "Entry 2 supersedes 1.", []int64{1, 2}, ""},
+		{"Restore carries withdrawals over (#63).", []int64{2}, "Restore carries withdrawals over.", []int64{2}, ""},
+		{"WAL is fast [#999, #1].", []int64{2}, "WAL is fast.", []int64{1, 2}, ""},
+		// An id in the citations themselves is checked as before.
+		{"WAL is fast.", []int64{1, 999}, "", nil, "a sentence cites an entry that was not in the input"},
 		{"[#1]", []int64{1}, "", nil, "a sentence is empty"},
 		{"Built with C# 10.", []int64{1}, "", nil, "a sentence carries a citation in its text"},
 	}
@@ -881,7 +887,8 @@ func TestRepairCites(t *testing.T) {
 				c.wantText, c.wantCites, c.why)
 		}
 	}
-	for h, want := range map[string]string{"Load tests [#1]": "Load tests", "What #2 found": "What 2 found", "Load": "Load"} {
+	for h, want := range map[string]string{"Load tests [#1]": "Load tests", "What #2 found": "What 2 found", "Load": "Load",
+		"PRs #55–#69": "PRs 55–69"} {
 		if got, why := checkHeading(h); got != want || why != "" {
 			t.Errorf("checkHeading(%q) = %q %q, want %q", h, got, why, want)
 		}
