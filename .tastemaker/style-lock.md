@@ -1,6 +1,6 @@
 # Nōmiso landing page
 
-Open with a guided flight between three labs. Carry the three satellite colors into the records chamber. The physical brain stays in place as findings move in and shared context returns to each teammate. Keep the field guide usable on its own.
+Open with a guided flight between three labs. Carry the three satellite colors into the records chamber. The physical brain stays in place as findings move in and shared context returns to each teammate. Keep the field guide usable on its own. Keep the illustrated “One team. One brain.” scene after the flight.
 
 The island laboratory shows one brain that the whole team shares. Keep the island illustration as a still, and keep the name section's plate built from the mark and the satellite pods. The Three.js layer supplies the moving satellites and signals. Preserve the dome alignment, the sample flow without WebGL and the reduced motion setting.
 

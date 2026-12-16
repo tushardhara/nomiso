@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nōmiso · a shared research memory for small teams</title>
-<meta name="description" content="Nōmiso keeps what each teammate learns in Claude, ChatGPT, Claude Code and Codex in one place, filed by topic, with every summary line pointing back to its source. Self-hosted: one Go server, one SQLite file.">
+<title>Nōmiso · Shared memory for your team’s AI chats</title>
+<meta name="description" content="Share what you learn in Claude or ChatGPT. Teammates can ask their own AI assistant and see who found the answer. Open source and self-hosted.">
 <meta name="theme-color" content="#fffaf0">
 <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
-<meta property="og:title" content="Nōmiso">
-<meta property="og:description" content="A shared research memory for small teams who research with AI.">
-<link rel="stylesheet" href="styles.css?v=2">
+<meta property="og:title" content="Nōmiso · One team. One brain.">
+<meta property="og:description" content="Share what you learn in Claude. A teammate can find it in ChatGPT.">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <section id="flight" hidden aria-label="Explore Nōmiso by air">
   <div class="hud">
     <a href="#flight" class="brand"><img src="assets/mark.svg" alt="">Nōmiso</a>
-    <a class="guide" href="#top">Field guide ↓</a>
+    <a class="guide" href="#top">How it works ↓</a>
     <button id="still" aria-label="Pause flight">Ⅱ</button>
   </div>
   <div id="stops">
@@ -48,9 +48,9 @@
         <small></small><h2></h2><p></p>
       </div>
       <div class="lever">
-        <button class="btn launch" id="exchange">Sync all three</button>
-        <button id="replay" hidden>Replay sync</button>
-        <button id="compare">Before sync</button>
+        <button class="btn launch" id="exchange">Show answer →</button>
+        <button id="replay" hidden>Replay</button>
+        <button id="compare">Before sharing</button>
       </div>
     </div>
   </section>
@@ -61,8 +61,8 @@
   <a class="brand" href="#top"><img src="assets/mark.svg" alt="">Nōmiso</a>
   <nav aria-label="Sections">
     <a href="#how">How it works</a>
-    <a href="#threads">Research threads</a>
-    <a href="#name">The story</a>
+    <a href="#name">Our story</a>
+    <a href="#run">Get started</a>
   </nav>
   <a class="github" href="https://github.com/tushardhara/nomiso"><img src="assets/logos/github.svg" width="19" alt=""> GitHub ↗</a>
 </header>
@@ -72,266 +72,93 @@
     <img src="assets/island.webp" alt="A pink brain under a glass dome on a striped tower, with three small island labs out at sea" fetchpriority="high">
   </div>
   <div class="hero-copy">
-    <p class="kicker"><span lang="ja">脳みそ</span> Shared research memory</p>
+    <p class="kicker"><span lang="ja">脳みそ</span> Shared memory for AI chats</p>
     <h1 id="hero-title">One team.<br><em>One brain.</em></h1>
-    <p class="intro">Nōmiso gives your team a shared memory across Claude, ChatGPT, Claude Code and Codex. Ask a question and see who found the answer.</p>
+    <p class="intro">Nōmiso saves what you choose to share from AI chats. Teammates can ask Claude or ChatGPT about it and see the sources.</p>
     <div class="actions">
       <a class="btn launch" href="#run">Get started <span>→</span></a>
-      <button class="btn demo" aria-haspopup="dialog">Try a sync</button>
+      <button class="btn demo" aria-haspopup="dialog" hidden>Try the demo</button>
     </div>
   </div>
   <button class="motion" hidden aria-label="Pause animation">Ⅱ</button>
 </section>
 <dialog id="sample" aria-labelledby="sync-title">
   <button class="close" aria-label="Close sample">×</button>
-  <p class="kicker">Sample data · Trial drop-off</p>
-  <h2 id="sync-title">Why are people leaving?</h2>
-  <p id="report" aria-live="polite"></p>
-  <button class="btn launch" id="sync">nomiso sync →</button>
-  <a class="btn launch" href="#threads" hidden>Read the thread →</a>
+  <div aria-live="polite">
+    <p class="kicker">Demo · Mira in Claude</p>
+    <h2 id="sync-title">Share with the team?</h2>
+    <p id="report">Mira found that most people who start signing up on a phone never finish.</p>
+  </div>
+  <button class="btn launch" id="sync">Share Mira’s finding →</button>
+  <a class="btn launch" href="#threads" hidden>See the sources ↓</a>
 </dialog>
-<!-- Name -->
+
+<section class="sect how" id="how" aria-labelledby="how-title">
+  <div class="sect-head">
+    <h2 id="how-title">How it works</h2>
+    <p class="sect-lede">Connect your AI assistant to Nōmiso. When it asks to share a work chat, you decide if the findings go to your team.</p>
+  </div>
+  <div class="chats">
+    <article class="chat">
+      <h3 class="mock-bar"><img src="assets/logos/claude.svg" width="20" height="20" alt="">Mira shares from Claude</h3>
+      <p class="bubble bubble-me">Where do people give up during signup?</p>
+      <p class="bubble bubble-ai">Most people who start on a phone never finish.<br><br><strong>Share this chat with Nōmiso?</strong></p>
+      <p class="bubble bubble-me">Yes</p>
+      <p class="shared"><img src="assets/mark.svg" width="24" height="24" alt="">Shared with the team via Nōmiso.</p>
+    </article>
+    <article class="chat">
+      <h3 class="mock-bar"><img src="assets/logos/openai.svg" width="20" height="20" alt="">Tomás asks ChatGPT</h3>
+      <p class="bubble bubble-me">Why can’t people sign up?</p>
+      <p class="shared"><img src="assets/mark.svg" width="24" height="24" alt="">Found 3 shared notes in Nōmiso.</p>
+      <p class="bubble bubble-ai">Mira traced the problem to phones.<a class="cite" href="#f41" aria-label="Mira’s finding 41">41</a><br><br>Customers told you they couldn’t find the Join button.<a class="cite" href="#f57" aria-label="Tomás’s finding 57">57</a> In Kenji’s test, the phone keyboard covered it.<a class="cite" href="#f63" aria-label="Kenji’s test 63">63</a></p>
+    </article>
+  </div>
+  <p class="sample-note">Fictional example. Select a number to check the source.</p>
+
+  <div id="threads" class="notebook">
+    <h3>Why can’t people sign up?</h3>
+    <p>Three teammates shared what they found with Nōmiso.</p>
+    <ol class="findings">
+      <li id="f41" data-person="0">
+        <span class="fwho">Mira <small>Claude · #41</small></span>
+        <span class="ftext">Most people who start signing up on a phone never finish.</span>
+      </li>
+      <li id="f57" data-person="1">
+        <span class="fwho">Tomás <small>ChatGPT · #57</small></span>
+        <span class="ftext">Customers told me they couldn’t find the Join button.</span>
+      </li>
+      <li id="f63" data-person="2">
+        <span class="fwho">Kenji <small>Claude Code · #63</small></span>
+        <span class="ftext">I tested signup on my phone. The keyboard covered the Join button.</span>
+      </li>
+    </ol>
+    <a class="back-room" href="#records" hidden>↑ Back to the records room</a>
+  </div>
+</section>
+
 <section class="sect name" id="name" aria-labelledby="name-title">
-  <img loading="lazy" width="1536" height="1024" src="assets/shared-brain.svg" alt="Three small satellites, red, amber and blue, orbit a pink brain under a glass dome, each sending a dotted trail of findings into it.">
+  <img loading="lazy" width="1536" height="1024" src="assets/shared-brain.svg" alt="Three satellites sending findings to a pink brain under a glass dome.">
   <div class="name-copy">
-    <h2 id="name-title">Why we call it Nōmiso</h2>
-    <p><span lang="ja">脳みそ</span> (nōmiso) is everyday Japanese for brains. We pictured one brain that a whole team shares. Each person goes off to research on their own, and what they learn comes back to the same place for everyone else to use.</p>
-    <p>We’re three founders working in different AI chats. Nōmiso is that brain, small enough to run on one server.</p>
+    <h2 id="name-title">Why a brain?</h2>
+    <p><span lang="ja">脳みそ</span> (nōmiso) means “brains” in Japanese. We’re three founders who work in separate AI chats. We wanted a way to find each other’s answers.</p>
+    <p>Each island is a teammate. The brain holds what we choose to share. Everyone on the team can see those findings. You can edit or remove your own at any time.</p>
     <a class="btn launch visit" href="#records" hidden>Visit the records room →</a>
   </div>
 </section>
 
-<section class="sect problem" id="problem" aria-labelledby="problem-title">
-  <div class="sect-head">
-    <h2 id="problem-title">Three chat histories. Two people chasing the same question.</h2>
-    <p class="sect-lede">Two of you asked the same question this week, and neither knows. The pricing notes from October sit forty chats down.</p>
-  </div>
-
-  <div class="histories">
-    <div class="history">
-      <p class="history-who"><img src="assets/logos/claude.svg" width="16" height="16" alt="">Mira · Claude</p>
-      <ol>
-        <li class="hit" id="hit-a"><span>Why do trial users drop off? <em class="hit-tag">asked twice</em></span><time>Today</time></li>
-        <li><span>Draft the investor update</span><time>Yesterday</time></li>
-        <li><span>Competitor pricing pages</span><time>Mon</time></li>
-        <li><span>Onboarding copy ideas</span><time>2 Dec</time></li>
-        <li class="old"><span>Pricing for teams of 3–10</span><time>14 Oct</time></li>
-      </ol>
-    </div>
-    <div class="history">
-      <p class="history-who"><img src="assets/logos/openai.svg" width="16" height="16" alt="">Tomás · ChatGPT</p>
-      <ol>
-        <li><span>Survey results: churn reasons</span><time>Today</time></li>
-        <li class="hit" id="hit-b"><span>Trial users who leave in week one <em class="hit-tag">asked twice</em></span><time>Today</time></li>
-        <li><span>Landing page headline test</span><time>Tue</time></li>
-        <li class="old"><span>Do we need SOC 2 yet?</span><time>29 Nov</time></li>
-      </ol>
-    </div>
-    <div class="history">
-      <p class="history-who"><img src="assets/logos/claude.svg" width="16" height="16" alt="">Kenji · Claude Code</p>
-      <ol class="mono-list">
-        <li><span>fix: onboarding step 2 skips email</span><time>2&nbsp;h ago</time></li>
-        <li><span>track trial sign-up events</span><time>Yesterday</time></li>
-        <li><span>refactor billing webhooks</span><time>Mon</time></li>
-        <li class="old"><span>spike: usage-based pricing</span><time>20 Nov</time></li>
-      </ol>
-    </div>
-    <p class="twice" aria-hidden="true"><span>Same question, asked twice</span></p>
-  </div>
-  <p class="sample-note">Sample data.</p>
-</section>
-
-<!-- Solution -->
-<section class="sect threads" id="threads" aria-labelledby="threads-title">
-  <a class="back-room" href="#records" hidden>↑ Back to the records room</a>
-  <div class="sect-head">
-    <h2 id="threads-title">One research thread, with a source for every claim.</h2>
-  </div>
-
-  <div class="thread-wrap">
-    <article class="thread" aria-label="Example research thread">
-      <header class="thread-top">
-        <p class="thread-kind">Research thread</p>
-        <h3>Trial drop-off</h3>
-        <p class="thread-meta">3 findings and 1 proposal · 3 people · updated 2&nbsp;h ago</p>
-      </header>
-      <div class="thread-summary">
-        <p class="pin-anchor" data-pin="1">Among people who left in week one, 71% never reached the invite screen.<a class="cite" href="#f41" data-cite="41" aria-label="Finding 41">41</a> The most common survey response was difficulty inviting teammates.<a class="cite" href="#f57" data-cite="57" aria-label="Finding 57">57</a> People who skipped step 2 rarely returned.<a class="cite" href="#f63" data-cite="63" aria-label="Finding 63">63</a> A day‑3 email nudge is proposed, not tested.<a class="cite" href="#f66" data-cite="66" aria-label="Finding 66">66</a></p>
-      </div>
-      <ol class="findings">
-        <li id="f41" data-finding="41"><span class="fid">#41</span><span class="fwho pin-anchor" data-pin="2">Mira · Claude</span><span class="ftext">71% of week-one leavers never reached the invite screen.</span><span class="tag tag-tested pin-anchor" data-pin="3">tested</span></li>
-        <li id="f57" data-finding="57"><span class="fid">#57</span><span class="fwho">Tomás · ChatGPT</span><span class="ftext">Survey: “I couldn’t get my team in” is the top churn reason.</span><span class="tag">observation</span></li>
-        <li id="f63" data-finding="63"><span class="fid">#63</span><span class="fwho">Kenji · Claude Code</span><span class="ftext">Step 2 can be skipped with no email; those users rarely return.</span><span class="tag tag-tested">tested</span></li>
-        <li id="f66" data-finding="66"><span class="fid">#66</span><span class="fwho">Mira · Claude</span><span class="ftext">Send a day‑3 reminder to people who skipped step 2 and have an email address on file.</span><span class="tag tag-proposal">proposed decision</span></li>
-      </ol>
-    </article>
-    <ol class="margin-notes">
-      <li><span class="pin">1</span>Every sentence in a summary cites the findings behind it. Select a number to see it.</li>
-      <li><span class="pin">2</span>Who found it, and in which tool.</li>
-      <li><span class="pin">3</span>Evidence labels distinguish tests, observations, outside claims and AI suggestions.</li>
-    </ol>
-  </div>
-  <p class="sample-note">Sample data.</p>
-</section>
-
-<!-- How it works -->
-<section class="sect how" id="how" aria-labelledby="how-title">
-  <div class="sect-head">
-    <h2 id="how-title">What happens after you say yes</h2>
-  </div>
-
-  <div class="how-grid">
-    <div class="how-pane" aria-hidden="true">
-      <div class="pane is-active" data-pane="0">
-        <div class="mock chat">
-          <p class="mock-bar"><img src="assets/logos/claude.svg" width="14" height="14" alt="">Claude</p>
-          <div class="bubble bubble-ai">Three patterns stand out in the churn survey. The biggest: people who can’t get their team in leave within a week.<br><br><strong>Share this chat with Nōmiso? (yes&nbsp;/&nbsp;no)</strong></div>
-          <div class="bubble bubble-me">yes</div>
-          <p class="toolline"><span class="tool">sync_research</span> 3 findings saved to <em>Trial drop-off</em></p>
-        </div>
-      </div>
-      <div class="pane" data-pane="1">
-        <div class="mock term">
-          <p class="mock-bar mock-bar-dark">Terminal</p>
-<pre><span class="t-dim">$</span> nomiso doctor
-nomiso doctor
-
-  <span class="t-ok">ok</span>    Signed in to https://nomiso.example.com as mira; the server answers.
-  <span class="t-ok">ok</span>    Capture is on.
-  <span class="t-ok">ok</span>    ~/code/app is opted in; its captures are shared with the team at once.</pre>
-        </div>
-      </div>
-      <div class="pane" data-pane="2">
-        <div class="mock night">
-          <p class="mock-bar mock-bar-dark">Overnight check · Mon 14 Dec</p>
-          <ul class="night-list">
-            <li><span class="flag flag-rose">Contradiction</span>#41 (Mira) says most leavers never reach the invite screen. #72 (Kenji) says most leave after inviting.</li>
-            <li><span class="flag flag-blue">Duplicate work</span>Mira and Tomás both researched week-one churn today.</li>
-            <li><span class="flag">Replaced</span>#22 on pricing tiers is replaced by the newer #58.</li>
-          </ul>
-        </div>
-      </div>
-      <div class="pane" data-pane="3">
-        <div class="mock mail">
-          <p class="mock-bar">Chat</p>
-          <p class="mail-subject">“Prepare me for today’s meeting”</p>
-          <p class="mail-from">Brief from Nōmiso · since the last meeting</p>
-          <div class="mail-body">
-            <p class="mail-h">New since Thursday</p>
-            <p>Trial drop-off: 3 new findings from Mira and Tomás.</p>
-            <p class="mail-h">Needs a look</p>
-            <p>#41 and #72 disagree about when trial users leave.</p>
-            <p class="mail-h">Proposed decision</p>
-            <p>Send a day‑3 nudge to anyone who skipped step 2.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <ol class="steps">
-      <li class="step" data-step="0">
-        <p class="step-n">1</p>
-        <h3>You chat as usual</h3>
-        <p>At the end of its first reply, Claude or ChatGPT asks once whether to share the chat. Say yes for work and no for anything personal. After a yes, findings are saved as the chat goes on.</p>
-        <div class="step-mock" aria-hidden="true"></div>
-      </li>
-      <li class="step" data-step="1">
-        <p class="step-n">2</p>
-        <h3>Coding sessions follow on their own</h3>
-        <p>In Claude Code and Codex, a hook records sessions in projects you opt into. Every 15 minutes, the CLI on your Mac masks common secret patterns and sends new text to the configured model for summarisation.</p>
-        <div class="step-mock" aria-hidden="true"></div>
-      </li>
-      <li class="step" data-step="2">
-        <p class="step-n">3</p>
-        <h3>Every night, it reads across people</h3>
-        <p>Nōmiso flags findings that contradict each other, two people doing the same work, and findings that a newer one replaced.</p>
-        <div class="step-mock" aria-hidden="true"></div>
-      </li>
-      <li class="step" data-step="3">
-        <p class="step-n">4</p>
-        <h3>Before a meeting, ask</h3>
-        <p>Ask your assistant to prepare you: it gets a brief of what the team shared since the last meeting, every point cited. Nōmiso sends no digest emails.</p>
-        <div class="step-mock" aria-hidden="true"></div>
-      </li>
-    </ol>
-  </div>
-  <p class="sample-note">Sample data.</p>
-</section>
-
-<!-- Ask -->
-<section class="sect ask" id="ask" aria-labelledby="ask-title">
-  <div class="ask-grid">
-    <div class="sect-head">
-      <h2 id="ask-title">Ask in plain words. The assistant checks the team’s brain first.</h2>
-      <p class="sect-lede">Seven tools sit behind the connector. You never call them by name.</p>
-      <ul class="try">
-        <li>“What is Kenji working on?” <span class="tool">get_team_context</span></li>
-        <li>“Prepare me for today’s meeting.” <span class="tool">prepare_meeting</span></li>
-        <li>“That finding is wrong, fix it.” <span class="tool">correct_entry</span></li>
-      </ul>
-    </div>
-    <div class="mock chat chat-wide" aria-label="Example question and answer">
-      <p class="mock-bar"><img src="assets/logos/openai.svg" width="14" height="14" alt="">ChatGPT</p>
-      <div class="bubble bubble-me">What is the team’s view on pricing?</div>
-      <p class="toolline"><span class="tool">search_brain</span> 2 threads, 11 findings</p>
-      <div class="bubble bubble-ai">Two views so far. Mira’s competitor scan (#58) points to a flat team price. Tomás’s interviews (#61) suggest per-seat is easier to approve. Nobody has tested either yet, so it is still an open question in <em>Pricing for small teams</em>.</div>
-    </div>
-  </div>
-  <p class="sample-note">Sample data.</p>
-</section>
-
-<!-- Proof -->
-<section class="sect status" id="status" aria-labelledby="status-title">
-  <div class="sect-head">
-    <h2 id="status-title">Lab notes</h2>
-  </div>
-
-  <div class="status-grid">
-    <dl class="spec">
-      <div><dt>Server</dt><dd>One Go program, <code>nomisod</code></dd></div>
-      <div><dt>Storage</dt><dd>One SQLite file, with a built-in backup command; Litestream to R2 is optional</dd></div>
-      <div><dt>Chat apps</dt><dd>An MCP connector for Claude and ChatGPT</dd></div>
-      <div><dt>Coding tools</dt><dd>The <code>nomiso</code> CLI and hooks for Claude Code and Codex</dd></div>
-      <div><dt>Email</dt><dd>Sign-in codes and invitations only, by SMTP or Resend</dd></div>
-      <div><dt>Sharing</dt><dd>Nothing is private inside the team. Withdraw any entry and it leaves search, summaries and meeting briefs.</dd></div>
-    </dl>
-
-    <div class="notebook">
-      <p class="nb-h">Built</p>
-      <p>Milestones M1 to M3. The founder trial is still ahead.</p>
-      <p class="nb-h">Tested</p>
-      <p>Unit tests, an offline end-to-end check on a practice dataset, and a search benchmark.</p>
-      <div class="meter" role="img" aria-label="Search benchmark: 76 percent, target 80 percent">
-        <div class="meter-track"><div class="meter-fill" style="--v:76%"></div><div class="meter-target" style="--t:80%"></div></div>
-        <p class="meter-cap"><span class="num">76%</span> on the search benchmark. The target is <span class="num">80%</span>.</p>
-      </div>
-      <p class="nb-h">Not done yet</p>
-      <ul class="todo">
-        <li>A live check of the AI jobs with real models</li>
-        <li>A decision on embeddings for search</li>
-        <li>The founders’ first week of real use</li>
-      </ul>
-    </div>
-  </div>
-</section>
-
-<!-- Close -->
 <section class="sect run" id="run" aria-labelledby="run-title">
-  <h2 id="run-title" class="run-title">Run it on your own server.</h2>
+  <h2 id="run-title">Get started with Nōmiso</h2>
+  <p class="sect-lede">Nōmiso is open source. Your team runs it on its own server.</p>
   <div class="run-grid">
     <div class="run-col">
-      <p class="run-h">For the admin</p>
-      <p>A Docker Compose install. It needs Docker and, for real use, an https address and a mail sender. A model provider is optional. There is no sign-up page: you add yourself, then invite people.</p>
-<pre class="code"><code>docker compose exec nomisod \
-  nomisod admin bootstrap mira mira@example.com</code></pre>
-      <a class="btn btn-primary" href="https://github.com/tushardhara/nomiso/blob/main/docs/quickstart.md">Read the quickstart</a>
+      <h3>Setting up for your team?</h3>
+      <p>Try it locally with Docker. To invite teammates and connect AI tools, set up a public HTTPS address and email delivery.</p>
+      <a class="btn launch" href="https://github.com/tushardhara/nomiso/blob/main/docs/quickstart.md">Set up Nōmiso →</a>
     </div>
     <div class="run-col">
-      <p class="run-h">For each teammate</p>
-      <p>Sign in on the web page, add the connector in Claude or ChatGPT, and say yes in a chat. The coding-tools step is optional.</p>
-<pre class="code"><code>go install github.com/tushardhara/nomiso/cmd/nomiso@latest
-nomiso login --server https://nomiso.example.com</code></pre>
-      <a class="btn btn-quiet" href="https://github.com/tushardhara/nomiso/blob/main/docs/connectors.md">Open the setup guide</a>
+      <h3>Already have an invite?</h3>
+      <p>Sign in and connect Claude or ChatGPT if your plan supports it. You can also share from Claude Code or Codex in projects you choose.</p>
+      <a class="btn" href="https://github.com/tushardhara/nomiso/blob/main/docs/connectors.md">Connect your tools →</a>
     </div>
   </div>
 </section>
@@ -340,11 +167,11 @@ nomiso login --server https://nomiso.example.com</code></pre>
 
 <footer class="foot">
   <img src="assets/mark.svg" width="20" height="20" alt="">
-  <p>Nōmiso, a shared research memory for a small team.</p>
+  <p>Nōmiso · One team. One brain.</p>
   <a href="https://github.com/tushardhara/nomiso">Source on GitHub</a>
 </footer>
 
-<script src="main.js?v=2" defer></script>
-<script src="assets/orbit.min.js?v=3" defer></script>
+<script src="main.js?v=3" defer></script>
+<script src="assets/orbit.min.js?v=4" defer></script>
 </body>
 </html>

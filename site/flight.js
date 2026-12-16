@@ -12,25 +12,26 @@ import * as T from "three";
 import { aircraft, island, sea, v, horizon } from "./islands.js";
 
 const crew = [
-  [
-    "Mira",
-    "Claude",
-    41,
-    "71% of first-week leavers never reached the invite screen.",
-  ],
-  [
-    "Tomás",
-    "ChatGPT",
-    57,
-    "Survey respondents most often said they couldn’t get their team in.",
-  ],
-  [
-    "Kenji",
-    "Claude Code",
-    63,
-    "People can skip step 2 without an email address. They rarely return.",
-  ],
+  {
+    name: "Mira",
+    tool: "Claude",
+    source: "#f41",
+    work: "Mira checks the signup numbers in Claude.",
+  },
+  {
+    name: "Tomás",
+    tool: "ChatGPT",
+    source: "#f57",
+    work: "Tomás reads customer feedback in ChatGPT.",
+  },
+  {
+    name: "Kenji",
+    tool: "Claude Code",
+    source: "#f63",
+    work: "Kenji tests the signup form with Claude Code.",
+  },
 ];
+const question = "Why can’t people sign up?";
 
 export function flight() {
   const root = document.querySelector("#flight");
@@ -92,14 +93,18 @@ export function flight() {
   const people = [...records.querySelectorAll(".crew button")];
   const targets = [...records.querySelectorAll(".aerials button")];
   targets.forEach((target, i) => (target.onclick = () => people[i].click()));
+  // The tour and the notebook show the same three examples.
+  const findings = crew.map(
+    ({ source }) => document.querySelector(source + " .ftext").textContent,
+  );
   const received = [
-    "Tomás heard that invites were difficult. Kenji found a way past step 2. I’ll check how many people who skipped it reached the invite screen.",
-    "Mira’s numbers point to the invite screen. Kenji found a skipped step. I’ll ask people who left what they saw just before that step.",
-    "Mira traced the drop to invites. Tomás heard the same problem in interviews. I’ll test whether skipping step 2 blocks an invitation.",
+    "Tomás heard that customers couldn’t find Join. Kenji tested it on a phone and saw the keyboard cover the button.",
+    "Mira spotted the problem on phones. In Kenji’s test, the keyboard covered the Join button.",
+    "Your keyboard hid Join during testing. That may explain why customers told Tomás they couldn’t find it.",
   ];
   let room,
     entered,
-    selected = 0,
+    selected = 1,
     synced = false,
     started = null,
     before = true;
@@ -129,31 +134,31 @@ export function flight() {
     go.textContent = action;
   }
   function readout() {
-    const [name, tool, id, clue] = crew[selected];
+    const { name, tool } = crew[selected];
     const busy = started !== null;
-    const sending = busy && time - started < 1.45;
     people.forEach((button, i) =>
       button.setAttribute("aria-pressed", String(selected === i)),
     );
-    $("#records small").textContent = busy
-      ? sending
-        ? "Sending three findings"
-        : "Returning shared context"
-      : before
-        ? "Sample data  /  Before sync"
-        : "Sample data  /  After sync";
-    $("#records h2").textContent = before
-      ? name + " · " + tool + "  #" + id
-      : name + "’s next step";
-    $("#records p").textContent = before ? clue : received[selected];
+    $("#records small").textContent =
+      busy && before
+        ? "Sharing with Nōmiso"
+        : before
+          ? "Demo · Before sharing"
+          : "Demo · " + name + " asks " + tool;
+    $("#records h2").textContent = before ? name + " · " + tool : question;
+    $("#records p").textContent = before
+      ? findings[selected]
+      : busy
+        ? "Looking up what the team shared with Nōmiso…"
+        : received[selected];
     exchange.textContent = busy
       ? "Skip animation"
       : synced
-        ? "Read thread ↓"
-        : "Sync all three ↑";
+        ? "See sources ↓"
+        : "Show answer →";
     compare.hidden = !synced;
     $("#replay").hidden = !synced || paused;
-    compare.textContent = before ? "After sync" : "Before sync";
+    compare.textContent = before ? "Show answer" : "Before sharing";
   }
   people.forEach(
     (button, i) =>
@@ -201,28 +206,31 @@ export function flight() {
     $("#stops").hidden = at !== -1;
     root.classList.toggle("inside", at === 3);
     markers.forEach((m, i) => {
-      m.textContent = (saved.has(i) && at !== 3 ? "✓ " : "") + crew[i][0];
+      m.setAttribute(
+        "aria-label",
+        crew[i].name + (saved.has(i) ? ", visited" : ""),
+      );
       m.classList.toggle("saved", saved.has(i));
     });
     if (at === -1) {
       message(
-        "Shared research memory  /  " + saved.size + " of 3 collected",
-        "One team. One brain.",
-        "Fly to three labs and connect your team’s findings on trial drop-off.",
+        "Shared memory for AI chats",
+        "Ask AI what your team already knows.",
+        "Share what you learn in Claude. A teammate can find it in ChatGPT.",
         saved.size === 3
-          ? "Enter records →"
+          ? "See results →"
           : saved.size
             ? "Resume →"
-            : "Take off →",
+            : "Start demo →",
       );
     } else if (at < 3) {
-      const [name, tool, id, clue] = crew[at];
+      const { name, tool } = crew[at];
       brief.dataset.person = at;
       message(
-        "Sample data  /  " + saved.size + " of 3 collected",
-        name + " · " + tool + "  #" + id,
-        clue,
-        saved.has(at) ? "Continue →" : "Collect finding →",
+        "Demo · " + name + " shares from " + tool,
+        question,
+        findings[at],
+        saved.size === 2 && !saved.has(at) ? "Enter records room →" : "Next →",
       );
     } else readout();
   }
@@ -273,16 +281,23 @@ export function flight() {
     $("#stops").hidden = true;
     back.hidden = true;
     delete brief.dataset.person;
+    // Keep the introduction readable through the first automatic takeoff.
+    if (touring && at === -1) {
+      go.textContent = "Skip flight →";
+      return;
+    }
     message(
-      "In flight  /  " + saved.size + " of 3 collected",
       i < 0
-        ? "Returning to the islands"
+        ? "Demo"
         : i === 3
-          ? "Entering shared memory"
-          : "Flying to " + crew[i][0] + "’s lab",
-      small
-        ? "Swipe sideways to bank the plane."
-        : "Move left or right to bank the plane.",
+          ? "Demo · Nōmiso"
+          : "Demo · Flying to " + crew[i].name,
+      i < 0 ? "Returning to the islands" : question,
+      i < 0
+        ? "Choose a teammate to visit their lab."
+        : i === 3
+          ? "All three teammates chose to share their findings with Nōmiso."
+          : crew[i].work,
       "Skip flight →",
     );
   }
@@ -297,7 +312,7 @@ export function flight() {
   $("#restart").onclick = () => {
     saved.clear();
     document.querySelector(".back-room").hidden = true;
-    selected = 0;
+    selected = 1;
     synced = false;
     arrive(-1);
     go.focus({ preventScroll: true });
@@ -309,7 +324,6 @@ export function flight() {
       // A sync from the guide preview must not consume the flight's finale.
       if (!saved.has(at)) synced = false;
       saved.add(at);
-      if (saved.size === 3 && !synced) selected = at;
     }
     const next = crew.findIndex((_, i) => !saved.has(i));
     travel(next < 0 ? 3 : next);
