@@ -17,7 +17,9 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 // profile: About, My page, Team and Threads, as written from main at 9ad34b9,
 // before organization profiles existed. The redesign of December 2026
 // rewrote these files for its markup (classes, wrappers, the stylesheet
-// link); their visible text stayed the same.
+// link); their visible text stayed the same. The skip link (readiness PRD
+// 9, 16 Dec 2026) added "Skip to content", shown only on keyboard focus,
+// and main's id.
 func TestPlayablePagesUnchanged(t *testing.T) {
 	e := newEnv(t, playableConfig)
 	ada := e.signedIn(e.ada)

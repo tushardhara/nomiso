@@ -3,11 +3,12 @@
 <title>My page · Nōmiso</title>
 <link rel="stylesheet" href="/assets/app.css"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head><body>
+<a class="skip" href="#main">Skip to content</a>
 <header><div class="bar"><a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="52" height="48"><strong>Nōmiso</strong></a>
 <nav><a href="/" aria-current="page">My page</a><a href="/team">Team</a><a href="/threads">Threads</a><a href="/insights">Insights</a><a href="/paste">Paste a chat</a><a href="/about">About</a>
 <form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="CSRF"><button class="link">Sign out (ada)</button></form>
 </nav></div></header>
-<main>
+<main id="main">
 <h1>My page</h1>
 
 
