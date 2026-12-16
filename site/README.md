@@ -1,24 +1,19 @@
-# Island laboratory
+# The landing page
 
-Open `index.html` directly. All assets are local. The demo uses fictional findings and makes no network requests. See [Assets](#assets) for where each image and font comes from.
+This folder is the static landing page at <https://tushardhara.github.io/nomiso/>. It explains Nōmiso with a short interactive demo. Every finding in it is fictional, and the page makes no network requests.
 
-## Flight
+## Preview it
 
-On a fresh visit, the plane takes off after 2.5 seconds. The opening explanation stays visible through takeoff. Each lab shows one clue about a fictional signup problem, and the flight ends with Tomás asking ChatGPT what his teammates found. The tour runs once and stays on the result. Choosing a flight action or focusing it with the keyboard hands control to the visitor. Direct links with a fragment skip the tour. The flight and orbit start playing even with [reduced motion](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion) enabled. That setting still reduces CSS transitions and disables smooth scrolling.
+Open `site/index.html` in a browser. All assets are local, so no server or build is needed.
 
-Choose a lab or use **Start demo** for the manual route. Move the pointer or use arrow keys while a flight control has focus to bank. Visit the three labs, then choose **Show answer** in the records room. Select a satellite or portrait to compare each person’s original finding with the answer they can get from the team. **See sources** jumps to the same three findings in the illustrated guide. Open `index.html#records` to go straight to that example. Pause to hold your position, or skip the current flight to arrive immediately. While paused, travel and sync are instant. Use Restart flight on the map to clear your progress. Opening the records room directly leaves your collected findings unchanged. Use Play to resume after pausing. On touchscreens, drag horizontally to bank. The [touch-action](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/touch-action) setting keeps vertical scrolling and pinch zoom available.
+Useful links:
 
-The guide’s **Try the demo** button opens a shorter version. Share the sample finding from Claude to see how it helps a teammate in ChatGPT. The two example chats and their linked sources also work without JavaScript.
+- `index.html#records` opens the records room directly.
+- `index.html?lite` forces the lightweight renderer. `?lite#records` does the same for the records room.
 
-The flight gets first access to WebGL. On touch devices the guide uses Canvas 2D. If WebGL 2 is unavailable or the flight [loses its graphics context](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/webglcontextlost_event), a lightweight renderer uses [drawImage](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/drawImage) with views of the original models. It follows the same flight route and exchange timeline. Append `?lite` to force this mode, or `?lite#records` for the room. Without any canvas support the guide and portrait controls still work.
+## Test it
 
-In the records room, three fictional teammates send their findings to one shared brain at once, and each gets back what the others learned. In the product, each teammate chooses to share, and their assistant retrieves findings on request. See the [connector guide](../docs/connectors.md) for setup and links to the current Claude and ChatGPT plan requirements. The aircraft follows a [Catmull-Rom spline](https://threejs.org/docs/pages/CatmullRomCurve3.html). Its nose tracks the [path tangent](https://threejs.org/docs/pages/Curve.html#getTangentAt) while the camera follows independently. The return leg loops beyond the map viewpoint for a forward approach. The flight and guide share satellite models, orbital phase and pause state.
-
-The flight uses [perspective projection](https://threejs.org/docs/pages/PerspectiveCamera.html), geometry built in `islands.js`, and a water shader. `flight.js` handles the guided route. `memory.js` animates the same three satellite models and uses [quadratic curves](https://threejs.org/docs/pages/QuadraticBezierCurve3.html) for the two directions of the exchange. The anatomy is stylized.
-
-## Development
-
-Edit `orbit.js` for the 3D layer. The checked-in bundle lets a static host or a local file run without installing packages. From the repository root, use a temporary directory to rebuild and test with installed Chrome.
+From the repository root, install the tools into a temporary folder, then run the test with your installed Chrome:
 
 ```sh
 deps=$(mktemp -d)
@@ -34,11 +29,52 @@ node scripts/stills.cjs
 node scripts/site-test.cjs --webkit
 ```
 
-The [orthographic camera](https://threejs.org/docs/pages/OrthographicCamera.html) matches the island artwork. A [depth-only material](https://threejs.org/docs/pages/Material.html#colorWrite) hides the rear orbit. The [renderer](https://threejs.org/docs/pages/WebGLRenderer.html) runs only while the scene is in view and motion is enabled. The HTML demo also works without WebGL.
+The esbuild step rebuilds `assets/orbit.min.js` from `orbit.js`. The bundle is checked in, so a static host or a local file runs without installing packages.
+
+## How the demo works
+
+On a fresh visit, a plane takes off after 2.5 seconds and visits three labs. Each lab shows one clue about a fictional sign-up problem. The flight ends with Tomás asking ChatGPT what his teammates found. The tour runs once, then stays on the result. A link with a fragment skips the tour.
+
+Controls:
+
+- Choose a lab, or press **Start demo** for the manual route.
+- Move the pointer, or use the arrow keys while a flight control has focus, to bank. On touchscreens, drag sideways.
+- Pause holds your position. Skip arrives at once. Restart flight, on the map, clears your progress.
+- In the records room, press **Show answer**. Select a satellite or portrait to compare each person's finding with the answer the team gets. **See sources** jumps to the same findings in the guide.
+
+The guide's **Try the demo** button opens a shorter version. The two example chats and their sources work without JavaScript.
+
+In the records room, three teammates share their findings at once. In the product, each person chooses to share, and their assistant looks findings up on request. [docs/connectors.md](../docs/connectors.md) has the setup and plan requirements.
+
+### Motion and accessibility
+
+The flight and orbit play even with [reduced motion](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion) turned on. That setting still reduces CSS transitions and turns off smooth scrolling. [touch-action](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/touch-action) keeps vertical scrolling and pinch zoom working on touchscreens.
+
+### Rendering
+
+- The flight gets first access to WebGL. On touch devices the guide uses Canvas 2D.
+- Without WebGL 2, or if the flight [loses its graphics context](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/webglcontextlost_event), a lightweight renderer draws views of the same models with [drawImage](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/drawImage). It follows the same route and timeline.
+- Without any canvas support, the guide and portrait controls still work.
+- The renderer runs only while the scene is in view and motion is on.
+
+### Code map
+
+| File | What it does |
+|---|---|
+| `orbit.js` | The 3D layer, bundled into `assets/orbit.min.js` |
+| `flight.js` | The guided flight |
+| `route.js` | The flight paths |
+| `light.js` | The lightweight renderer |
+| `islands.js` | The island geometry and water shader |
+| `satellites.js` | The satellite models shared by the flight and the guide |
+| `memory.js` | The records room exchange |
+| `main.js` | The short "Try the demo" chat in the guide |
+
+Notes for 3D work: the aircraft follows a [Catmull-Rom spline](https://threejs.org/docs/pages/CatmullRomCurve3.html), and its nose tracks the [path tangent](https://threejs.org/docs/pages/Curve.html#getTangentAt). The flight uses a [perspective camera](https://threejs.org/docs/pages/PerspectiveCamera.html). The guide uses an [orthographic camera](https://threejs.org/docs/pages/OrthographicCamera.html) to match the island artwork, and a [depth-only material](https://threejs.org/docs/pages/Material.html#colorWrite) hides the rear orbit. `memory.js` uses [quadratic curves](https://threejs.org/docs/pages/QuadraticBezierCurve3.html) for the two directions of the exchange. The anatomy is stylized.
 
 ## Assets
 
-- Original to this project: `mark.svg`, `shared-brain.svg`, the 3D models in `islands.js` and `satellites.js`, `flight.webp`, which `scripts/flight-sprites.cjs` renders from those models, and the hero and records room stills `island.webp` and `records.webp`. `scripts/stills.cjs` draws both stills around the brain from the mark, and renders the hero's three lab islands from `islands.js`.
+- Original to this project: `mark.svg`, `shared-brain.svg`, the 3D models in `islands.js` and `satellites.js`, and `flight.webp`, which `scripts/flight-sprites.cjs` renders from those models. Also the hero and records room stills, `island.webp` and `records.webp`. `scripts/stills.cjs` draws both stills around the brain from the mark, and renders the hero's three lab islands from `islands.js`.
 - AI-generated still illustrations: `crew.webp` (teammate portraits) and `sky.webp` (flight backdrop).
 - `logos/`: the Claude, OpenAI and GitHub marks come from Simple Icons. They are trademarks of their owners and appear only to name the tools Nōmiso works with. Nōmiso is not affiliated with or endorsed by them.
 - `outfit.woff2`: the Outfit typeface, under the SIL Open Font License 1.1 in `outfit-LICENSE.txt`.
