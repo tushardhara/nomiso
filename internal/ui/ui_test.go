@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,5 +48,25 @@ func TestHandler(t *testing.T) {
 	}
 	if w := get("POST", "/assets/app.css", ""); w.Code != http.StatusNotFound {
 		t.Errorf("POST: %d", w.Code)
+	}
+}
+
+// The stylesheet's address changes with its content, and the handler
+// serves it whatever the version in the query.
+func TestStyleURLVersioned(t *testing.T) {
+	b, err := files.ReadFile("assets/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b)
+	if want := "/assets/app.css?v=" + hex.EncodeToString(sum[:6]); StyleURL() != want {
+		t.Fatalf("StyleURL() = %q, want %q", StyleURL(), want)
+	}
+	for _, u := range []string{StyleURL(), "/assets/app.css?v=old"} {
+		w := httptest.NewRecorder()
+		Handler().ServeHTTP(w, httptest.NewRequest("GET", u, nil))
+		if w.Code != 200 || w.Body.Len() != len(b) {
+			t.Fatalf("%s: %d, %d bytes", u, w.Code, w.Body.Len())
+		}
 	}
 }

@@ -25,10 +25,10 @@ func (h *Handler) setSecurityHeaders(w http.ResponseWriter) {
 	hd.Set("X-Content-Type-Options", "nosniff")
 }
 
-var pages = template.Must(template.New("layout").Parse(`{{define "head"}}<!doctype html>
+var pages = template.Must(template.New("layout").Funcs(template.FuncMap{"styleURL": ui.StyleURL}).Parse(`{{define "head"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nōmiso sign-in</title>
-<link rel="stylesheet" href="/assets/app.css"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{styleURL}}"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head><body class="solo"><main class="solo"><img class="art" src="/assets/island.webp" alt="" width="1672" height="941">
 <h1><img src="/assets/mark.svg" alt="" width="52" height="48">Nōmiso</h1>{{end}}
 {{define "client"}}{{if .ClientName}}<p><strong>{{.ClientName}}</strong> wants to connect to your Nōmiso account.</p>{{end}}{{end}}

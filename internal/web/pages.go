@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tushardhara/nomiso/internal/org"
+	"github.com/tushardhara/nomiso/internal/ui"
 )
 
 // base is what every page's layout needs.
@@ -22,11 +23,11 @@ type base struct {
 	Section string
 }
 
-var pages = template.Must(template.New("pages").Parse(`
+var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"styleURL": ui.StyleURL}).Parse(`
 {{define "head"}}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Nōmiso</title>
-<link rel="stylesheet" href="/assets/app.css"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{styleURL}}"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head><body>
 <header><div class="bar"><a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="52" height="48"><strong>Nōmiso</strong></a>
 <nav>{{if .Person}}<a href="/"{{if eq .Section ""}} aria-current="page"{{end}}>My page</a><a href="/team"{{if eq .Section "team"}} aria-current="page"{{end}}>Team</a><a href="/threads"{{if eq .Section "threads"}} aria-current="page"{{end}}>Threads</a><a href="/insights"{{if eq .Section "insights"}} aria-current="page"{{end}}>Insights</a><a href="/paste"{{if eq .Section "paste"}} aria-current="page"{{end}}>Paste a chat</a><a href="/about"{{if eq .Section "about"}} aria-current="page"{{end}}>About</a>{{if .Admin}}<a href="/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>Admin</a>{{end}}
