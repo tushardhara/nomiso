@@ -33,7 +33,7 @@ const (
 )
 
 // hookPayload holds the fields nomiso uses from the JSON a hook gets on
-// stdin. Field names from m0-results/hooks.md (Claude Code 2.1.332 and Codex
+// stdin. Field names from https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/m0-results/hooks.md (Claude Code 2.1.332 and Codex
 // 0.171.0, 9 Dec 2026) and the hooks pages above.
 type hookPayload struct {
 	SessionID      string `json:"session_id"`
@@ -417,7 +417,7 @@ func readChunk(path string) (chunkHeader, []byte, error) {
 }
 
 // lockUntil takes the session's lock, waiting at most until the deadline:
-// Stop and SessionEnd can arrive in the same second (m0-results/hooks.md).
+// Stop and SessionEnd can arrive in the same second (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/m0-results/hooks.md).
 func lockUntil(path string, deadline time.Time) (func(), error) {
 	for {
 		unlock, ok, err := tryLockFile(path)

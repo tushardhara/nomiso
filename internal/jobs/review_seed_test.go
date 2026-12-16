@@ -32,7 +32,7 @@ import (
 // the kind a model could give (the superseded finding flagged as a
 // conflict) is dropped. It says nothing about whether a model finds the
 // planted cases. That needs a live run of review on the Claude API, which
-// needs an API key and the user's go-ahead (docs/prompts/M1-M3.md, PR 19).
+// needs an API key and the user's go-ahead (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md, PR 19).
 //
 // The superseded finding (e04 replaced by e43) is by one person in one
 // thread, so it is job refresh's to state in the thread's understanding and

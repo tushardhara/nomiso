@@ -1,5 +1,5 @@
 // Package oauth is nomisod's OAuth 2.1 authorization server (PRD 9.2),
-// ported from the M0 stub (m0/stub/oauth.go), which Claude and ChatGPT
+// ported from the M0 stub (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/m0/stub/oauth.go), which Claude and ChatGPT
 // both completed live.
 //
 // It serves RFC 9728 protected-resource metadata and RFC 8414
@@ -48,7 +48,7 @@ const (
 
 // Scopes. offline_access is listed in the authorization server metadata:
 // Claude appends it when listed, and ChatGPT may lose access without it
-// (docs/archive/M0-notes.md sections 2 and 3).
+// (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/archive/M0-notes.md sections 2 and 3).
 var (
 	resourceScopes = []string{"read", "write"}
 	serverScopes   = []string{"offline_access", "read", "write"}
@@ -208,7 +208,7 @@ func (s *Server) protectedResourceMetadata(w http.ResponseWriter, _ *http.Reques
 // authServerMetadata advertises CIMD with "none" as the auth method, which
 // is what makes Claude choose CIMD over DCR; S256, without which ChatGPT
 // refuses the server; and iss in authorization responses, which gives
-// ChatGPT its stable client_id and redirect (docs/M1-notes.md section 2).
+// ChatGPT its stable client_id and redirect (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 2).
 func (s *Server) authServerMetadata(w http.ResponseWriter, _ *http.Request) {
 	writeMetadata(w, map[string]any{
 		"issuer":                                         s.issuer,

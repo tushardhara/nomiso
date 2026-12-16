@@ -42,7 +42,7 @@ const EmbedUsageKind = "embed"
 // DefaultDailyTokens is the daily cap when EnvDailyTokens is unset. It is the
 // PRD 15 daily estimate (about 250,000 input and 26,000 output tokens)
 // rounded up, so the planned volume fits and a runaway job does not. It is
-// provisional: the cap values are the user's call (docs/prompts/M1-M3.md,
+// provisional: the cap values are the user's call (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md,
 // PR 20), and PRD 15 records what it costs.
 const DefaultDailyTokens int64 = 300_000
 

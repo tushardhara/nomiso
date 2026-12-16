@@ -1,5 +1,5 @@
 // Package mcpserver is nomisod's MCP endpoint, /mcp (PRD sections 5 and 8),
-// ported from the M0 stub (m0/stub/mcp.go), which Claude and ChatGPT both
+// ported from the M0 stub (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/m0/stub/mcp.go), which Claude and ChatGPT both
 // used live.
 //
 // Transport: Streamable HTTP in the SDK's stateless mode with JSON
@@ -114,7 +114,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		JSONResponse: true,
 		// The SDK's own DNS-rebinding check refuses any request that reaches
 		// a loopback address with a non-loopback Host, which is exactly what
-		// a reverse proxy on the same machine sends (docs/archive/M0-notes.md
+		// a reverse proxy on the same machine sends (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/archive/M0-notes.md
 		// section 1). guard does the job instead, by name.
 		DisableLocalhostProtection: true,
 		MaxRequestBodyBytes:        maxRequestBytes,

@@ -9,9 +9,9 @@ Nōmiso exports data as JSON, in two scopes:
 
 A team export is portable data. It is not a complete copy of the server. For a complete copy (sign-in state, digests, audit log, usage and job queue), use a backup: [backup-restore.md](backup-restore.md).
 
-**Both files hold personal data**: names, email addresses and research text. Store and send them like the database itself. `nomisod admin export` creates its file with mode 0600 and never overwrites one; the personal export is a browser download, saved wherever the browser saves it.
+Both files hold personal data: names, email addresses and research text. Store and send them like the database itself. `nomisod admin export` creates its file with mode 0600 and never overwrites one. The personal export is a browser download, saved wherever the browser saves it.
 
-The code is `internal/store/export.go`. `TestExportCoversEveryColumn` (`internal/admin/export_test.go`) fails when a table or column is added that is neither exported nor listed below as left out, so the format and this page change together.
+The export code is in `internal/store/export.go`. `TestExportCoversEveryColumn` (`internal/admin/export_test.go`) fails when someone adds a table or column that is neither exported nor listed below under [Left out](#left-out). So the format and this page change together.
 
 ## Envelope
 
@@ -27,8 +27,8 @@ The code is `internal/store/export.go`. `TestExportCoversEveryColumn` (`internal
 ```
 
 - `format` is always `nomiso-export`.
-- `version` is the format version, 1 here. A change an older importer would misread raises it. Import refuses a version it does not know, and refuses a field it does not know rather than drop it.
-- `schema_version` is the database migration the data came from. It is informational: import writes into the importing binary's schema.
+- `version` is the format version, 1 here. A change an older importer would misread raises it. Import refuses a version it does not know. It also refuses a field it does not know, rather than drop it.
+- `schema_version` is the database migration the data came from. It is for information only: import writes into the importing binary's schema.
 - Every time is UTC, fixed width, `2006-01-02T15:04:05.000Z`. Optional values are `null`, never left out. Lists are `[]` when empty.
 - People are named by `name` (unique, `[a-z0-9-]`) wherever an entry or capture refers to one.
 
@@ -64,7 +64,7 @@ One per sync, paste or hook chunk that has at least one exported entry.
 
 ### `entries`
 
-Shared entries, and every withdrawn entry as a tombstone, including a draft its author deleted (so that its withdrawal guard moves with it). **No live drafts.**
+Shared entries, and every withdrawn entry as a tombstone. A tombstone is the entry's record with its text removed. Withdrawn entries include a draft its author deleted, so that its withdrawal guard moves with it. Live drafts are not exported.
 
 | Field | |
 |---|---|
@@ -82,15 +82,25 @@ Shared entries, and every withdrawn entry as a tombstone, including a draft its 
 | `created`, `shared_at`, `placed_at` | times; `placed_at` is when job place decided where the entry belongs, `null` if not yet; `shared_at` is `null` for a draft its author deleted |
 | `dedupe_salt`, `dedupe_hash`, `dedupe_hash_corrected` | the withdrawal guard, base64, or `null` for an entry saved without a conversation key: see below |
 
-A withdrawn entry is a tombstone: its id, author, kind, evidence, times and thread stay, so citations of it still resolve to "withdrawn"; its text is gone, in the database and in the file.
+A withdrawn entry is a tombstone. Its id, author, kind, evidence, times and thread stay, so citations of it still resolve to "withdrawn". Its text is gone, in the database and in the file.
 
 #### The withdrawal guard
 
-When an assistant saves an entry with a conversation key (`sync_research`), the server stores a 16-byte random salt (`dedupe_salt`) and SHA-256 of that salt followed by the entry's dedupe key, its kind and normalised title (`dedupe_hash`; `internal/entrycheck.DedupeKey`). After a correction that changes the kind or title, `dedupe_hash_corrected` holds the same for the new wording. Withdrawal blanks the text but keeps these, so when the assistant sends its cumulative findings from the same chat again, a withdrawn entry matches its hash and is never saved again ("withdrawn stays withdrawn"; migrations 0006 and 0009).
+When an assistant saves an entry with a conversation key (`sync_research`), the server stores two values:
 
-They are exported, and import writes them back unchanged with the captures' `author` and `conversation_key`, so the guard works the same after an import: `TestWithdrawnStaysWithdrawnAfterImport` (`internal/admin/export_test.go`) sends the same chat's entries again to the original and to the imported database and gets the same answer from both. Without them, a sync from an old chat would save a withdrawn entry again, and a draft its author deleted could come back, shared.
+- `dedupe_salt`: a 16-byte random salt;
+- `dedupe_hash`: SHA-256 of that salt followed by the entry's dedupe key, its kind and normalised title (`internal/entrycheck.DedupeKey`).
 
-They are not credentials and sign nobody in. They reveal nothing that is not already in the export: for a live entry the kind and title are in the file in plain text; for a withdrawn one, the salt is random and unique to the row, so the hash can only confirm a guess of the exact kind and title, one row at a time, which anyone holding the database (or a backup) can do too.
+After a correction that changes the kind or title, `dedupe_hash_corrected` holds the same for the new wording.
+
+Withdrawal blanks the text but keeps these. So when the assistant sends its cumulative findings from the same chat again, a withdrawn entry matches its hash and is never saved again ("withdrawn stays withdrawn"; migrations 0006 and 0009).
+
+They are exported. Import writes them back unchanged with the captures' `author` and `conversation_key`, so the guard works the same after an import. `TestWithdrawnStaysWithdrawnAfterImport` (`internal/admin/export_test.go`) sends the same chat's entries again to the original and to the imported database, and gets the same answer from both. Without them, a sync from an old chat would save a withdrawn entry again, and a draft its author deleted could come back, shared.
+
+They are not credentials and sign nobody in. They reveal nothing that is not already in the export:
+
+- For a live entry, the kind and title are in the file in plain text.
+- For a withdrawn one, the salt is random and unique to the row. So the hash can only confirm a guess of the exact kind and title, one row at a time. Anyone holding the database (or a backup) can do that too.
 
 ### `threads`
 

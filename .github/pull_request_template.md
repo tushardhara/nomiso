@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What does this change and why? Link the issue or PRD section. -->
+<!-- What does this change and why? Link the issue. -->
 
 ## Tests run
 
@@ -23,5 +23,5 @@
 - [ ] `make check` passes (go vet, go test, go build)
 - [ ] New behaviour has tests
 - [ ] No secrets, tokens, `.env` files, host names or personal data in the diff
-- [ ] Docs updated where behaviour changed (README, docs/, PRD notes)
+- [ ] Docs updated where behaviour changed (README, docs/)
 - [ ] One concern per PR, on a branch, not pushed to `main`

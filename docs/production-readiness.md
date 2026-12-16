@@ -1,102 +1,89 @@
-# Production readiness
+# Project status
 
-The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38–#54). It tracks the readiness roadmap synced to Nōmiso as entries #361–#370 ("Nōmiso readiness PRD 1/10" to "10/10", 16 Dec 2026), section by section, against the code on `main`. It is kept up to date by the readiness PRs.
+Last checked: 16 Dec 2026, against the code on `main`.
 
-**Status words.** *Done*: built and checked, with the evidence named. *Partial*: some of it is built, or it is built but not checked where it matters (a live model, a clean machine, the live install). *Missing*: not built. *Blocked*: waits for an owner decision, an approved spend or a person's step. Merged code is not "validated" until a check names its evidence.
+## Summary
 
-**Baseline.** `main` at 749c50e (16 Dec 2026): the 16 open-source PRs #38–#53 and the redesign #54. `make check`, compose smoke and CI pass. No release is tagged (`git tag -l` is empty).
+Nōmiso is not ready for a public release yet, and the hosted cloud is not ready for anyone outside the team. The founding team uses it on their own server.
 
-**Sources.** The bodies of #361–#370 were read whole. Their details come back from `search_brain` cut at 500 characters (`internal/mcpserver/tools.go`, `searchDetail`), so for 8 of the 10 only the start of the detail was read (#372 asks the owner for the full text). Entry #314 (original PRD 6/9) was not returned by any search; `docs/PRD-oss.md` section 6 has its content.
+What blocks a public release:
 
-## Release verdict
+- No release is tagged and no image is published. Installs build from source.
+- The quality of job `place` (filing entries into threads) has never been measured on a live model that read the whole prompt. A paid evaluation needs the owner's budget.
+- The founding team's install ran out of its daily token cap (1,000,000 tokens) on 14, 15 and 16 Dec 2026. New entries then waited for a thread. Details: [cost-benchmark.md](cost-benchmark.md).
+- The rights review is not confirmed by the owner (see below).
+- Private vulnerability reporting is off on GitHub, so the channel in [SECURITY.md](../SECURITY.md) does not work yet.
 
-**Not ready for a public v0.x release, and not ready for a public free cloud.** Blocking: on the live install the daily token cap ran out on 14, 15 and 16 Dec 2026, so new entries wait for a thread (46 waiting at deploy), and 9 refresh jobs failed on rejected output (PR #70 moves citations written into a sentence or heading out of the text); job place's quality has never been measured on a live model that read the whole prompt; two site images await a rights decision; and private vulnerability reporting is off. PRs #55–#59 and #61–#69 were merged and deployed to the live install on 16 Dec 2026 (version 91684a9). Deployed is not validated: only start-up, health, sign-in, the MCP endpoint's refusal without a token and the stylesheet were checked there.
+Status words used below:
 
-## Phase A: intelligence reliability and cost (readiness 2–4)
+- Done: built and tested, with the evidence named.
+- Partial: some of it is built, or it is built but not checked where it matters (a live model, a clean machine, the live install).
+- Missing: not built.
+- Blocked: waits for an owner decision, an approved spend or a person's step.
 
-| Requirement | Status | Evidence |
+## AI jobs: reliability and cost
+
+| Item | Status | Notes |
 |---|---|---|
-| #341 incident: rejected new-thread answers retried at full price | Partial | PR #55: a rejected answer is paid for at most twice, not up to six times per nomisod start, and a restart does not pay for it again. Over the 7 days to 16 Dec the live install's 341 place calls placed 338 entries, so at most 3 calls in the week were paid retries: the volume of entries spent the cap, not retries ([`cost-benchmark.md`](cost-benchmark.md)). |
-| Entries still unplaced on live (#341–#370 have no thread) | Blocked | Seen through `search_brain` on 16 Dec (Nōmiso #371). The cause needs the live logs. |
-| Queue and cost observability (queue depth and age, tokens per job and per entry, retries, failures) | Partial | PR #59: `nomisod admin jobs` shows the queue by kind, the oldest due job's age, retries, failures grouped by reason, entries waiting for a thread, and place tokens per entry placed. Not yet on a web page. |
-| Compact placement input | Partial | PR #57: `nomisod admin benchmark -placement` measures what job place sends on six fictional teams merged into one (36 threads): about 21 KB, about 5,700 tokens, mostly the thread list. Fewer threads loses the right one (79% offered); 120-character understandings cut input by 30% and keep every thread. The default is unchanged until a paid live run. See [`intelligence-benchmark.md`](intelligence-benchmark.md). |
-| Ollama prompts cut to 2048 tokens | Fixed in PR #58 | Found by the placement benchmark: without `num_ctx`, Ollama 0.5.11 read 2048 tokens of a ~24 KB place prompt on every call (0/42 right). The fix sizes `num_ctx` per call and rejects an answer whose prompt was evidently cut. |
-| Provider and model per job (today one provider per server) | Missing, proposal | `internal/llm/config.go`: `NOMISO_LLM_PROVIDER` applies to every job kind. Proposal for the owner: `NOMISO_LLM_PROVIDER_<KIND>` naming one of the configured providers, each with its own key and endpoint checks. Not built, because the readiness PRD detail that fixes the config shape is cut off (#372). |
-| Incremental, debounced refresh | Partial | A thread under 60 shared entries is sent whole on every refresh (`internal/jobs/refresh.go`, `RefreshFullLimit`); the nightly run refreshes only stale threads. |
-| Model-free high-confidence placement | Missing, by decision | The best rule reached 88% precision on held-out data, below the 90% gate (`docs/retrieval-benchmark.md`). Not built. |
-| Live evaluation across providers (readiness 4) | Blocked | Needs an approved paid budget for Anthropic, OpenAI and Gemini. Local Ollama runs are free and are reported separately. |
-| Embedding tokens counted against caps and in usage | Partial (PR #62) | Every embedding call is recorded in `llm_usage` as kind `embed` and capped by `NOMISO_EMBED_DAILY_TOKENS` (default 2,000,000). The generative caps leave them out. Not run against a live embedding provider. |
+| Rejected placement answers paid for again | Partial | A rejected answer is now paid for at most twice, and a restart does not pay again. Over 7 days the live install made 341 place calls and placed 338 entries, so the volume of entries spent the cap, not retries. |
+| Rejected thread summaries | Partial | Citations written into a sentence or heading are now moved out instead of rejecting the answer. At most two paid answers per job. Not yet checked on the live install. |
+| Entries left without a thread on the live install | Blocked | Finding the cause needs the live logs. |
+| Queue and cost visibility | Partial | `nomisod admin jobs` shows the queue, failures, entries waiting for a thread and tokens per placed entry. Not on a web page yet. |
+| Smaller placement prompt | Partial | Measured on fictional data ([intelligence-benchmark.md](intelligence-benchmark.md)). Shorter thread summaries cut input by about 30%. The default stays until a paid live run. |
+| Ollama prompts cut to 2,048 tokens | Done | The context size is now set per call, and an answer to a cut prompt is rejected. |
+| A different provider or model per job | Missing | Today one provider serves every job (`NOMISO_LLM_PROVIDER`). A proposal waits for the owner. |
+| Incremental thread refresh | Partial | A thread under 60 entries is sent whole on every refresh. The nightly run refreshes only changed threads. |
+| Placement without a model | Missing, by decision | The best rule reached 88% precision on held-out data, below the 90% gate ([retrieval-benchmark.md](retrieval-benchmark.md)). |
+| Live evaluation across providers | Blocked | Needs an approved budget for Anthropic, OpenAI and Gemini. |
+| Embedding tokens counted and capped | Partial | Recorded in usage and capped by `NOMISO_EMBED_DAILY_TOKENS`. Not run against a live embedding provider. |
 
-## Phase B: lifecycle, security, privacy, release (readiness 5–7)
+## Data safety, security and release
 
-| Requirement | Status | Evidence |
+| Item | Status | Notes |
 |---|---|---|
-| Withdrawal reaches every derived store | Done | One transaction in `internal/store/withdraw.go`: text, FTS (secure-delete), embeddings, links, insights, understandings and their revisions, place-job hints, capture raw text. Tested in `internal/jobs/withdraw_test.go` (scans every column of every table). |
-| Restore cannot bring back withdrawn research or revoked access | Done in PR #63 | `restore -force` reads the replaced database's withdrawals, disabled people and live sign-ins first, and applies them to the restored copy before the marker is removed. An unreadable database refuses the restore unless `-no-reconcile`. The carry-over runs on the copy before the swap, so a failure leaves the replaced database in place. An empty replaced database is not used as a source. Clean-instance restores still need withdrawals repeated by hand, and the restore says so. |
-| Restore fails closed | Partial (PRs #63, #64) | The marker as before; with `NOMISO_REQUIRE_DB=1` (PR #64), `nomisod` and `nomisod admin` refuse a missing database, so Litestream's "no backup found, starting fresh" on a wrong bucket stops the service instead of serving an empty database. Run locally under Litestream 0.5.20 with an empty file replica: `nomisod` refused and Litestream exited 1. Not run against R2. |
-| CI supply chain | Partial | PR #66 pins `pages.yml`'s actions by commit, as `ci.yml` and `release.yml` already were. `govulncheck` and `actionlint` are not in CI (owner decision: both download and run a tool). |
-| Quickstart rollback | Missing | `docs/quickstart.md` rolls back by deleting the database and writing the old copy over it, with no checks and nothing kept aside. A checked restore would migrate the copy to the new schema, so the rollback must use the old version's restore. Not changed: needs a compose test. |
-| Release artifacts (images, binaries, SBOM, checksums) | Partial | `.github/workflows/release.yml` is defined and has never run (a tag is a public release: owner). PR #56 puts `LICENSE`, `NOTICE` and the linked Go modules' licence texts in every archive and the image. |
-| Licence and rights | Blocked | Apache-2.0 `LICENSE` and `NOTICE` are merged. The owner still has to confirm rights (`docs/oss/rights-review.md`) and decide on `site/assets/island.webp` and `records.webp` (described there as One Piece-derived). |
-| Private vulnerability reporting | Blocked | Off (`gh api .../private-vulnerability-reporting` returns `enabled: false`), so `SECURITY.md`'s channel does not work. Owner switch (Nōmiso #358). |
-| Sign-in abuse limits | Done in PR #65 | Added 30 sign-in form posts an hour per client IP, so one client cannot use up the 500-an-hour server-wide limit. Remaining: `HeaderClientIP` trusts the forwarded header from any private peer, not only the proxy. |
-| First-run wizard, AI connectivity test, status page | Missing | First admin by `nomisod admin bootstrap` only; `/healthz` reports status and version only. |
-| Clean-machine install by an unrelated team, live connectors | Blocked | Needs a person on a clean machine and real ChatGPT/Claude accounts. |
+| Withdrawal reaches every derived store | Done | One transaction in `internal/store/withdraw.go`. A test scans every column of every table. |
+| A restore cannot bring back withdrawn research or revoked access | Done | `restore -force` carries withdrawals, disabled people and sign-ins over to the restored copy. A restore into a clean instance needs withdrawals repeated by hand, and says so. |
+| Refuse to start on a missing database | Partial | `NOMISO_REQUIRE_DB=1`. Tested locally with Litestream 0.5.20. Not run against R2. |
+| CI supply chain | Partial | GitHub Actions are pinned by commit. `govulncheck` and `actionlint` are not in CI (owner decision). |
+| Rollback in the upgrade guide | Missing | [upgrade.md](upgrade.md) rolls back by writing the old copy over the database, with no checks. It carries a warning. |
+| Release artifacts | Partial | `.github/workflows/release.yml` is defined but has never run. Archives and the image include the licence texts. |
+| Licence and rights | Blocked | `LICENSE` and `NOTICE` are in place. The owner must confirm the [rights review](oss/rights-review.md). It still describes `site/assets/island.webp` and `records.webp` as fan art, but both were redrawn from the site's own code on 15 Dec 2026 (`scripts/stills.cjs`). The owner should confirm and update the review. |
+| Private vulnerability reporting | Blocked | Off (`enabled: false`, checked 16 Dec 2026). The owner must turn it on. |
+| Sign-in abuse limits | Done | 30 sign-in form posts an hour per client IP. Remaining gap: the forwarded client IP header is trusted from any private address, not only the proxy. |
+| First-run wizard, AI connection test, status page | Missing | The first admin is added with `nomisod admin bootstrap`. `/healthz` reports status and version only. |
+| Install by an unrelated team on a clean machine, with live connectors | Blocked | Needs a person, a clean machine and real Claude and ChatGPT accounts. |
 
-## Phase C: free cloud (readiness 8–9)
+## Hosted cloud
 
-| Requirement | Status | Evidence |
+| Item | Status | Notes |
 |---|---|---|
-| Isolated workspace per team | Done (operator kit) | `deploy/cloud/workspace.compose.yaml`: own container, volume, network, read-only root, 0.5 CPU, 256 MiB. Isolation tests in `internal/server/isolation_test.go`. |
-| Self-service signup, abuse prevention, idle suspension, storage limit, BYOK | Missing | `docs/cloud.md` lists them as not built. |
-| Monthly and fleet-wide spend caps | Partial | PR #67: `NOMISO_LLM_MONTHLY_TOKENS`, 2,000,000 per cloud workspace. No fleet-wide total or budget alarm. |
-| Cloud backups, monitoring, budget alarm | Missing | `docs/cloud.md`. |
-| Cost benchmark (10/100/500/1,000 workspaces) | Partial | [`cost-benchmark.md`](cost-benchmark.md): measured tokens per place call, estimated cost per 1,000 entries, cap arithmetic. No per-workspace CPU, memory or disk measurement. [`cloud-readiness.md`](cloud-readiness.md) has the cloud gap list. |
-| Operator policy (region, retention, subprocessors, contact) | Blocked | `docs/cloud.md` policy section is `TODO(owner)`. |
+| Isolated workspace per team | Done | Operator kit in `deploy/cloud`. Isolation tests in `internal/server/isolation_test.go`. |
+| Self-service sign-up, abuse checks, idle suspension, storage limits, bring-your-own key | Missing | Listed in [cloud.md](cloud.md). |
+| Monthly and fleet-wide spend caps | Partial | `NOMISO_LLM_MONTHLY_TOKENS`, 2,000,000 per workspace. No fleet-wide total or budget alarm. |
+| Cloud backups, monitoring, budget alarm | Missing | See [cloud.md](cloud.md). |
+| Cost per workspace | Partial | Token figures and estimates in [cost-benchmark.md](cost-benchmark.md). No CPU, memory or disk measurement. |
+| Operator policy (region, retention, sub-processors, contact) | Blocked | `TODO(owner)` in [cloud.md](cloud.md). |
 
-## Phase D: UI (readiness 9)
+## Web pages
 
-| Requirement | Status | Evidence |
+| Item | Status | Notes |
 |---|---|---|
-| Stylesheet not stale behind Cloudflare | Partial (PR #68) | Pages link `/assets/app.css?v=<content hash>`, so a new stylesheet is a new URL whatever Cloudflare does with `no-cache` (Nōmiso #350, #355, #356 option 2). Not checked through Cloudflare. |
-| Strict CSP | Done | `default-src 'none'`; no script on app pages. Cloudflare's injected beacon is blocked, by design (#351). |
-| Skip link, live region for status notes | Done in PR #69 | A skip link on every app page (the Playable goldens change by that line and `id="main"`). No `aria-live` region, by design: the pages run no script, so each status is a page load. PR #61's notes carry `role="status"`. |
-| Pending, unplaced and failed work visible; model and cost status | Partial | PR #61: the capture reply and the threads page say when filing is behind (queued more than 10 minutes), and the threads page says how many entries no job will file. No model or cost status page. |
-| Signed-in pages checked on live after #54 | Blocked | Nōmiso #360: needs someone signed in on the live install. |
+| Stylesheet not stale behind a cache | Partial | The stylesheet URL changes with its content. Not checked through Cloudflare. |
+| Strict content security policy | Done | No script on app pages. |
+| Skip link | Done | On every app page. |
+| Pending and failed work visible | Partial | The pages say when filing is behind. No model or cost status page. |
+| Signed-in pages checked on the live install after the redesign | Blocked | Needs someone signed in on the live install. |
+| Withdraw note on My page | Known issue | It still mentions emailed digests and a one-line correction notice. Both were retired. Changing the text changes the pinned Playable texts, so it needs its own pull request. |
 
-## Owner decisions and steps
+## Waiting on the owner
 
-1. Done 16 Dec 2026, on a copy of the live database at deploy ([`cost-benchmark.md`](cost-benchmark.md)): the 1,000,000-token daily cap was 93–99% used on 14, 15 and 16 Dec, and 46 placements were postponed by it. On 16 Dec the whole day's budget went between 00:00 and about 00:25 IST, to a backlog postponed by the earlier days' caps: 120 place calls, 118 of which placed an entry. So the entries in #341 and #371 were held back by the backlog under the cap, not lost and not paid for twice. Check that the backlog drains after the next reset before deciding whether to raise the cap or cut the place prompt (the 120-character understanding saves about 30% on fictional data).
-2. A paid budget for the live evaluation (readiness 4). None is spent without it.
-3. Rights confirmation, the decision on the two site images, and turning on private vulnerability reporting.
-4. The full text of the readiness PRD details (Nōmiso #372), and the shape of per-job provider settings.
-5. Whether a larger local model may be downloaded for free local live checks (the machine has only `qwen2.5-coder:1.5b`, too small to judge placement quality).
+1. Check that the live install's placement backlog drains after the daily cap resets. Then decide whether to raise the cap or shorten the placement prompt.
+2. A paid budget for the live evaluation. Nothing is spent without it.
+3. Confirm the rights review, including the two site images, and turn on private vulnerability reporting.
+4. The full readiness requirements text, and the settings shape for a provider per job.
+5. Whether a larger local model may be downloaded for free local quality checks.
 6. Whether to add `govulncheck` and `actionlint` to CI.
-7. Done 16 Dec 2026: `NOMISO_REQUIRE_DB=1` is set in the live install's `config.env`, and the retired `NOMISO_LLM_MODEL_DIGEST` is removed.
-8. Whether `.tastemaker/` (design-tool notes, no secrets) stays tracked in the public repository.
-9. A cloud budget and the data and provider policy (`docs/cloud.md`) before any cloud launch.
+7. A cloud budget, and the data and provider policy in [cloud.md](cloud.md), before any cloud launch.
+8. Whether the live install's usage numbers stay public in [cost-benchmark.md](cost-benchmark.md).
 
-## Pull requests
-
-#55–#59 and #61–#69 were merged on 16 Dec 2026 and deployed as version 91684a9; this document (#60) was merged last. "Done" above means built and tested in its pull request, not checked in live use.
-
-| PR | Phase | What | Merge after |
-|---|---|---|---|
-| #55 | A | A rejected placement answer is paid for at most twice, not up to six times per start | — |
-| #58 | A | Ollama `num_ctx` sized per call; prompts were cut to 2,048 tokens | — |
-| #57 | A | `nomisod admin benchmark -placement`, `docs/intelligence-benchmark.md` (contains #55 and #58's commit) | #55, #58 |
-| #59 | A | `nomisod admin jobs`: queue, failures, placement backlog, tokens per placed entry | — |
-| #61 | A | "Filing is behind" instead of "within a minute" when it is not true | #59 |
-| #62 | A | Embedding calls recorded and capped (`NOMISO_EMBED_DAILY_TOKENS`) | — |
-| #56 | B | `LICENSE`, `NOTICE`, third-party licences in release archives and the image | — |
-| #63 | B | Restore carries withdrawals, disables and revocations over; fails closed | — |
-| #64 | B | `NOMISO_REQUIRE_DB`: refuse to start on a missing database | — |
-| #65 | B | 30 sign-in form posts an hour per client IP | — |
-| #66 | B | `pages.yml` actions pinned by commit | — |
-| #67 | C | Monthly token cap, and per cloud workspace | #62 |
-| #68 | D | Stylesheet URL versioned by content | — |
-| #69 | D | Skip link on the app pages | #68 |
-| #70 | A | Refresh moves citations out of its text instead of rejecting the answer; at most two paid answers per job, so a failing thread costs at most two calls a night | — (open) |
-| #60 | — | This document, `cost-benchmark.md`, `cloud-readiness.md` | last |
-
-All of #55–#69 merged together into one branch pass `make check` (checked 16 Dec).
+Done: `NOMISO_REQUIRE_DB=1` is set on the live install, and the retired `NOMISO_LLM_MODEL_DIGEST` is removed there (16 Dec 2026). The `.tastemaker/` design notes were removed from the repository.

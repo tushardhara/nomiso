@@ -26,7 +26,7 @@ import (
 // schema and offer checks, the writes, the scoring), and that the scorer
 // counts misses. It says nothing about how well a model places entries.
 // That number comes from a live run against the Claude API, which needs an
-// API key and the user's go-ahead (docs/prompts/M1-M3.md, PR 15).
+// API key and the user's go-ahead (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md, PR 15).
 //
 // Regenerate the recordings after changing what job place sends:
 //

@@ -22,7 +22,7 @@ import (
 // names a JSON document the server fetches. Rules from the MCP spec
 // 2026-07-28 (client-registration and security-considerations pages) and
 // draft-ietf-oauth-client-id-metadata-document -00 and -03, all checked
-// 9 Dec 2026 and summarised in docs/M1-notes.md section 1:
+// 9 Dec 2026 and summarised in https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 1:
 //   - the document's client_id must equal the URL exactly;
 //   - client_id, client_name and redirect_uris are required;
 //   - only 200 counts, redirects are not followed, at most 5 KB is read;

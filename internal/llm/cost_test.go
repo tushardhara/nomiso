@@ -9,7 +9,7 @@ import (
 )
 
 // The table in the env example has the 10 Dec 2026 prices of the two models
-// PRD 7.3 names (docs/M1-notes.md section 5).
+// PRD 7.3 names (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 5).
 const testPrices = "claude-haiku-5-5=0.10/0.50,>100000=0.50/2.50; claude-sonnet-5-5=2/10"
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-12 }

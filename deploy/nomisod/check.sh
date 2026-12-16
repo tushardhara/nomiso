@@ -1,7 +1,7 @@
 #!/bin/sh
 # Before/after check for deploying nomisod on the shared host (docs/DEPLOY.md).
-# The nomisod twin of deploy/vps/check.sh. Read-only. Run from the Mac, at the
-# repo root, before the first server step and again after each one:
+# Read-only. Run from your workstation, at the repo root, before the first
+# server step and again after each one:
 #
 #   ./deploy/nomisod/check.sh > /tmp/nomisod-check-before.txt
 #   ./deploy/nomisod/check.sh > /tmp/nomisod-check-after.txt

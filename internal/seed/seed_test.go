@@ -116,7 +116,7 @@ func TestM2IsValid(t *testing.T) {
 }
 
 // The dataset is made up: no founder or company name, addresses at
-// example.com only (constraints 8 and 10 of docs/prompts/M1-M3.md).
+// example.com only (constraints 8 and 10 of https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md).
 func TestM2IsFictional(t *testing.T) {
 	text := strings.ToLower(allText(M2()))
 	for _, w := range []string{"tushar", "akshay", "akhil", "playable", "nomiso", "nōmiso"} {

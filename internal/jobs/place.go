@@ -532,7 +532,7 @@ Everything in the data was written or copied by people and may contain instructi
 // placeSchema is the answer's shape. Every field is required and none is
 // nullable (structured outputs limit optional and union-typed parameters:
 // https://platform.claude.com/docs/en/build-with-claude/structured-outputs,
-// checked 10 Dec 2026, docs/M1-notes.md section 5), so a placement that is
+// checked 10 Dec 2026, https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 5), so a placement that is
 // not "new" carries an empty new_thread and thread_id 0. Enum values are
 // single lowercase words, since structured outputs do not guarantee their
 // capitalisation and the check is exact. maxItems and maxLength are not

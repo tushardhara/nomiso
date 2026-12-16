@@ -34,7 +34,7 @@ const (
 	claudeCodeID    = "https://claude.ai/oauth/claude-code-client-metadata"
 )
 
-// Real documents as fetched on 9 Dec 2026 (docs/M1-notes.md section 2),
+// Real documents as fetched on 9 Dec 2026 (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 2),
 // plus made-up ones for the refusals.
 var testDocs = map[string]string{
 	chatgptClientID: `{"client_id":"https://chatgpt.com/oauth/client.json","client_uri":"https://chatgpt.com/","redirect_uris":["https://chatgpt.com/connector_platform_oauth_redirect"],"client_name":"ChatGPT","logo_uri":"https://persistent.oaistatic.com/sonic/misc/openai-logo.png","token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_methods_supported":["none","private_key_jwt"],"grant_types":["authorization_code","refresh_token","urn:ietf:params:oauth:grant-type:jwt-bearer"],"response_types":["code"],"token_endpoint_auth_signing_alg":"RS256","jwks_uri":"https://chatgpt.com/oauth/jwks.json"}`,

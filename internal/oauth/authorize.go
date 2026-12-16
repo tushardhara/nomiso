@@ -67,7 +67,7 @@ type client struct {
 // display is what the sign-in page names as the app asking for access. The
 // MCP spec says the server "MUST clearly display the redirect URI hostname"
 // and Claude's docs say to name the client_id host, since client_name is
-// self-asserted (docs/M1-notes.md section 1). So the verified hosts always
+// self-asserted (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 1). So the verified hosts always
 // appear: for a CIMD client both, labelled, as in
 // "ChatGPT (client: chatgpt.com, returns to: chatgpt.com)"; for a DCR
 // client the redirect host, which is all that was verified.
@@ -308,7 +308,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	ar, repeated := fromQuery(r.URL.Query())
 	c, aerr := s.check(r.Context(), &ar, repeated, mayFetch)
 	// Client ids and redirect URIs are not secrets, and the first M1 connect
-	// needs them on record (docs/M1-notes.md section 2). State, challenge
+	// needs them on record (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 2). State, challenge
 	// and the raw query are not logged.
 	errCode := ""
 	if aerr != nil {

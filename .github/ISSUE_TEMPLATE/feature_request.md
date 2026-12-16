@@ -17,7 +17,7 @@ assignees: ""
 ## Scope
 
 <!--
-docs/PRD.md is the source of truth. If you know the section this touches,
-name it (for example "PRD 8, search_brain"). Items listed as deferred in
-PRD section 16 are out of scope for now.
+Out of scope for now: billing or paid tiers, Slack or webhook
+notifications, a shared multi-tenant database, RBAC or SSO, and Windows.
+Known gaps are listed in docs/production-readiness.md.
 -->

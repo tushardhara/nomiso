@@ -1,6 +1,8 @@
 # M2 retrieval benchmark and placement check
 
-Run on 10 Dec 2026, on the seeded dataset (PRD section 18), offline: no model, no network. PR 17 in `docs/prompts/M1-M3.md`.
+This document tests whether full-text search alone finds the right entry when a question uses different words from it, and reports an offline check of job `place` on the same fictional dataset. You need it if you change search, the dataset or the questions: `make check` compares the benchmark's output with a saved copy, and this document reports the same numbers. The embeddings tested later are in [retrieval-benchmark.md](retrieval-benchmark.md).
+
+Run on 10 Dec 2026, on the seeded dataset (PRD section 18), offline: no model, no network. Built as PR 17 of the [M1 to M3 build plan](https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md).
 
 **Result:** the PRD section 12 rule fails, by one question. 19 of the 25 questions written in other words (76%) have the right entry or its thread in the top 5; the rule needs 80%, which is 20. The margin is thin in both directions, so the verdict rests less on the 76% than on what is behind it (below). When a question uses the entries' own words, FTS5 finds them: 11 of 11. When it does not, it almost never finds the entry itself: 6 of 25, and all 6 came from common English words that the search keeps. With those words left out, it finds 0 of 25.
 
@@ -50,7 +52,7 @@ The full per-question table is `internal/bench/testdata/m2_report.golden`. It li
 
 ## Decision
 
-**What the rule says.** PRD section 12: "If the benchmark fails, add embeddings stored as BLOBs in SQLite and compared by brute force in Go, merged with FTS scores." The benchmark fails at 76%, one question short of 80%, and the condition in section 16 for embeddings is met. Per the plan, the decision is the user's (`docs/prompts/M1-M3.md`, "What code alone cannot close").
+**What the rule says.** PRD section 12: "If the benchmark fails, add embeddings stored as BLOBs in SQLite and compared by brute force in Go, merged with FTS scores." The benchmark fails at 76%, one question short of 80%, and the condition in section 16 for embeddings is met. Per the plan, the decision is the user's ([`docs/prompts/M1-M3.md`](https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md), "What code alone cannot close").
 
 **Recommendation (not yet accepted):** accept the rule. It fails by one question, but the evidence behind it does not depend on that margin. Keyword search finds no entry asked about in other words except through common words. Only 11 of the 25 questions pass on their content words, all through thread credit, and those threads were perfect. Take the steps smallest first:
 

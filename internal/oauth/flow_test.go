@@ -79,7 +79,7 @@ func TestMetadata(t *testing.T) {
 }
 
 // The issuer must be byte-identical in the AS metadata, in the PRM and in
-// iss, or ChatGPT falls back to its per-connector client (M1-notes §2).
+// iss, or ChatGPT falls back to its per-connector client (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 2).
 func TestIssuerIdentical(t *testing.T) {
 	e := newEnv(t)
 	cb := e.connect(chatgptClientID, chatgptCB, verifier)

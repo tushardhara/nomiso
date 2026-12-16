@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Model names are config, never code (docs/prompts/M1-M3.md, constraint 4):
+// Model names are config, never code (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md, constraint 4):
 // no Go file that ships, under cmd/ or internal/, names a Claude model.
 // Tests and testdata may.
 func TestNoModelNamesInCode(t *testing.T) {
