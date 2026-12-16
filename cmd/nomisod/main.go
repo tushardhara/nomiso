@@ -55,6 +55,9 @@ func main() {
 	if err := admin.CheckRestore(*dbPath); err != nil {
 		log.Fatal(err)
 	}
+	if err := admin.CheckExists(*dbPath, getenv); err != nil {
+		log.Fatal(err)
+	}
 
 	// Opening applies pending migrations, so a bad schema stops the server
 	// before it listens.

@@ -25,6 +25,39 @@ var sideFiles = []string{"", "-wal", "-shm", "-journal"}
 // it fails. nomisod does not start while it exists (CheckRestore).
 func RestoreMarker(db string) string { return db + ".restore-failed" }
 
+// EnvRequireDB set to 1 says the installation has data, so its database
+// file must exist: nomisod and nomisod admin refuse to create an empty one
+// in its place (CheckExists). Set it once the first start has created the
+// database; it travels with the configuration to a new server.
+const EnvRequireDB = "NOMISO_REQUIRE_DB"
+
+// CheckExists refuses a missing database file when getenv(EnvRequireDB) is
+// "1". Without it, SQLite creates an empty database at the path, and a
+// server whose backup was not restored (Litestream's "no backup found,
+// starting fresh" on a wrong bucket or prefix, or a forgotten restore on a
+// new server) starts serving no data as if the team had none, and
+// replicates that (open-source PRD section 2: never silently start a blank
+// production database).
+func CheckExists(db string, getenv func(string) string) error {
+	switch v := strings.TrimSpace(getenv(EnvRequireDB)); v {
+	case "", "0":
+		return nil
+	case "1":
+	default:
+		return fmt.Errorf("%s=%q: want 1 or 0", EnvRequireDB, v)
+	}
+	// A zero-byte file is no database either: SQLite would start an empty
+	// one in it.
+	if fi, err := os.Lstat(db); err == nil && fi.Size() > 0 {
+		return nil
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("database %s: %w", db, err)
+	}
+	return fmt.Errorf("%s=1 and there is no database at %s (missing or empty), so nothing will create an empty one there. "+
+		"If Litestream runs nomisod, it found no backup to restore: check the bucket, endpoint and path in its configuration. "+
+		"Otherwise restore the database first (docs/backup-restore.md, docs/BACKUP.md)", EnvRequireDB, db)
+}
+
 // CheckRestore refuses to start nomisod on db while a restore of it has
 // failed or not finished: SQLite would otherwise start on whatever is there,
 // an older database or, with none, a new empty one (open-source PRD section
