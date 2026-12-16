@@ -1,6 +1,8 @@
 package nomisod
 
 import (
+	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -45,5 +47,47 @@ func TestConfigurationDocListsEveryVariable(t *testing.T) {
 		if !strings.Contains(strings.ToLower(row), "retired") {
 			t.Errorf("docs/configuration.md: the row of %s does not say it is retired", name)
 		}
+	}
+}
+
+// Every relative link and image in the repository's Markdown files points
+// at a file or folder that exists. External links and #anchors are not
+// checked; neither are links inside fenced code blocks.
+func TestMarkdownLinksResolve(t *testing.T) {
+	link := regexp.MustCompile(`\]\(([^)\s]+)\)|<img [^>]*src="([^"]+)"`)
+	fence := regexp.MustCompile("(?s)```.*?```")
+	n := 0
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "node_modules", "bin", "dist":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".md") {
+			return nil
+		}
+		n++
+		for _, m := range link.FindAllStringSubmatch(fence.ReplaceAllString(read(t, path), ""), -1) {
+			target := m[1] + m[2]
+			if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") || strings.HasPrefix(target, "#") {
+				continue
+			}
+			target, _, _ = strings.Cut(target, "#")
+			if _, err := os.Stat(filepath.Join(filepath.Dir(path), target)); err != nil {
+				t.Errorf("%s links to %s, which does not exist", path, target)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 20 {
+		t.Fatalf("found only %d Markdown files; the walk is broken", n)
 	}
 }
