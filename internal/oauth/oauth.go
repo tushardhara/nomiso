@@ -108,6 +108,7 @@ type Server struct {
 	tokenIP     *limiter
 	registerIP  *limiter
 	registerAll *limiter
+	signinIP    *limiter
 }
 
 // New builds a Server.
@@ -133,6 +134,7 @@ func New(cfg Config) (*Server, error) {
 		tokenIP:     newLimiter(tokenPerMinute, time.Minute),
 		registerIP:  newLimiter(registerPerMinute, time.Minute),
 		registerAll: newLimiter(registerPerHour, time.Hour),
+		signinIP:    newLimiter(SigninPerHour, time.Hour),
 	}
 	if s.fetcher == nil {
 		s.fetcher = NewFetcher(FetcherOptions{})

@@ -22,6 +22,11 @@ const (
 	// registerPerHour caps DCR registrations server-wide, so rotating IPs
 	// cannot grow oauth_clients without bound.
 	registerPerHour = 100
+	// SigninPerHour is the limit per client IP on sign-in form posts (an
+	// email address or a typed code), so one address cannot use up the
+	// server-wide sign-in limit (signin.MaxSigninsPerHour) and lock everyone
+	// out. It leaves room for a team behind one office address.
+	SigninPerHour = 30
 
 	limiterMaxKeys = 10000
 )
@@ -105,6 +110,23 @@ func ipKey(ip string) string {
 		return a.String()
 	}
 	return netip.PrefixFrom(a, 64).Masked().String()
+}
+
+// AllowSignin counts one sign-in form post from r's client address and
+// reports whether it is within SigninPerHour, and if not, how long until
+// it is. signin.Handler calls it (AllowIP).
+//
+// A loopback or private client address is not counted: behind a proxy
+// without NOMISO_CLIENT_IP_HEADER every request has the proxy's address,
+// and 30 an hour for everyone would lock the team out sooner than the
+// server-wide limit this protects. Teammates on one LAN are not limited
+// against each other either.
+func (s *Server) AllowSignin(r *http.Request) (bool, time.Duration) {
+	ip := s.clientIP(r)
+	if a, err := netip.ParseAddr(ip); err == nil && (a.Unmap().IsLoopback() || a.Unmap().IsPrivate()) {
+		return true, 0
+	}
+	return s.signinIP.allow(ipKey(ip), s.now())
 }
 
 // limitIP counts one request from r's client address against l.

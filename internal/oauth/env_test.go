@@ -114,6 +114,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.signins.Describe = e.srv.Describe
 	e.signins.Complete = e.srv.Complete
+	e.signins.AllowIP = e.srv.AllowSignin
 	e.mux = http.NewServeMux()
 	e.mux.Handle("/signin", e.signins)
 	e.mux.Handle("/signin/", e.signins)

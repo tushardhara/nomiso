@@ -51,7 +51,7 @@ Rate and size limits that `nomisod` already has, per workspace (from the code):
 
 - 60 token-authenticated requests a minute per person (`/mcp` and `/api`);
 - per client IP: 30 a minute on `/authorize`, 60 on `/token`, 10 on `/register`; 100 client registrations an hour in all;
-- sign-in: 5 code emails an hour per address, 500 sign-ins an hour in all, 5 tries per code and 10 wrong codes a day per address;
+- sign-in: 5 code emails an hour per address, 30 sign-in form posts (an address or a typed code) an hour per client IP, 500 sign-ins an hour in all, 5 tries per code and 10 wrong codes a day per address;
 - 20 invitations an hour per admin;
 - at most 10 entries per capture; title 140, body 1,500 and detail 8,000 characters; 1 MiB per `/mcp` or `/api/captures` request.
 
