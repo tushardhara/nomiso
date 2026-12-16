@@ -48,6 +48,29 @@ async function testRoutes() {
   }
 }
 
+const question = "Why can’t people sign up?";
+const names = ["Mira", "Tomás", "Kenji"];
+const sources = ["#f41", "#f57", "#f63"];
+
+async function checkStop(page, i) {
+  const label = page
+    .locator("#chapter")
+    .filter({ hasText: names[i] + " shares" });
+  await label.waitFor();
+  assert.equal(await page.textContent("#goal"), question);
+  assert.equal(
+    await page.textContent("#clue"),
+    await page.textContent(sources[i] + " .ftext"),
+  );
+}
+
+async function checkAnswer(page) {
+  assert.match(await page.textContent(".readout small"), /Tomás asks ChatGPT/);
+  assert.equal(await page.textContent(".readout h2"), question);
+  assert.match(await page.textContent(".readout p"), /Mira.*Kenji.*keyboard/);
+  assert.match(await page.textContent("#exchange"), /See sources/);
+}
+
 async function testTour(browser) {
   const page = await browser.newPage({
     ...devices["iPhone 13"],
@@ -55,12 +78,14 @@ async function testTour(browser) {
   });
   await page.goto(pathToFileURL("site/index.html").href + "?lite");
   await page.waitForSelector('#still[aria-label="Pause flight"]');
-  for (const id of [41, 57, 63])
-    await page.locator("#goal").filter({ hasText: "#" + id }).waitFor();
-  await page.getByText("Sending three findings").waitFor();
-  await page.getByText("Returning shared context").waitFor();
+  assert.match(await page.textContent("#goal"), /what your team already knows/);
+  await page.getByText("Skip flight →").waitFor();
+  assert.match(await page.textContent("#clue"), /Claude.*teammate.*ChatGPT/);
+  for (const i of names.keys()) await checkStop(page, i);
+  await page.getByText("Sharing with Nōmiso").waitFor();
+  await page.getByText(/Looking up what the team shared/).waitFor();
   await page.waitForSelector("#replay");
-  assert.match(await page.textContent(".readout h2"), /next step/);
+  await checkAnswer(page);
   assert.equal(await page.evaluate(() => scrollY), 0);
   await page.close();
 }
@@ -104,7 +129,7 @@ async function testPhone(browser) {
       await page.tap("#go");
     }
     await page.tap("#exchange");
-    await page.getByText("Returning shared context").waitFor();
+    await page.getByText(/Looking up what the team shared/).waitFor();
     await page.waitForSelector("#replay");
     await page.tap(".guide");
     await page.tap(".demo");
@@ -126,6 +151,22 @@ async function testPhone(browser) {
 }
 
 async function test(browser) {
+  const guide = await browser.newPage({
+    javaScriptEnabled: false,
+    colorScheme: "dark",
+    viewport: { width: 320, height: 568 },
+  });
+  await guide.goto(pathToFileURL("site/index.html").href);
+  assert.equal(await guide.isVisible(".demo"), false);
+  assert.equal(await guide.locator(".chat").count(), 2);
+  assert.equal(await guide.locator(".cite").count(), 3);
+  assert.equal(await guide.locator("#run a").count(), 2);
+  assert.equal(
+    await guide.evaluate(() => document.documentElement.scrollWidth),
+    320,
+  );
+  await guide.close();
+
   const fallback = await browser.newPage();
   await fallback.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
@@ -137,13 +178,20 @@ async function test(browser) {
   assert.ok(
     await fallback.locator(".sky img").evaluate((img) => img.naturalWidth > 0),
   );
+  await fallback.setViewportSize({ width: 812, height: 375 });
   await fallback.click(".demo");
   await fallback.click("#sync");
-  assert.match(await fallback.textContent("#report"), /#41/);
+  assert.match(await fallback.textContent("#report"), /Mira.*Kenji/);
+  assert.ok(
+    await fallback
+      .locator("#sample")
+      .evaluate((box) => box.scrollHeight <= box.clientHeight),
+    "Keep the demo question, answer and close control visible in landscape",
+  );
   await fallback.keyboard.press("Escape");
   await fallback.click(".visit");
   await fallback.click("#exchange");
-  assert.match(await fallback.textContent(".readout h2"), /next step/);
+  await checkAnswer(fallback);
   assert.equal(await fallback.isVisible("#return"), false);
   await fallback.close();
 
@@ -156,7 +204,10 @@ async function test(browser) {
   await direct.click("#replay");
   await direct.click("#exchange");
   await direct.click(".crew button:last-child");
-  assert.match(await direct.textContent(".readout h2"), /Kenji/);
+  assert.match(
+    await direct.textContent(".readout small"),
+    /Kenji asks Claude Code/,
+  );
   assert.equal(
     await direct.evaluate(() => document.documentElement.scrollWidth),
     390,
@@ -197,7 +248,10 @@ async function test(browser) {
       });
       assert.ok(fits, "layout at " + width);
     }
-    assert.equal(await page.getAttribute("#still", "aria-label"), "Pause flight");
+    assert.equal(
+      await page.getAttribute("#still", "aria-label"),
+      "Pause flight",
+    );
     if (reducedMotion === "reduce") await page.click("#still");
     await page.click('#stops [data-person="2"]');
     if (reducedMotion !== "reduce") {
@@ -220,22 +274,29 @@ async function test(browser) {
       await page.getAttribute(".motion", "aria-label"),
       "Play animation",
     );
-    for (const id of [63, 41, 57]) {
-      assert.match(await page.textContent("#goal"), new RegExp("#" + id));
+    for (const i of [2, 0, 1]) {
+      await checkStop(page, i);
       await page.click("#go");
     }
     assert.ok(await page.isVisible("#records"));
     assert.equal(await page.isVisible("#stops"), false);
     await page.click("#exchange");
-    for (const [i, id] of [41, 57, 63].entries()) {
+    await checkAnswer(page);
+    for (const [i, source] of sources.entries()) {
       await page.locator(".aerials button").nth(i).click();
       assert.equal(
         await page.locator(".crew button").nth(i).getAttribute("aria-pressed"),
         "true",
       );
-      assert.match(await page.textContent(".readout h2"), /next step/);
+      assert.ok(
+        (await page.textContent(".readout small")).includes(names[i] + " asks"),
+      );
+      assert.equal(await page.textContent(".readout h2"), question);
       await page.click("#compare");
-      assert.match(await page.textContent(".readout h2"), new RegExp("#" + id));
+      assert.equal(
+        await page.textContent(".readout p"),
+        await page.textContent(source + " .ftext"),
+      );
       await page.click("#compare");
     }
     await page.click("#return");
@@ -244,7 +305,10 @@ async function test(browser) {
     await page.click("#exchange");
     assert.equal(new URL(page.url()).hash, "#threads");
     await page.click(".back-room");
-    assert.match(await page.textContent(".readout h2"), /Kenji/);
+    assert.match(
+      await page.textContent(".readout small"),
+      /Kenji asks Claude Code/,
+    );
     await page.click("#return");
     await page.click("#restart");
     assert.equal(await page.locator("#stops .saved").count(), 0);
@@ -257,14 +321,24 @@ async function test(browser) {
     await motion.click();
     await motion.click();
     await page.click(".demo");
-    for (const id of [41, 57, 63]) {
-      await page.click("#sync");
-      assert.match(await page.textContent("#report"), new RegExp("#" + id));
-    }
+    await page.click("#sync");
+    assert.equal(await page.textContent("#sync-title"), question);
+    assert.match(await page.textContent("#report"), /Mira.*Kenji.*keyboard/);
+    assert.equal(await page.isVisible("#sync"), false);
     await page.click("#sample a");
     assert.equal(new URL(page.url()).hash, "#threads");
-    await page.click('[data-cite="41"]');
-    assert.equal(new URL(page.url()).hash, "#f41");
+    for (const [i, source] of sources.entries()) {
+      await page.click('.cite[href="' + source + '"]');
+      assert.equal(new URL(page.url()).hash, source);
+      assert.ok(
+        (await page.textContent(source + ":target .fwho")).includes(names[i]),
+      );
+      assert.ok(
+        await page
+          .locator(source)
+          .evaluate((li) => li.scrollWidth <= li.clientWidth),
+      );
+    }
     await page.click(".demo");
     assert.ok(await page.isVisible("#sync"));
     await page.keyboard.press("Escape");
