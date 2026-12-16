@@ -10,13 +10,13 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 
 ## Release verdict
 
-**Not ready for a public v0.x release, and not ready for a public free cloud.** Blocking: on the live install the daily token cap ran out on 14, 15 and 16 Dec 2026, so new entries wait for a thread (46 waiting at deploy) and 9 refresh jobs failed on rejected output; job place's quality has never been measured on a live model that read the whole prompt; two site images await a rights decision; and private vulnerability reporting is off. PRs #55–#59 and #61–#69 were merged and deployed to the live install on 16 Dec 2026 (version 91684a9). Deployed is not validated: only start-up, health, sign-in, the MCP endpoint's refusal without a token and the stylesheet were checked there.
+**Not ready for a public v0.x release, and not ready for a public free cloud.** Blocking: on the live install the daily token cap ran out on 14, 15 and 16 Dec 2026, so new entries wait for a thread (46 waiting at deploy), and 9 refresh jobs failed on rejected output (PR #70 repairs the commonest form); job place's quality has never been measured on a live model that read the whole prompt; two site images await a rights decision; and private vulnerability reporting is off. PRs #55–#59 and #61–#69 were merged and deployed to the live install on 16 Dec 2026 (version 91684a9). Deployed is not validated: only start-up, health, sign-in, the MCP endpoint's refusal without a token and the stylesheet were checked there.
 
 ## Phase A: intelligence reliability and cost (readiness 2–4)
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| #341 incident: rejected new-thread answers retried at full price | Partial | PR #55: a rejected answer is paid for at most twice, not up to six times per nomisod start, and a restart does not pay for it again. Whether retries or the volume of entries spent the 991k tokens is not known: live logs and `nomisod admin usage` are the owner's to read. |
+| #341 incident: rejected new-thread answers retried at full price | Partial | PR #55: a rejected answer is paid for at most twice, not up to six times per nomisod start, and a restart does not pay for it again. On 16 Dec the live install's 992k tokens went to 120 place calls, 118 of which placed an entry: the volume of entries, not retries ([`cost-benchmark.md`](cost-benchmark.md)). |
 | Entries still unplaced on live (#341–#370 have no thread) | Blocked | Seen through `search_brain` on 16 Dec (Nōmiso #371). The cause needs the live logs. |
 | Queue and cost observability (queue depth and age, tokens per job and per entry, retries, failures) | Partial | PR #59: `nomisod admin jobs` shows the queue by kind, the oldest due job's age, retries, failures grouped by reason, entries waiting for a thread, and place tokens per entry placed. Not yet on a web page. |
 | Compact placement input | Partial | PR #57: `nomisod admin benchmark -placement` measures what job place sends on six fictional teams merged into one (36 threads): about 21 KB, about 5,700 tokens, mostly the thread list. Fewer threads loses the right one (79% offered); 120-character understandings cut input by 30% and keep every thread. The default is unchanged until a paid live run. See [`intelligence-benchmark.md`](intelligence-benchmark.md). |
@@ -66,19 +66,19 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 
 ## Owner decisions and steps
 
-1. Done 16 Dec 2026, on a copy of the live database at deploy ([`cost-benchmark.md`](cost-benchmark.md)): the 1,000,000-token daily cap was 93–99% used on 14, 15 and 16 Dec, and 46 placements were postponed by it. That explains #341 and #371. Decide whether to raise the cap or cut the place prompt (the 120-character understanding saves about 30%).
+1. Done 16 Dec 2026, on a copy of the live database at deploy ([`cost-benchmark.md`](cost-benchmark.md)): the 1,000,000-token daily cap was 93–99% used on 14, 15 and 16 Dec, and 46 placements were postponed by it. On 16 Dec the whole day's budget went between 00:00 and about 00:25 IST, to a backlog postponed by the earlier days' caps: 120 place calls, 118 of which placed an entry. So the entries in #341 and #371 were held back by the backlog under the cap, not lost and not paid for twice. Check that the backlog drains after the next reset before deciding whether to raise the cap or cut the place prompt (the 120-character understanding saves about 30% on fictional data).
 2. A paid budget for the live evaluation (readiness 4). None is spent without it.
 3. Rights confirmation, the decision on the two site images, and turning on private vulnerability reporting.
 4. The full text of the readiness PRD details (Nōmiso #372), and the shape of per-job provider settings.
 5. Whether a larger local model may be downloaded for free local live checks (the machine has only `qwen2.5-coder:1.5b`, too small to judge placement quality).
 6. Whether to add `govulncheck` and `actionlint` to CI.
-7. PR #64 is deployed: set `NOMISO_REQUIRE_DB=1` in the live install's `config.env`.
+7. Done 16 Dec 2026: `NOMISO_REQUIRE_DB=1` is set in the live install's `config.env`, and the retired `NOMISO_LLM_MODEL_DIGEST` is removed.
 8. Whether `.tastemaker/` (design-tool notes, no secrets) stays tracked in the public repository.
 9. A cloud budget and the data and provider policy (`docs/cloud.md`) before any cloud launch.
 
 ## Pull requests
 
-#55–#59 and #61–#69 were merged on 16 Dec 2026 and deployed as version 91684a9; this document (#60) merges last. "Done" above means built and tested in its pull request, not checked in live use.
+#55–#59 and #61–#69 were merged on 16 Dec 2026 and deployed as version 91684a9; this document (#60) was merged last. "Done" above means built and tested in its pull request, not checked in live use.
 
 | PR | Phase | What | Merge after |
 |---|---|---|---|
@@ -96,6 +96,7 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 | #67 | C | Monthly token cap, and per cloud workspace | #62 |
 | #68 | D | Stylesheet URL versioned by content | — |
 | #69 | D | Skip link on the app pages | #68 |
+| #70 | A | Refresh moves citations out of its text instead of rejecting the answer; at most two paid tries | — (open) |
 | #60 | — | This document, `cost-benchmark.md`, `cloud-readiness.md` | last |
 
 All of #55–#69 merged together into one branch pass `make check` (checked 16 Dec).
