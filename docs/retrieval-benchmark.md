@@ -1,14 +1,24 @@
 # Hybrid retrieval benchmark (M5)
 
-Run on 15 Dec 2026. Embeddings from `nomic-embed-text:latest` (Ollama id 0a109f422b47; `ollama show`: nomic-bert, 137M parameters, F16, 768 dimensions, context length 2048) through a local Ollama 0.5.11 on an Apple M3 Pro, plus an offline hashing embedder that has no notion of meaning. No paid API was called. Every text is fictional.
+This benchmark asks whether adding embeddings to full-text search (FTS5) finds more of the right entries, and whether it helps job `place` choose a thread. Every text is fictional, and no paid API was called.
 
-**Result.** On the held-out teams, hybrid search finds a right entry in the top 5 for 42 of 48 questions (88%), against 36 of 48 (75%) for FTS5 alone. The gain is concentrated in questions worded differently from the notes: 12 of 17 against 5 of 17. On the M2 questions, hybrid meets the PRD section 12 rule that FTS5 fails: 25 of 25 against 19 of 25. Placement candidates did not clearly improve: the right thread ranks first for 66 of 84 held-out placements with hybrid, against 64 of 84 with FTS5. On the pairs of threads that share vocabulary, hybrid did worse: 13 of 20 against 17 of 20. No rule that places entries without a model reached 90% precision on the held-out teams.
+## What to use
 
-**Decision.** `NOMISO_RETRIEVAL` stays `fts` by default. Hybrid ships as an opt-in for a team that runs an embedding model, preferably a local one. Auto-placement without a model is not built.
+`NOMISO_RETRIEVAL` stays `fts` by default. Hybrid ships as an opt-in for a team that runs an embedding model, preferably a local one. Auto-placement without a model is not built.
+
+Embeddings help with questions worded differently from the notes. On the held-out teams, hybrid search finds a right entry in the top 5 for 42 of 48 questions (88%), against 36 of 48 (75%) for FTS5 alone. The gain is concentrated in those differently worded questions: 12 of 17 against 5 of 17. Questions that use the notes' own words are found either way (16 of 16). On the M2 questions, hybrid meets the PRD section 12 rule that FTS5 fails: 25 of 25 against 19 of 25.
+
+Placement candidates did not clearly improve. The right thread ranks first for 66 of 84 held-out placements with hybrid, against 64 of 84 with FTS5. On the pairs of threads that share vocabulary, hybrid did worse: 13 of 20 against 17 of 20. No rule that places entries without a model reached 90% precision on the held-out teams.
+
+Why the default stays full-text search:
 
 - The held-out retrieval gain is real in size but short of the brief's bar ("default stays `fts` unless live held-out clearly wins"). In a paired comparison, 7 questions got better and 1 got worse. An exact sign test gives p = 0.070, from 48 questions, one model and a dataset written by language models (Limitations).
-- PRD section 7 asks hybrid to "meet or improve quality compared with validated baseline at lower cost". Hybrid adds a provider and an embedding call per search, so it cannot cost less than FTS5 alone. The LLM placement baseline was not run, because that needs paid calls, so the placement side of the gate is not evaluated.
+- The open-source PRD ([PRD-oss.md](PRD-oss.md) section 7) asks hybrid to "meet or improve quality compared with validated baseline at lower cost". Hybrid adds a provider and an embedding call per search, so it cannot cost less than FTS5 alone. The LLM placement baseline was not run, because that needs paid calls, so the placement side of the gate is not evaluated.
 - Auto-placement needs at least 90% precision among the entries it places. On the held-out teams, the best rule reached 53 of 60 (88%, interval 78 to 94%).
+
+## Test setup
+
+Run on 15 Dec 2026. Embeddings from `nomic-embed-text:latest` (Ollama id 0a109f422b47; `ollama show`: nomic-bert, 137M parameters, F16, 768 dimensions, context length 2048) through a local Ollama 0.5.11 on an Apple M3 Pro, plus an offline hashing embedder that has no notion of meaning. No paid API was called. Every text is fictional.
 
 ## What was built
 
@@ -185,7 +195,7 @@ On the M2 questions, the hashing embedder made paraphrase PASS@5 worse: 16/25 fo
 ## Cost and latency
 
 - **Embedding volume.** The held-out run embedded 552 texts in 90 calls: 324 entries by job `embed`, 156 placement texts again for scoring, and 72 questions. Ollama reported 32,141 input tokens, about 58 per text. For entries of this length, that is roughly 60,000 tokens to embed 1,000 entries once, plus one short embedding per search. Through Ollama that costs no money. Check a paid provider's per-token price on its pricing page before enabling it; no price is assumed here.
-- **Embedding tokens are not in `llm_usage`.** They do not count against the LLM daily cap. Job `embed` logs counts only.
+- **Embedding tokens and the caps.** At the time of this run, embedding tokens were not in `llm_usage`, and job `embed` logged counts only. Since PR #62, embedding calls are recorded in `llm_usage` as kind `embed`, under their own daily cap, `NOMISO_EMBED_DAILY_TOKENS` (see Configuration above). They still do not count against the LLM daily cap.
 - **Latency, in process, model warm.** Query embedding is measured over all 72 questions, dev and held-out. Search is measured over the 48 held-out questions.
 
   | step | p50 | p95 |

@@ -1,5 +1,7 @@
 # Nōmiso — Open-source adoption-first PRD
 
+This is the plan for Nōmiso's open-source release, kept as a historical record. The build it describes is merged. For how Nōmiso works today, read the other documents in this folder, starting with [index.md](index.md).
+
 **Version:** 1.0 proposed | **Date:** 15 December 2026 | **Owner:** Tushar Dhara
 
 **Audience:** Claude Code / coding agent implementing the next product direction in the existing Nōmiso repository.
@@ -42,7 +44,7 @@ Nōmiso is an open-source, self-hostable shared memory layer for teams and their
 
 ## 2. Open-source release requirements
 
-Baseline: tushardhara/nomiso main at commit 9ad34b943615557f3a868485692e2d3d7cca86b7 (checked 15 Dec 2026). Read AGENTS.md and docs/PRD.md first, then verify current main; update the old milestone restrictions in AGENTS.md as part of the approved work. The baseline's root had no LICENSE. Existing docs/DEPLOY.md, docs/HOSTING.md, docs/BACKUP.md, deploy/nomisod and deploy/vps describe a shared-host Caddy/Cloudflare/Resend/R2 installation. Existing server code in cmd/nomisod/main.go and internal packages already has useful provider interfaces.
+Baseline: tushardhara/nomiso main at commit 9ad34b943615557f3a868485692e2d3d7cca86b7 (checked 15 Dec 2026). Read AGENTS.md and docs/PRD.md first, then verify current main; update the old milestone restrictions in AGENTS.md as part of the approved work. The baseline's root had no LICENSE. Existing docs/DEPLOY.md, [docs/HOSTING.md](https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/HOSTING.md), docs/BACKUP.md, deploy/nomisod and [deploy/vps](https://github.com/tushardhara/nomiso/tree/2d8426adc5670228236edc096091901ee09c1eb8/deploy/vps) describe a shared-host Caddy/Cloudflare/Resend/R2 installation. Existing server code in cmd/nomisod/main.go and internal packages already has useful provider interfaces.
 
 ### Licensing/security/brand (blocking public release)
 - Owner's selection: Apache License 2.0. Confirm rights for contributors, code and bundled assets; add root LICENSE and notices where required. Review dependency licenses and third-party marks; no implication of affiliation. Do not relicense third-party materials without permission. Replace the recognizable One Piece character fan art (including site/assets/scientist.webp) with original artwork, original illustrative language and correct alt text. Retain Nōmiso's identity and an unobtrusive origin story if appropriate.
@@ -200,7 +202,7 @@ You are the implementation agent. Before edits read latest main, AGENTS.md, docs
 - Intelligence: internal/llm, internal/jobs/{place,refresh,review,schedule}, internal/store/{place,threads,entries,team,*migrations*}, internal/bench, internal/eval, internal/seed, internal/web/paste.go, internal/mcpserver/tools.go and team/meeting tools. Keep job queue durable and idempotent.
 - Email: internal/jobs/{digest,digestwriter,brief,correction}, internal/store/{digests,withdraw}, cmd/nomisod/main.go. Separate meeting computation from delivery before cleanup; do not remove needed historic data.
 - CLI: internal/cli/{creds,schedule,local,flush,doctor,hooks}, cmd/nomiso. Prefer existing command contract and OS-specific adapters.
-- Infrastructure: root compose/env, deploy/nomisod, deploy/litestream, deploy/vps as sanitized optional deployment examples, scripts/backup-roundtrip.sh, .github/workflows, README/site/docs. OCI release workflow uses least privilege, pinned dependencies, versioned artifacts. Keep private config values out of tracked files.
+- Infrastructure: root compose/env, deploy/nomisod, deploy/litestream, [deploy/vps](https://github.com/tushardhara/nomiso/tree/2d8426adc5670228236edc096091901ee09c1eb8/deploy/vps) as sanitized optional deployment examples, scripts/backup-roundtrip.sh, .github/workflows, README/site/docs. OCI release workflow uses least privilege, pinned dependencies, versioned artifacts. Keep private config values out of tracked files.
 
 ### Definition of done
 - Unit tests + race tests where relevant + make check + integration/compose/upgrade/restore/security fixtures.

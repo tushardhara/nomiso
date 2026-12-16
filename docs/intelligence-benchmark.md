@@ -1,8 +1,17 @@
 # Intelligence benchmark
 
-What Nōmiso's background model jobs send and answer, measured, with the method for each number. Readiness PRD 2–4 (Nōmiso #362–#364). Every text is fictional. Retrieval (search) is measured separately in [`retrieval-benchmark.md`](retrieval-benchmark.md).
+This benchmark measures job `place`, the background job that files a new entry into a thread. It records how large each request is, whether the right thread is among the threads offered, and what a small local model answers. Every text is fictional. Retrieval (search) is measured separately in [`retrieval-benchmark.md`](retrieval-benchmark.md).
 
-**What is not here yet.** No paid provider was called, so none of these numbers says how Claude, GPT or Gemini place entries. The live numbers below come from a 1.5B local model, too small to judge quality. They show what the prompt costs in tokens and that the harness works end to end. The paid live run waits for an approved budget (readiness PRD 4).
+## Which results come from a model
+
+| Section | Model | What it shows |
+|---|---|---|
+| Input size and threads offered | None. The requests are built and nothing is sent | Prompt size, and whether the right thread is offered |
+| Live check on a local model | `qwen2.5-coder:1.5b` through Ollama, free, and nothing left the machine | Tokens per call, latency, and that the harness works end to end. Not quality: a 1.5B model is too small to judge it |
+| What a day of placement costs | None. Arithmetic on the local model's token counts | A rough bound, not a measurement |
+| Paid models | Not run | Nothing yet |
+
+"Live" in this document means a real model answered: a free local one, never a paid one. No paid provider was called, so none of these numbers says how Claude, GPT or Gemini place entries. The paid live run waits for an approved budget.
 
 ## Job place: input size and threads offered
 
@@ -32,22 +41,22 @@ A policy is two `jobs.Placer` knobs: how many recently active open threads are o
 
 Percentages are over known-topic placements; `nomisod admin benchmark -placement -split all` prints 95% Wilson intervals.
 
-- **The thread list is most of the prompt.** Candidate bodies are already cut to 300 characters (`store.MatchBodyRunes`), so the 36 threads with their understandings make up most of the 21 KB.
-- **Fewer threads loses the right one.** The threads of the eight FTS candidates hold the right thread for only 33 of 42 dev placements (79%). Cutting the recent-thread list would take the right answer away from about one placement in five. The held-out rows look better partly because the most recently loaded team's threads are "recent". Real recency (a new entry tends to belong to a recently active thread) is not in the fictional data, so the benchmark cannot show how much it would recover.
-- **A shorter understanding keeps every thread and sends 31% fewer bytes.** Whether the model then picks the right thread as often is the open question for the live run.
+- The thread list is most of the prompt. Candidate bodies are already cut to 300 characters (`store.MatchBodyRunes`), so the 36 threads with their understandings make up most of the 21 KB.
+- Offering fewer threads loses the right one. The threads of the eight FTS candidates hold the right thread for only 33 of 42 dev placements (79%). Cutting the recent-thread list would take the right answer away from about one placement in five. The held-out rows look better partly because the most recently loaded team's threads are "recent". Real recency (a new entry tends to belong to a recently active thread) is not in the fictional data, so the benchmark cannot show how much it would recover.
+- A shorter understanding keeps every thread and sends 31% fewer bytes. Whether the model then picks the right thread as often is the open question for the live run.
 
 ### Live check on a local model (16 Dec 2026)
 
-Ollama 0.5.11 on an Apple M3 Pro, `qwen2.5-coder:1.5b`, dev split, answers not applied. Free, and nothing left the machine.
+Ollama 0.5.11 on an Apple M3 Pro, `qwen2.5-coder:1.5b`, dev split, answers not applied. Free, and nothing left the machine. Brackets hold 95% Wilson intervals, in percent.
 
 | policy | right | known topic | new topic | rejected | input tokens a call | output tokens | p50 / p95 |
 |---|---|---|---|---|---|---|---|
 | current | 10/52 = 19% [11–32] | 7/42 | 3/10 | 14 | 5,693 | 227 | 8.8 s / 11.8 s |
 | 50 threads, 120 chars | 14/52 = 27% [17–40] | 9/42 | 5/10 | 9 | 3,958 | 169 | 5.6 s / 7.6 s |
 
-- **Tokens.** A place call is about 5,700 input tokens today (3.7 bytes of data a token with this tokenizer). The shorter understanding cuts that by 30%, to about 4,000, at no measured loss on this model. On a production install with about 50 open threads the prompt is larger, and the cut is proportionally similar.
-- **Quality.** A 1.5B coding model places badly either way: 19% and 27% are within each other's intervals. That says nothing about Haiku. Both the policy choice and job place's quality need the paid live run.
-- **Decision.** The default stays at 50 threads and 300 characters. Switching to 120 characters is recommended only if the paid live run shows no loss in final placement (readiness PRD 4: at least 85% final placement).
+- Tokens: a place call is about 5,700 input tokens today (3.7 bytes of data a token with this tokenizer). The shorter understanding cuts that by 30%, to about 4,000, at no measured loss on this model. On a production install with about 50 open threads the prompt is larger, and the cut is proportionally similar.
+- Quality: a 1.5B coding model places badly either way. 19% and 27% are within each other's intervals. That says nothing about Haiku. Both the policy choice and job place's quality need the paid live run.
+- Decision: the default stays at 50 threads and 300 characters. Switching to 120 characters is recommended only if the paid live run shows no loss in final placement (the target is at least 85% final placement).
 
 ### Bug found: Ollama cut every prompt to 2,048 tokens
 
@@ -55,7 +64,7 @@ The first live run reported exactly 2,048 input tokens on every call, and 0 of 4
 
 ## What a day of placement costs
 
-Two numbers from the live check give a rough bound for the incident in #341. Neither is a measurement of the live install, whose numbers are the owner's to read.
+Two numbers from the local-model check give a rough bound for an earlier incident on the live installation. This is arithmetic, not a measurement of that installation. Its measured usage is in [`cost-benchmark.md`](cost-benchmark.md).
 
 - One place call: about 5,700 input and 200 output tokens with 36 threads. Prompts grow with the open threads offered, up to 50.
 - The owner reported 148 entries in 24 hours. At about 5,900 tokens each that is roughly 870,000 tokens of placement in a day, before any retry, refresh or review. A daily cap of 1,000,000 is then reached by placement alone with a few rejected answers retried (PR #55 limits those to two paid tries).

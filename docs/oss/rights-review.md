@@ -155,10 +155,10 @@ Every binary also links the Go standard library, which is BSD-3-Clause.
 | Path | Finding |
 |---|---|
 | `bin/` | Not tracked: it is in `.gitignore`, and `git log --all -- 'bin/*'` is empty. No built binaries or videos have ever been committed. No action. |
-| `m0-results/` | Markdown, two CSV files and a `.gitkeep`. Dummy data only. No binaries or media. |
+| [`m0-results/`](https://github.com/tushardhara/nomiso/tree/2d8426adc5670228236edc096091901ee09c1eb8/m0-results) | Markdown, two CSV files and a `.gitkeep`. Dummy data only. No binaries or media. Removed from the tree since this review. |
 | `internal/*/testdata/` | Fictional chats, golden files and seeded data. The files in `internal/jobs/testdata/eval-recordings/` are written from the seeded dataset's answer key, with placeholder model names such as `test-model-digest` (see `docs/M3-eval.md`). They are not output from a live model. |
 | `internal/oauth/token_test.go` | Uses the PKCE test vector from RFC 7636, appendix B. That is a published test vector, so it is fine to use. |
-| `internal/mcpserver`, `internal/oauth` | "Ported from the M0 stub" means the project's own `m0/` code, not third-party code. |
+| `internal/mcpserver`, `internal/oauth` | "Ported from the M0 stub" means the project's own [`m0/`](https://github.com/tushardhara/nomiso/tree/2d8426adc5670228236edc096091901ee09c1eb8/m0) code (removed from the tree since this review), not third-party code. |
 | `docs/` | Short quotations from vendor documentation (Claude API, Litestream, MCP specification and others), each with its source URL, used for reference. Low risk. |
 
 **Git history.** Removing a file from the tree does not remove it from history, and a public repository keeps old commits reachable. That applies to `scientist.webp` and to any other image removed later. Rewriting history would change every commit hash and break existing clones and pull requests. It is not recommended unless the owner is asked to remove the file.

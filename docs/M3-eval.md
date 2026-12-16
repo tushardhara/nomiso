@@ -1,6 +1,8 @@
 # M3 eval: the M2 and M3 exit checks on the seeded dataset
 
-PR 24 in `docs/prompts/M1-M3.md`. Built 10 Dec 2026, on branch `m3-eval` (stacked on `m3-team`).
+This document describes `nomisod admin eval`, which runs the background jobs end to end on the fictional seeded dataset and scores the result against the M2 and M3 exit checks. The offline version runs in `make check` on recorded answers written from the answer key, and the live version, which needs a paid model, has not been run. You need it if you change what a job sends or how the eval scores it, or before you make the live run.
+
+Built 10 Dec 2026 as PR 24 of the [M1 to M3 build plan](https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md), on branch `m3-eval` (stacked on `m3-team`).
 
 **Changed 15 Dec 2026, after the open-source PRD (section 4: nothing is emailed, and no model writes a digest or a brief).** The `digest` and `brief` stages are replaced by one `meeting` stage, which asks `prepare_meeting` for the brief on request, with no model and no mail. The checks changed as follows:
 
@@ -209,10 +211,10 @@ Models do not answer the same way twice, so record the models with the result. P
 
 | Milestone | Criterion or step | Needs | Where |
 |---|---|---|---|
-| M0 | The gate, per founder | The deferred founder run with all three founders (`docs/archive/M0-runbook.md` steps 1 to 6). After it, the user removes the hosted stub (`docs/HOSTING.md`) | PRD 17 M0 |
+| M0 | The gate, per founder | The deferred founder run with all three founders ([`docs/archive/M0-runbook.md`](https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/archive/M0-runbook.md) steps 1 to 6). After it, the user removes the hosted stub ([`docs/HOSTING.md`](https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/HOSTING.md)) | PRD 17 M0 |
 | M0, M1 | Which plans the founders have, and whether ChatGPT Plus can add a custom MCP server | The founder run | PRD 19 Q1, Q7 |
 | M1 | All three founders share real entries daily | The founder run, a deployed server, daily use. When daily use and the trial start is open | PRD 17 M1, Q9 |
-| M1 | The founder test of no-typing capture, whose result decides the capture default in v0.4 | The founders, `docs/prompts/M0-no-typing.md` | PRD 19 risks |
+| M1 | The founder test of no-typing capture, whose result decides the capture default in v0.4 | The founders, [`docs/prompts/M0-no-typing.md`](https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M0-no-typing.md) | PRD 19 risks |
 | M1 | OAuth handshake against Claude and ChatGPT with the M1 server | A deployed server, and a person adding each connector | PR 3, 13 |
 | M1 | Two digests arrive on schedule without duplicates | A deployed server, a Resend account and key, a verified sending domain (SPF and DKIM), two evenings | PR 2, 11 |
 | M1 | A restore has been performed, and timed | An R2 bucket and key, and a restore into a fresh server, run by the user (`docs/BACKUP.md`) | PR 12 |
