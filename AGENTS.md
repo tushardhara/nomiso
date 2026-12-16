@@ -6,49 +6,42 @@ This file has two parts. Follow the one that matches your task.
 
 ## Installing Nōmiso for a user
 
-Follow [docs/quickstart.md](docs/quickstart.md) step by step. For a server the whole team uses, follow [docs/self-host.md](docs/self-host.md).
+Follow [docs/quickstart.md](docs/quickstart.md). For a server the whole team uses, follow [docs/self-host.md](docs/self-host.md).
 
 You may do these without asking:
 
-- Check prerequisites: `git --version`, `docker compose version` (2.24 or newer; v5 is fine) and whether port 8080 is free (`lsof -iTCP:8080 -sTCP:LISTEN` prints nothing, and `curl http://localhost:8080/healthz` is refused).
-- Clone the repository into the current folder, unless the user names another one. Start the server and run the health check. Give the first `docker compose up` a timeout of at least 10 minutes, because it builds the image.
-- Read `docker compose logs nomisod` and use the troubleshooting table in the quickstart.
+- Check `git --version` and `docker compose version` (2.24 or newer). Check that port 8080 is free: `lsof -iTCP:8080 -sTCP:LISTEN` prints nothing.
+- Clone into the current folder, unless the user names another. Start the server and check its health. Allow 10 minutes for the first `docker compose up`, because it builds the image.
+- Read `docker compose logs nomisod` and use the quickstart's troubleshooting table.
 
-Check before you act. Stop and ask the user if any of these is true:
+Stop and ask the user if:
 
-- A `nomiso` folder already exists where you would clone.
-- `docker volume ls` shows `nomiso_data`. Compose names the volume after the clone folder, so another checkout in a folder called `nomiso` would share it. Volumes named `buildx_...` are build caches, not data.
-- Something already answers on port 8080.
+- a `nomiso` folder already exists there;
+- `docker volume ls` shows `nomiso_data`. Compose names the volume after the folder, so it may hold another install's data. `buildx_...` volumes are build caches;
+- something already answers on port 8080.
 
 Ask the user first:
 
-- Whether they want fictional demo data. It must be loaded before the first admin is added.
-- The short name and email for the first admin. The short name uses a-z, 0-9 and `-`. If the user gives a full name, suggest a short one and confirm it.
-- Before making the server reachable from the internet: DNS, Caddy or another proxy, firewall rules or tunnels.
-- Before spending money, buying cloud resources or adding a paid AI provider key.
-- Before installing system software or changing system-wide settings.
-- Before running `docker compose down -v`, the rollback in [docs/upgrade.md](docs/upgrade.md), or anything else that deletes data.
+- whether they want fictional demo data. It must be loaded before the first admin is added;
+- the first admin's short name (a-z, 0-9 and `-`) and email;
+- before exposing the server to the internet, spending money, adding a paid AI provider key, installing system software or changing system settings;
+- before `docker compose down -v`, a rollback ([docs/upgrade.md](docs/upgrade.md)) or anything else that deletes data.
 
-These steps belong to the user. Give them exact instructions and wait:
+Leave these to the user, with exact instructions:
 
-- Signing in. Give them the mailbox command from the quickstart to run themselves. Do not run it yourself: it prints a live sign-in code and link. Never type codes or open sign-in links for them.
+- Signing in. Give them the quickstart's mailbox command. Do not run it yourself: it prints a live sign-in code and link.
 - Adding a connector in Claude or ChatGPT, and pressing **Allow**.
-- Inviting other people.
-- Opting a repository in to capture (`nomiso hook install`).
+- Inviting people, and opting a repository in to capture (`nomiso hook install`).
 
-Never:
+Never commit or print `.env`, keys or tokens. Never turn off sign-in, set `NOMISO_DEV_LLM_REPLAY`, bypass the sharing question or share anyone's research for them. `compose.yaml` sets `NOMISO_DEV_MAILDIR` for the local mailbox; that is expected.
 
-- Commit `.env`, keys or tokens, or print them.
-- Turn off sign-in, set `NOMISO_DEV_LLM_REPLAY`, or bypass the sharing question. (`compose.yaml` sets `NOMISO_DEV_MAILDIR` for the local mailbox. That is expected; real mail settings replace it.)
-- Upload or share anyone's research on their behalf.
+Claude and ChatGPT cannot reach `localhost`. They need a public https address.
 
-Claude and ChatGPT cannot reach `localhost`. A local install works with the web pages and the `nomiso` CLI. Connecting Claude or ChatGPT needs a public https address.
-
-When you finish, report: the health check result, the sign-in address, what the user still has to do, and anything that failed.
+When you finish, report the health check, the sign-in address, what the user still has to do, and anything that failed.
 
 ## Changing the code
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md). It has the setup, project layout and pull request steps.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```sh
 make check   # go vet, go test, go build: must pass before every commit
@@ -67,7 +60,7 @@ Keep these behaviours. Tests guard most of them.
 
 Rules:
 
-1. Check current official docs before relying on any library or service behaviour. Put the source URL in a comment or the PR.
+1. Check current official docs before relying on a library or service. Put the URL in a comment or the PR.
 2. Out of scope: billing, paid tiers, Slack or webhook notifications, a shared multi-tenant database, RBAC or SSO, and Windows support.
 3. Use fictional data only in tests, demos, benchmarks and docs.
 4. Never commit secrets. Never log a token. Read secrets from environment variables.
@@ -75,7 +68,7 @@ Rules:
 6. New behaviour comes with tests.
 7. Never edit a merged migration in `internal/store/migrations/`. Add a new numbered file.
 8. Work on a branch, in small commits, and open a pull request. Do not push to `main`.
-9. This repository is public. No host names, IP addresses, account ids, real email addresses, private paths or credentials in files, commits or PR text.
+9. This repository is public. No host names, IP addresses, account ids, real emails, private paths or credentials in files, commits or PRs.
 10. Report honestly. Say what is untested. Replayed or mocked model tests are not live model results.
 
 [docs/PRD.md](docs/PRD.md) is the original design record. Code cites its section numbers, and tests compare its Appendix A and section 10.4 with the code word for word.
