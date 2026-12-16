@@ -1,11 +1,15 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -269,4 +273,141 @@ func truncateError(msg string) string {
 		cut--
 	}
 	return msg[:cut]
+}
+
+// KindQueue is one job kind's part of the queue at a moment.
+type KindQueue struct {
+	Kind                              string
+	Due, Later, Running, Done, Failed int
+	// Retried counts jobs claimed more than once, in any state.
+	Retried int
+	// OldestDue is when the oldest due job was queued; zero with none due.
+	OldestDue time.Time
+}
+
+// JobQueue reads the queue at now by job kind, in kind order.
+func (s *Store) JobQueue(ctx context.Context, now time.Time) ([]KindQueue, error) {
+	at := fmtTime(now)
+	rows, err := s.DB.QueryContext(ctx, `SELECT kind,
+		COUNT(*) FILTER (WHERE state = 'queued' AND run_after <= ?1),
+		COUNT(*) FILTER (WHERE state = 'queued' AND run_after > ?1),
+		COUNT(*) FILTER (WHERE state = 'running'),
+		COUNT(*) FILTER (WHERE state = 'done'),
+		COUNT(*) FILTER (WHERE state = 'failed'),
+		COUNT(*) FILTER (WHERE attempts > 1),
+		MIN(created) FILTER (WHERE state = 'queued' AND run_after <= ?1)
+		FROM jobs GROUP BY kind ORDER BY kind`, at)
+	if err != nil {
+		return nil, fmt.Errorf("store: job queue: %w", err)
+	}
+	defer rows.Close()
+	var out []KindQueue
+	for rows.Next() {
+		var q KindQueue
+		var oldest sql.NullString
+		if err := rows.Scan(&q.Kind, &q.Due, &q.Later, &q.Running, &q.Done, &q.Failed, &q.Retried, &oldest); err != nil {
+			return nil, fmt.Errorf("store: job queue: %w", err)
+		}
+		if oldest.Valid {
+			if q.OldestDue, err = time.Parse(TimeLayout, oldest.String); err != nil {
+				return nil, fmt.Errorf("store: job queue: created %q: %w", oldest.String, err)
+			}
+		}
+		out = append(out, q)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: job queue: %w", err)
+	}
+	return out, nil
+}
+
+// JobFailure counts the failed jobs of one kind that failed for one reason.
+type JobFailure struct {
+	Kind, Reason string
+	Count        int
+}
+
+// failureReasonRunes is how much of a reason JobFailures keeps.
+const failureReasonRunes = 160
+
+// JobFailures groups the failed jobs by kind and reason, most first. The
+// reason is last_error with every run of digits replaced by N, so that
+// "place entry 12" and "place entry 40" count together. last_error never
+// holds entry text (jobs.Handler).
+func (s *Store) JobFailures(ctx context.Context) ([]JobFailure, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT kind, COALESCE(last_error, '') FROM jobs WHERE state = 'failed'`)
+	if err != nil {
+		return nil, fmt.Errorf("store: job failures: %w", err)
+	}
+	defer rows.Close()
+	type key struct{ kind, reason string }
+	counts := map[key]int{}
+	for rows.Next() {
+		var k key
+		var msg string
+		if err := rows.Scan(&k.kind, &msg); err != nil {
+			return nil, fmt.Errorf("store: job failures: %w", err)
+		}
+		k.reason = failureReason(msg)
+		counts[k]++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: job failures: %w", err)
+	}
+	out := make([]JobFailure, 0, len(counts))
+	for k, n := range counts {
+		out = append(out, JobFailure{Kind: k.kind, Reason: k.reason, Count: n})
+	}
+	slices.SortFunc(out, func(a, b JobFailure) int {
+		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Reason, b.Reason))
+	})
+	return out, nil
+}
+
+func failureReason(msg string) string {
+	var b strings.Builder
+	digits := false
+	n := 0
+	for _, r := range strings.Join(strings.Fields(msg), " ") {
+		if n == failureReasonRunes {
+			b.WriteString("…")
+			break
+		}
+		if unicode.IsDigit(r) {
+			if !digits {
+				b.WriteByte('N')
+				n++
+			}
+			digits = true
+			continue
+		}
+		digits = false
+		b.WriteRune(r)
+		n++
+	}
+	if b.Len() == 0 {
+		return "(no error recorded)"
+	}
+	return b.String()
+}
+
+// PlacementBacklog counts the shared entries still waiting for job place
+// (in no thread, not decided) and when the oldest was shared, and how many
+// entries job place decided since a time.
+func (s *Store) PlacementBacklog(ctx context.Context, since time.Time) (waiting int, oldest time.Time, placed int, err error) {
+	var first sql.NullString
+	err = s.DB.QueryRowContext(ctx, `SELECT
+		COUNT(*) FILTER (WHERE status = 'shared' AND thread_id IS NULL AND placed_at IS NULL),
+		MIN(shared_at) FILTER (WHERE status = 'shared' AND thread_id IS NULL AND placed_at IS NULL),
+		COUNT(*) FILTER (WHERE placed_at >= ?)
+		FROM entries`, fmtTime(since)).Scan(&waiting, &first, &placed)
+	if err != nil {
+		return 0, time.Time{}, 0, fmt.Errorf("store: placement backlog: %w", err)
+	}
+	if first.Valid {
+		if oldest, err = time.Parse(TimeLayout, first.String); err != nil {
+			return 0, time.Time{}, 0, fmt.Errorf("store: placement backlog: shared_at %q: %w", first.String, err)
+		}
+	}
+	return waiting, oldest, placed, nil
 }

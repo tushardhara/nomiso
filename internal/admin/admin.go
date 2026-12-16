@@ -50,6 +50,10 @@ commands:
   usage [-days N]         LLM tokens and estimated cost by job kind and model, and per day
                           against the daily cap, for today and the N-1 days before
                           (the team's time zone; N from 1 to 180, default 7)
+  jobs [-days N]          the background queue by job kind (due, postponed, running, done,
+                          failed, retried, age of the oldest due job), failed jobs grouped by
+                          reason, the shared entries waiting for a thread, and job place's
+                          tokens (and cost, with NOMISO_LLM_PRICES) per entry placed. Reads only.
   seed                    load a made-up dataset (PRD 18) into a scratch database: three
                           fictional authors, their entries, threads and links. A second run
                           changes nothing. -unplaced leaves out threads and links (the input
@@ -159,6 +163,9 @@ func runWith(ctx context.Context, args []string, stdout, stderr io.Writer, now f
 	rest := fs.Args()
 	if len(rest) >= 1 && rest[0] == "usage" {
 		return usageCmd(ctx, *dbPath, rest[1:], stdout, stderr, now, getenv)
+	}
+	if len(rest) >= 1 && rest[0] == "jobs" {
+		return jobsCmd(ctx, *dbPath, rest[1:], stdout, stderr, now, getenv)
 	}
 	if len(rest) >= 1 && rest[0] == "seed" {
 		return runSeed(ctx, *dbPath, rest[1:], stdout, stderr)
