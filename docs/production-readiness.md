@@ -25,15 +25,15 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 | Incremental, debounced refresh | Partial | A thread under 60 shared entries is sent whole on every refresh (`internal/jobs/refresh.go`, `RefreshFullLimit`); the nightly run refreshes only stale threads. |
 | Model-free high-confidence placement | Missing, by decision | The best rule reached 88% precision on held-out data, below the 90% gate (`docs/retrieval-benchmark.md`). Not built. |
 | Live evaluation across providers (readiness 4) | Blocked | Needs an approved paid budget for Anthropic, OpenAI and Gemini. Local Ollama runs are free and are reported separately. |
-| Embedding tokens counted against caps and in usage | Done in PR #62 | Every embedding call is recorded in `llm_usage` as kind `embed` and capped by `NOMISO_EMBED_DAILY_TOKENS` (default 2,000,000). The generative caps leave them out. |
+| Embedding tokens counted against caps and in usage | Partial (PR #62) | Every embedding call is recorded in `llm_usage` as kind `embed` and capped by `NOMISO_EMBED_DAILY_TOKENS` (default 2,000,000). The generative caps leave them out. Not run against a live embedding provider. |
 
 ## Phase B: lifecycle, security, privacy, release (readiness 5–7)
 
 | Requirement | Status | Evidence |
 |---|---|---|
 | Withdrawal reaches every derived store | Done | One transaction in `internal/store/withdraw.go`: text, FTS (secure-delete), embeddings, links, insights, understandings and their revisions, place-job hints, capture raw text. Tested in `internal/jobs/withdraw_test.go` (scans every column of every table). |
-| Restore cannot bring back withdrawn research or revoked access | Done in PR #63 | `restore -force` reads the replaced database's withdrawals, disabled people and live sign-ins first, and applies them to the restored copy before the marker is removed. An unreadable database refuses the restore unless `-no-reconcile`. Clean-instance restores still need withdrawals repeated by hand, and the restore says so. |
-| Restore fails closed | Done in PRs #63, #64 | The marker as before; with `NOMISO_REQUIRE_DB=1` (PR #64), `nomisod` and `nomisod admin` refuse a missing database, so Litestream's "no backup found, starting fresh" on a wrong bucket stops the service instead of serving an empty database. Not run under real Litestream. |
+| Restore cannot bring back withdrawn research or revoked access | Done in PR #63 | `restore -force` reads the replaced database's withdrawals, disabled people and live sign-ins first, and applies them to the restored copy before the marker is removed. An unreadable database refuses the restore unless `-no-reconcile`. The carry-over runs on the copy before the swap, so a failure leaves the replaced database in place. An empty replaced database is not used as a source. Clean-instance restores still need withdrawals repeated by hand, and the restore says so. |
+| Restore fails closed | Partial (PRs #63, #64) | The marker as before; with `NOMISO_REQUIRE_DB=1` (PR #64), `nomisod` and `nomisod admin` refuse a missing database, so Litestream's "no backup found, starting fresh" on a wrong bucket stops the service instead of serving an empty database. Not run under real Litestream. |
 | CI supply chain | Partial | PR #66 pins `pages.yml`'s actions by commit, as `ci.yml` and `release.yml` already were. `govulncheck` and `actionlint` are not in CI (owner decision: both download and run a tool). |
 | Quickstart rollback | Missing | `docs/quickstart.md` rolls back by deleting the database and writing the old copy over it, with no checks and nothing kept aside. A checked restore would migrate the copy to the new schema, so the rollback must use the old version's restore. Not changed: needs a compose test. |
 | Release artifacts (images, binaries, SBOM, checksums) | Partial | `.github/workflows/release.yml` is defined and has never run (a tag is a public release: owner). PR #56 puts `LICENSE`, `NOTICE` and the linked Go modules' licence texts in every archive and the image. |
@@ -58,7 +58,7 @@ The follow-up to the open-source build ([`docs/PRD-oss.md`](PRD-oss.md), PRs #38
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Stylesheet not stale behind Cloudflare | Done in PR #68 | Pages link `/assets/app.css?v=<content hash>`, so a new stylesheet is a new URL whatever Cloudflare does with `no-cache` (Nōmiso #350, #355, #356 option 2). Not checked through Cloudflare. |
+| Stylesheet not stale behind Cloudflare | Partial (PR #68) | Pages link `/assets/app.css?v=<content hash>`, so a new stylesheet is a new URL whatever Cloudflare does with `no-cache` (Nōmiso #350, #355, #356 option 2). Not checked through Cloudflare. |
 | Strict CSP | Done | `default-src 'none'`; no script on app pages. Cloudflare's injected beacon is blocked, by design (#351). |
 | Skip link, live region for status notes | Done in PR #69 | A skip link on every app page (the Playable goldens change by that line and `id="main"`). No `aria-live` region, by design: the pages run no script, so each status is a page load. PR #61's notes carry `role="status"`. |
 | Pending, unplaced and failed work visible; model and cost status | Partial | PR #61: the capture reply and the threads page say when filing is behind (queued more than 10 minutes), and the threads page says how many entries no job will file. No model or cost status page. |

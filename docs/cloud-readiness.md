@@ -32,7 +32,7 @@ Where the free cloud evaluation path stands against the readiness PRD (Nōmiso #
 
 ## Cost per workspace (planning)
 
-From `docs/cloud.md` (open-source PRD section 6), scenario estimates and not bills: about ₹162–225 per active workspace-month, of which model calls are ₹60–65. The token caps bound the model part. At the measured place prompt (about 5,900 tokens a call), 2,000,000 tokens a month is about 340 placements, and the price depends on the model chosen ([`cost-benchmark.md`](cost-benchmark.md)).
+From `docs/cloud.md` (open-source PRD section 6), scenario estimates and not bills: about ₹162–225 per active workspace-month, of which model calls are ₹60–65. The token caps bound the model part. At the measured place prompt (about 5,900 tokens used and 17,300 reserved a call), 2,000,000 tokens a month is about 335 placements, and the price depends on the model chosen ([`cost-benchmark.md`](cost-benchmark.md)).
 
 ## Before any launch
 

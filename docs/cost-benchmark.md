@@ -30,11 +30,13 @@ Computed as tokens × price. The live install's model per job kind is not known 
 
 | bound | default | what it means for placement |
 |---|---|---|
-| `NOMISO_LLM_DAILY_TOKENS` | 300,000 a day | about 50 place calls a day at about 5,900 tokens each, if nothing else runs. Over it, jobs wait for the next day and entries stay searchable. |
-| `NOMISO_LLM_MONTHLY_TOKENS` (PR #67) | none self-hosted; 2,000,000 per cloud workspace | about 340 place calls a month per cloud workspace |
-| cloud `NOMISO_CLOUD_LLM_DAILY_TOKENS` | 100,000 a day | about 16 place calls a day per workspace |
+| `NOMISO_LLM_DAILY_TOKENS` | 300,000 a day | about 48 place calls a day, if nothing else runs. Over it, jobs wait for the next day and entries stay searchable. |
+| `NOMISO_LLM_MONTHLY_TOKENS` (PR #67) | none self-hosted; 2,000,000 per cloud workspace | about 335 place calls a month per cloud workspace |
+| cloud `NOMISO_CLOUD_LLM_DAILY_TOKENS` | 100,000 a day | about 14 place calls a day per workspace |
 | rejected answers (PR #55) | at most 2 paid tries | before: up to 6 tries per start, and every restart queued them again |
 | `NOMISO_EMBED_DAILY_TOKENS` (PR #62) | 2,000,000 a day | embeddings were not recorded or capped at all before |
+
+How these counts are worked out: a call is admitted only while the day's usage plus its reservation fits under the cap. A place call reserves about 17,300 tokens, its input estimate of about 13,300 (`llm.Reservation`, half a token per byte) plus its 4,000-token output allowance (`jobs.PlaceMaxTokens`). It then uses about 5,900. So the last call of a day is refused about 17,300 tokens before the cap. Each count is (cap − 17,300) ÷ 5,900 + 1, with the measured token counts, which Claude's tokenizer will change.
 
 The daily-cap arithmetic explains the #341 incident: 148 entries in 24 hours at about 5,900 tokens each is about 870,000 tokens of placement before any retry, refresh or review.
 
