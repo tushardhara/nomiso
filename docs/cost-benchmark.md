@@ -60,8 +60,8 @@ From `nomisod admin usage --days 7` and `nomisod admin jobs` on a copy of the li
 | total | | 439 | 3,041,058 | 395,460 | $3.59 |
 
 - **Place:** 7,266 tokens and about $1.00 per 1,000 entries placed, against this benchmark's estimate of about 5,900 tokens and $0.68. The live prompt is larger than the fictional one.
-- **The daily cap binds.** The install's cap is 1,000,000 tokens a day. It was 93%, 99% and 99% used on 14, 15 and 16 Dec, and 46 place jobs were postponed by it, the oldest 10 hours. Entries stay searchable meanwhile.
-- **Refresh costs the most:** $2.68 of $3.59, on Sonnet. 9 refresh jobs failed for good because the output broke citation rules: a citation in a sentence's text (6) or in a heading (3). Those calls were paid for and produced nothing.
+- **The daily cap binds.** The install's cap is 1,000,000 tokens a day. It was 93%, 99% and 99% used on 14, 15 and 16 Dec, and 46 place jobs were postponed by it, the oldest 10 hours. Entries stay searchable meanwhile. On 16 Dec the whole day's budget went between 00:00 and about 00:25 IST, when a backlog postponed by the earlier days' caps ran at the reset: 120 place calls, 118 of which placed an entry, at 8,409 tokens an entry. That is the volume of entries, not paid retries.
+- **Refresh costs the most:** $2.68 of $3.59, on Sonnet. 9 refresh jobs failed for good because the output broke citation rules: a citation in a sentence's text (6) or in a heading (3). Those calls were paid for and produced nothing. PR #70 moves such citations out of the text instead of rejecting the answer, and limits a refresh job to two paid answers, so a thread that keeps failing costs at most two calls a night.
 
 ## Not measured
 
