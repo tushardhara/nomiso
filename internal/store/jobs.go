@@ -391,23 +391,39 @@ func failureReason(msg string) string {
 	return b.String()
 }
 
-// PlacementBacklog counts the shared entries still waiting for job place
-// (in no thread, not decided) and when the oldest was shared, and how many
-// entries job place decided since a time.
-func (s *Store) PlacementBacklog(ctx context.Context, since time.Time) (waiting int, oldest time.Time, placed int, err error) {
+// Backlog is where the shared entries in no thread stand with job place.
+type Backlog struct {
+	// Waiting have a place job queued or running: filed when the queue gets
+	// to them (a token cap or a retry can hold them). OldestWaiting is when
+	// the first of them was shared; zero with none.
+	Waiting       int
+	OldestWaiting time.Time
+	// Unfiled have none: their job failed for good (no model configured,
+	// rejected answers) and only `nomisod admin place --all` or a restart
+	// with a model queues them again.
+	Unfiled int
+	// Placed counts the entries job place decided since the time asked.
+	Placed int
+}
+
+// PlacementBacklog reads the Backlog, counting Placed since a time.
+func (s *Store) PlacementBacklog(ctx context.Context, since time.Time) (Backlog, error) {
+	var b Backlog
 	var first sql.NullString
-	err = s.DB.QueryRowContext(ctx, `SELECT
-		COUNT(*) FILTER (WHERE status = 'shared' AND thread_id IS NULL AND placed_at IS NULL),
-		MIN(shared_at) FILTER (WHERE status = 'shared' AND thread_id IS NULL AND placed_at IS NULL),
-		COUNT(*) FILTER (WHERE placed_at >= ?)
-		FROM entries`, fmtTime(since)).Scan(&waiting, &first, &placed)
+	err := s.DB.QueryRowContext(ctx, `WITH open AS (
+			SELECT e.shared_at, EXISTS (SELECT 1 FROM jobs j WHERE j.kind = ?1 AND j.state IN ('queued', 'running')
+				AND CASE WHEN json_valid(j.payload) THEN json_extract(j.payload, '$.entry_id') END = e.id) AS queued
+			FROM entries e WHERE e.status = 'shared' AND e.thread_id IS NULL AND e.placed_at IS NULL)
+		SELECT (SELECT COUNT(*) FROM open WHERE queued), (SELECT MIN(shared_at) FROM open WHERE queued),
+			(SELECT COUNT(*) FROM open WHERE NOT queued), (SELECT COUNT(*) FROM entries WHERE placed_at >= ?2)`,
+		PlaceJobKind, fmtTime(since)).Scan(&b.Waiting, &first, &b.Unfiled, &b.Placed)
 	if err != nil {
-		return 0, time.Time{}, 0, fmt.Errorf("store: placement backlog: %w", err)
+		return Backlog{}, fmt.Errorf("store: placement backlog: %w", err)
 	}
 	if first.Valid {
-		if oldest, err = time.Parse(TimeLayout, first.String); err != nil {
-			return 0, time.Time{}, 0, fmt.Errorf("store: placement backlog: shared_at %q: %w", first.String, err)
+		if b.OldestWaiting, err = time.Parse(TimeLayout, first.String); err != nil {
+			return Backlog{}, fmt.Errorf("store: placement backlog: shared_at %q: %w", first.String, err)
 		}
 	}
-	return waiting, oldest, placed, nil
+	return b, nil
 }
