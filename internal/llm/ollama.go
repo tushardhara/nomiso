@@ -59,7 +59,41 @@ type ollamaRequest struct {
 	Stream   bool            `json:"stream"`
 	Options  struct {
 		NumPredict int `json:"num_predict"`
+		NumCtx     int `json:"num_ctx"`
 	} `json:"options"`
+}
+
+// Context window sizing. Without num_ctx, Ollama uses its default window,
+// 2048 tokens ("num_ctx ... (Default: 2048)",
+// https://docs.ollama.com/modelfile; the FAQ, https://docs.ollama.com/faq,
+// says 4096 and that the API's num_ctx overrides it, checked 16 Dec 2026),
+// and a longer prompt is cut without an error: on Ollama 0.5.11 every place
+// call of internal/bench/placement came back with prompt_eval_count 2048
+// for a prompt of about 24 KB, and no answer named the right thread.
+const (
+	// ollamaMinContext and ollamaMaxContext bound the num_ctx sent. Sizes
+	// are powers of two, so the few sizes the jobs need rarely make the
+	// server reload the model (a new num_ctx reloads it).
+	ollamaMinContext = 4096
+	ollamaMaxContext = 65536
+	// ollamaBytesPerToken is the prompt estimate's divisor: JSON and
+	// English prose run at about 3 to 4 bytes a token, so a third of a
+	// token per byte errs high.
+	ollamaBytesPerToken = 3
+	// ollamaCutBytesPerToken: a prompt counted at more than this many bytes
+	// a token was cut to the window, since no tokenizer packs so much.
+	ollamaCutBytesPerToken = 10
+)
+
+// ollamaContext is the num_ctx for a prompt of n bytes and an output
+// allowance of out tokens.
+func ollamaContext(n, out int) int {
+	need := n/ollamaBytesPerToken + out
+	c := ollamaMinContext
+	for c < need && c < ollamaMaxContext {
+		c *= 2
+	}
+	return c
 }
 
 type ollamaResponse struct {
@@ -100,6 +134,8 @@ func (o *Ollama) Complete(ctx context.Context, req Request) (json.RawMessage, Us
 	}
 	// The cap on output that the token caps reserve (Reservation).
 	r.Options.NumPredict = req.maxTokens()
+	promptBytes := len(r.Messages[0].Content) + len(r.Messages[1].Content) + len(r.Format)
+	r.Options.NumCtx = ollamaContext(promptBytes, r.Options.NumPredict)
 	body, err := json.Marshal(r)
 	if err != nil {
 		return nil, Usage{}, fmt.Errorf("llm: %s: encode request: %w", req.JobKind, err)
@@ -137,7 +173,14 @@ func (o *Ollama) Complete(ctx context.Context, req Request) (json.RawMessage, Us
 	if err := record(ctx, o.Usage, req.JobKind, u); err != nil {
 		return nil, u, err
 	}
+	read := resp.PromptEvalCachedCount
+	if n := resp.PromptEvalCount; n != nil {
+		read += *n
+	}
 	switch {
+	case read > 0 && int64(promptBytes) > read*ollamaCutBytesPerToken:
+		return nil, u, &OutputError{JobKind: req.JobKind, Reason: fmt.Sprintf(
+			"the prompt was cut to the model's context window (%d tokens read for %d bytes, num_ctx %d)", read, promptBytes, r.Options.NumCtx)}
 	case !resp.Done:
 		return nil, u, &OutputError{JobKind: req.JobKind, Reason: "not done"}
 	case resp.DoneReason == "length":

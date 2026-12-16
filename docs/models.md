@@ -131,7 +131,7 @@ either check is rejected and is never stored. Its tokens are still counted.
 
 - Claude: the schema is sent as structured output (`output_config.format`).
 - Gemini: the schema is sent as `generationConfig.responseFormat.text.schema`, with `mimeType: APPLICATION_JSON`, the form the API guide's REST example uses. Gemini does not enforce some keywords, such as `minLength` and `maxLength`.
-- Ollama: the schema is sent as `format`, with `stream: false` and `options.num_predict` set to the output allowance that the caps reserve.
+- Ollama: the schema is sent as `format`, with `stream: false`, `options.num_predict` set to the output allowance that the caps reserve, and `options.num_ctx` sized to the prompt and that allowance (a power of two from 4,096 to 65,536 tokens, so the server rarely reloads the model). Without `num_ctx`, Ollama 0.5.11 used a 2,048-token window and cut longer prompts without an error: a place prompt is about 5,700 tokens. An answer whose prompt was evidently cut (more than 10 bytes a token read) is rejected. A bigger window needs more memory: Ollama allocates it for each parallel request (`OLLAMA_NUM_PARALLEL`).
 - OpenAI: the schema is sent as `text.format` with `strict: true` when strict mode can take it (every property required, no `allOf`, `not`, `if`/`then`/`else`, `dependentRequired`, `dependentSchemas` or `patternProperties`). Otherwise the request uses JSON mode, and the schema goes in the instructions. All current job schemas qualify for strict mode.
 
 A refusal, an answer cut off at the output limit, a content-filter stop or an
