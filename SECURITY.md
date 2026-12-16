@@ -9,11 +9,14 @@ No release has been tagged yet. Until there is one, only the `main` branch is su
 Please report vulnerabilities privately. Don't open a public issue, discussion or pull request.
 
 Use GitHub's private vulnerability reporting for this repository:
+
 1. Go to the repository's **Security** tab.
 2. Open **Advisories**.
 3. Choose **Report a vulnerability**.
 
 You can also open the form directly at <https://github.com/tushardhara/nomiso/security/advisories/new>. Only the maintainers can see the report.
+
+If the **Report a vulnerability** button is missing, private reporting is not turned on yet. Open an issue titled "Security contact request", with no details of the problem. A maintainer will reply with a private way to send it.
 
 Include as much of this as you can:
 - what the problem is and what an attacker could do with it;
@@ -47,7 +50,7 @@ In scope: the code in this repository, especially these areas.
 - **The deployment files in `deploy/`,** where a default is unsafe.
 
 Out of scope:
-- vulnerabilities in services Nōmiso uses (the Claude API, ChatGPT, Resend, Cloudflare, GitHub). Please report those to the vendor;
+- vulnerabilities in services Nōmiso uses (AI providers, ChatGPT, Claude, mail providers, Cloudflare, GitHub). Please report those to the vendor;
 - weaknesses in a particular installation that come from its own configuration and not from this repository's defaults;
 - denial of service by sheer volume against a self-hosted instance;
 - social engineering and physical attacks.
@@ -59,5 +62,5 @@ These are design limits, not vulnerabilities. Reports that only restate them are
 - **Redaction is best-effort, not data loss prevention.** `internal/redact` matches the shapes of common credentials: API keys, tokens, private key blocks, passwords in assignments and URLs, and similar. It will miss secrets in unfamiliar formats, and it does not look for personal or confidential information at all. Don't rely on it as your only safeguard.
 - **Nothing is private within a team.** By design, everything shared is visible to every member of that team, and anyone signed in can search it. Drafts are visible only to their author.
 - **One instance serves one team.** There is no multi-tenant isolation between teams on one server.
-- **Data leaves the server.** Shared entries and pasted chats are sent to the Claude API for background jobs when an API key is set. Emails go through Resend, and backups go to the configured storage. `docs/PRD.md` section 10.4 lists what is sent where.
+- **Data leaves the server.** Shared entries and pasted chats are sent to the configured AI provider for background jobs, if one is set up. Emails go through the configured mailer, and backups go to the configured storage. [docs/architecture.md](docs/architecture.md#privacy-boundary) lists what is sent where.
 - **Sign-in is only as strong as each person's email account.** Anyone who can read a member's email can sign in as that member.

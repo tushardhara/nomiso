@@ -26,7 +26,7 @@ Remove tokens, API keys, sign-in codes, email addresses and research content fro
 - Component: <!-- nomisod / nomiso CLI / MCP connector (Claude, ChatGPT) / web page / deploy -->
 - Version or commit: <!-- `nomiso version`, or the commit you built from -->
 - OS and Go version, if you built it yourself:
-- Deployment: <!-- local `make run`, Docker Compose from deploy/, other -->
+- Deployment: <!-- local `make run`, Docker Compose (docs/quickstart.md), the deploy/nomisod kit, other -->
 
 ## Logs or output
 

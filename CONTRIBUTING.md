@@ -1,10 +1,10 @@
 # Contributing to Nōmiso
 
-Thank you for helping. Nōmiso is a small self-hosted service: one Go server (`nomisod`), one SQLite file, one CLI (`nomiso`) and an MCP endpoint for Claude and ChatGPT. Read [`docs/PRD.md`](docs/PRD.md) before changing behaviour. It is the source of truth for what the product must do. [`AGENTS.md`](AGENTS.md) holds the same rules for AI coding agents.
+Thank you for helping. Nōmiso is one Go server (`nomisod`), one SQLite file, one CLI (`nomiso`) and an MCP endpoint for Claude and ChatGPT. You do not need to read the design records to fix a bug.
 
 ## Set up
 
-You need Go 1.26 or newer. `go.mod` sets `go 1.26.0`. The SQLite driver is pure Go (`modernc.org/sqlite`), so you don't need cgo or a C compiler.
+You need Go 1.26 or newer. The SQLite driver is pure Go (`modernc.org/sqlite`), so you do not need cgo or a C compiler.
 
 ```sh
 git clone https://github.com/tushardhara/nomiso.git
@@ -13,74 +13,58 @@ make check   # go vet, go test, then build bin/nomisod and bin/nomiso
 make run     # build, then start nomisod on :8080
 ```
 
-`make check` must pass before every commit. CI runs the same vet, test and build steps on every pull request.
+`make check` must pass before every commit. CI runs the same vet, test and build steps on every pull request. It also runs a Docker Compose smoke test (`scripts/compose-smoke.sh`).
 
-Without any configuration, `nomisod` sends no email and calls no model. Two variables help in development:
-- `NOMISO_DEV_MAILDIR=<dir>` writes sign-in emails to files in that directory.
+With no configuration, `nomisod` sends no email and calls no model. Two variables help in development:
+
+- `NOMISO_DEV_MAILDIR=<dir>` writes sign-in emails to files in that folder.
 - `NOMISO_DEV_LLM_REPLAY=<dir>` replays recorded model outputs.
 
-See [`docs/configuration.md`](docs/configuration.md). Neither variable is ever set on a server.
+Never set either on a server. All settings: [docs/configuration.md](docs/configuration.md).
 
 ## Project layout
 
 ```
-cmd/nomisod/       the server binary
-cmd/nomiso/        the CLI binary
-internal/          all server and CLI logic, one package per concern (below)
-deploy/            Docker image, Compose file, Caddy block and Litestream config
-site/              the static landing page (see site/README.md)
-docs/              the PRD, runbooks and milestone notes
-scripts/           helper scripts (backup round trip, site build and test)
-m0/, m0-results/   the first feasibility milestone; throwaway, never imported
+cmd/nomisod/       the server
+cmd/nomiso/        the CLI
+internal/          all server and CLI logic, one package per concern
+deploy/            the deploy/nomisod kit, Litestream config, the cloud kit
+site/              the static landing page (site/README.md)
+docs/              user guides, reference, benchmarks, design records
+examples/playable/ the founding team's organization profile
+scripts/           backup round trip, Compose smoke test, release and site scripts
 ```
 
-The packages in `internal/`:
+[docs/architecture.md](docs/architecture.md) explains how the packages fit together.
 
-| Package | What it does |
-|---|---|
-| `admin` | `nomisod admin`, the only way to manage people and read LLM usage and cost |
-| `api` | Small REST API under `/api/` for the CLI (`/api/me`, `/api/captures`) |
-| `bench` | Retrieval benchmark over the seeded dataset |
-| `cli` | The `nomiso` command line: sign-in, hook capture and its setup |
-| `entrycheck` | Rules every new entry must pass, whichever route it came by |
-| `eval` | End-to-end exit checks on the seeded dataset |
-| `extract` | Turns a pasted chat into proposed entries |
-| `jobs` | Durable job queue, scheduler and retention |
-| `llm` | How background jobs call a language model |
-| `mail` | Sends sign-in and invitation emails (SMTP, Resend, a development folder) |
-| `mcpserver` | The MCP endpoint, `/mcp`, and its tools |
-| `oauth` | OAuth 2.1 authorization server for the connectors and the CLI |
-| `redact` | Finds credentials in text |
-| `seed` | Loads a made-up dataset into a scratch database |
-| `server` | Builds the HTTP handler for `nomisod` |
-| `signin` | Sign-in by email (a link and a 6-digit code) |
-| `store` | All SQL: the SQLite connection, numbered migrations and queries |
-| `version` | Build version, set at link time |
-| `web` | Signed-in web pages and the paste box |
+## Make a change
 
-## Making a change
+1. Open an issue first for anything larger than a bug fix.
+2. Work on a branch. Keep one concern per pull request.
+3. Add tests. A bug fix comes with a test that fails without the fix.
+4. Run `make check`.
+5. Open a pull request against `main`. The template asks for the tests you ran, migration impact and rollback.
 
-- **Keep pull requests small.** One concern per PR. Work on a branch and open a PR against `main`; nobody pushes to `main` directly. The PR template asks for the tests you ran, migration impact and rollback.
-- **Stay in scope.** Build what the current milestone in PRD section 17 lists. Deferred items are in PRD section 16. If you want something outside that, open a feature request first.
-- **Verify before you build.** Check current official documentation for any library or service behaviour you rely on, and record the source URL in a comment or the PR.
-- **Dependencies.** Use the standard library first. Add a module only when it does substantial work, and explain why in the commit message.
+Nobody pushes to `main` directly.
 
 ### Tests
 
-New behaviour comes with tests. Bug fixes come with a test that fails without the fix.
 - Tests run offline. They never call a real model or send real email.
-- Some packages compare output with golden files in `testdata/`. Where a package has an `-update` flag, use it to rewrite them, for example `go test ./internal/jobs -update`. Review the diff before committing.
-- Job tests replay recorded model outputs through `llm.Fake` (see below).
+- Some packages compare output with golden files in `testdata/`. Where a package has an `-update` flag, use it to rewrite them, for example `go test ./internal/jobs -update`. Review the diff before you commit.
+- Job tests replay recorded model outputs through `llm.Fake`.
+- The `playable_*` golden files pin the founding team's texts. A change there must be on purpose.
 
 ### Style
 
 - `gofmt` every Go file.
-- Wrap errors with context and return them. Don't log an error and carry on.
+- Wrap errors with context and return them. Do not log an error and carry on.
 - Keep handlers thin. Logic lives in `internal/` packages, with tests.
-- All SQL lives in `internal/store`. A schema change is a new numbered file in `internal/store/migrations/`. Don't edit a migration that has been merged: databases that already ran it will not run it again.
-- Never put a token, API key, passphrase, model input or model output into an error message or a log line.
+- All SQL lives in `internal/store`. A schema change is a new numbered file in `internal/store/migrations/`. Never edit a merged migration: databases that already ran it will not run it again.
+- Never put a token, API key, passphrase, model input or model output in an error message or a log line.
+- Standard library first. Add a dependency only when it does substantial work, and say why in the commit message.
+- Check current official docs for any library or service behaviour you rely on, and put the source URL in a comment or the pull request.
 
-## Adding an LLM provider
+## Add an AI provider
 
 `internal/llm` defines one interface:
 
@@ -90,31 +74,23 @@ type LLM interface {
 }
 ```
 
-A `Request` carries a job kind, the system instructions, the input as one JSON value and the JSON schema the output must match. `Complete` returns JSON that matches the schema, or an error.
+`Complete` returns JSON that matches the request's schema, or an error. Providers today are in `claude.go`, `openai.go`, `gemini.go` and `ollama.go`. To add one, copy what `openai.go` does:
 
-What exists today:
-- `Claude`, which calls the Claude API (`claude.go`).
-- `Fake`, which replays recordings from `testdata` (`fake.go`).
-- `Disabled`, which refuses every call.
-- `Capped`, which wraps any of them with token caps (`caps.go`).
-
-`chooseLLM` in `cmd/nomisod/main.go` picks one from environment variables. There is no provider switch yet.
-
-To add a provider, follow what `Claude` does:
-1. Implement `llm.LLM` inside `internal/llm`. The request checks, the schema check (`Schema.check`), usage recording (`record`) and the data-block prompt helpers are unexported, so a new provider belongs in that package.
+1. Implement `llm.LLM` inside `internal/llm`. The request checks, schema check, usage recording and prompt helpers are unexported, so a new provider belongs in that package.
 2. Record one `llm_usage` row for every billed response, even when the output is then rejected.
 3. Return `*OutputError` for an answer that is cut off, refused, not JSON or not matching the schema. Keep the API key, the input and the output out of `Error()`.
-4. Read the key and model names from environment variables, as `config.go` does. Model names are configuration, not code.
-5. Wire it into `chooseLLM`. Add tests against an `httptest` server, as `claude_test.go` does.
+4. Read the key and model names from environment variables. Model names are configuration, not code.
+5. Add it to `Providers` and to the switches in `config.go` (`SetupFromEnv`, `Setup.New` and `Setup.Describe`), and document its variables in `docs/configuration.md` (a test checks every variable has a row).
+6. Add tests against an `httptest` server, as `openai_test.go` does.
 
 ## Secrets
 
-Never commit tokens, passphrases, API keys or `.env` files. `.gitignore` excludes the usual ones, but check `git status` before you commit. Read secrets from environment variables. If you commit a secret by mistake, revoke it first, then tell the maintainer. Removing it from git does not make it safe again.
+Never commit tokens, passphrases, API keys or `.env` files. `.gitignore` excludes the usual ones, but check `git status` before you commit.
 
-Report security problems privately. See [`SECURITY.md`](SECURITY.md).
+If you commit a secret by mistake, revoke it first, then tell the maintainer. Removing it from git does not make it safe again.
 
-## License
+Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
-Nōmiso is licensed under the [Apache License, Version 2.0](LICENSE). Unless you say otherwise in writing, any contribution you intentionally submit for inclusion is licensed under the same license, with no further terms or conditions (section 5 of the license). This is "inbound = outbound": there is no separate contributor agreement.
+## Licence
 
-We don't require a CLA or a DCO sign-off. Only submit work that you have the right to license this way.
+Nōmiso is licensed under the [Apache License, Version 2.0](LICENSE). Any contribution you submit for inclusion is licensed under the same licence, unless you say otherwise in writing (section 5 of the licence). There is no separate contributor agreement, CLA or DCO sign-off. Only submit work you have the right to license this way.
