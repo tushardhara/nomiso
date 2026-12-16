@@ -98,4 +98,4 @@ None is merged or deployed. "Done" above means built and tested in its pull requ
 | #69 | D | Skip link on the app pages | #68 |
 | #60 | — | This document, `cost-benchmark.md`, `cloud-readiness.md` | last |
 
-All of #55–#61 merged together into one branch pass `make check` (checked 16 Dec).
+All of #55–#69 merged together into one branch pass `make check` (checked 16 Dec).
