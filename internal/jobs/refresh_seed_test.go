@@ -32,7 +32,7 @@ import (
 // that the checks below can be run mechanically against the database. It
 // says nothing about whether a model finds the planted cases, words an
 // unconfirmed decision as proposed, or resists the injection: those need a
-// live run on the Claude API (docs/prompts/M1-M3.md, PRs 18 and 24). Nor can
+// live run on the Claude API (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/prompts/M1-M3.md, PRs 18 and 24). Nor can
 // any check here tell whether a cited entry supports its sentence.
 //
 // Regenerate the recordings after changing what job refresh sends:

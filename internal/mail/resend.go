@@ -13,7 +13,7 @@ import (
 // Resend sends through the Resend REST API with plain net/http. The official
 // Go SDK (resend-go) would add a dependency for one POST.
 //
-// API as documented on 9 Dec 2026 (docs/M1-notes.md section 3):
+// API as documented on 9 Dec 2026 (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 3):
 // https://resend.com/docs/api-reference/emails/send-email
 //   - POST https://api.resend.com/emails, Authorization: Bearer <key>
 //   - a User-Agent header is mandatory: requests without one get a 403

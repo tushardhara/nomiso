@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Hook payloads are built from the field tables in m0-results/hooks.md
+// Hook payloads are built from the field tables in https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/m0-results/hooks.md
 // (Claude Code 2.1.332, Codex 0.171.0); the raw M0 payloads hold private
 // paths and are not used. Transcript lines are made up, in the shapes
 // transcript.go describes.
@@ -100,7 +100,7 @@ func appendFile(t *testing.T, path, s string) {
 	}
 }
 
-// claudeStop is a Claude Code Stop payload (m0-results/hooks.md).
+// claudeStop is a Claude Code Stop payload (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/m0-results/hooks.md).
 func claudeStop(session, transcript, cwd, last string) map[string]any {
 	return map[string]any{
 		"session_id": session, "transcript_path": transcript, "cwd": cwd, "scratchpad_dir": "/tmp/x",
@@ -117,7 +117,7 @@ func claudeEnd(session, transcript, cwd, reason string) map[string]any {
 	}
 }
 
-// codexStop is a Codex Stop payload (m0-results/hooks.md).
+// codexStop is a Codex Stop payload (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/m0-results/hooks.md).
 func codexStop(session, transcript, cwd, last string) map[string]any {
 	return map[string]any{
 		"session_id": session, "turn_id": "01a25bc7-0000-7000-8000-000000000002", "transcript_path": transcript,

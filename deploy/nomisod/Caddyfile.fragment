@@ -2,7 +2,7 @@
 # the end of the host's Caddyfile; appending keeps a bind-mounted file's inode.
 # Step 4 replaces nomisod.example.com with the real host name on the server.
 # The markers differ from the M0 stub's "# BEGIN nomiso" on purpose, so that
-# the stub's removal (docs/HOSTING.md) cannot cut this block too.
+# the stub's removal (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/HOSTING.md) cannot cut this block too.
 # Caddy reaches nomisod over the nomisod_access network. No log block: these
 # requests carry bearer tokens.
 # To undo, delete from ">>> nomisod" to "<<< nomisod", validate, reload.

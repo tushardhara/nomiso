@@ -11,7 +11,7 @@ const maxRegisteredRedirects = 10
 
 // register is RFC 7591 dynamic client registration, the fallback for
 // clients that do not use CIMD. The MCP spec 2026-07-28 deprecates it but
-// keeps it for at least twelve months (docs/M1-notes.md section 1).
+// keeps it for at least twelve months (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md section 1).
 //
 // Every redirect URI must be on the allowlist, or nothing is registered.
 // Every client is registered as public (token_endpoint_auth_method none),

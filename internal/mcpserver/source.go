@@ -10,7 +10,7 @@ import (
 	"github.com/tushardhara/nomiso/internal/store"
 )
 
-// claudeCodeClientID is Claude Code's CIMD client_id (docs/M1-notes.md
+// claudeCodeClientID is Claude Code's CIMD client_id (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md
 // section 2). Its host is claude.ai, like the Claude apps', so it is
 // checked first.
 const claudeCodeClientID = "https://claude.ai/oauth/claude-code-client-metadata"

@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// The redirect URI allowlist (PRD 9.2). Callbacks from docs/M1-notes.md
+// The redirect URI allowlist (PRD 9.2). Callbacks from https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/M1-notes.md
 // section 2, checked 9 Dec 2026:
 //   - Claude: https://claude.ai/api/mcp/auth_callback, one URI for web,
 //     desktop and mobile (https://claude.com/docs/connectors/building/authentication);

@@ -4,7 +4,7 @@
 //
 // Every pattern is anchored and matches the shape of a whole credential,
 // not a bare prefix: a bare "sk-" would match ordinary words such as
-// "risk-free" (docs/archive/M0-notes.md, PRD correction 10). Where a shape alone is
+// "risk-free" (https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/archive/M0-notes.md, PRD correction 10). Where a shape alone is
 // too loose (hyphenated phrases after "sk-", prose after "password:",
 // numbers after "max_tokens="), the match must also look like a secret: a
 // digit, or a mix of letters and digits as random as a key's. An unquoted

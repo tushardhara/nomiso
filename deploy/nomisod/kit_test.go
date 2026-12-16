@@ -303,7 +303,7 @@ func TestClientIPHeaderMatchesFragment(t *testing.T) {
 
 func TestFragmentMarkers(t *testing.T) {
 	frag := read(t, "Caddyfile.fragment")
-	// docs/HOSTING.md removes the M0 stub's block with
+	// https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/HOSTING.md removes the M0 stub's block with
 	// awk '/^# BEGIN nomiso/{skip=1} ... /^# END nomiso/{skip=0}'. Lines that
 	// match those patterns here would be cut with it.
 	if regexp.MustCompile(`(?m)^# (BEGIN|END) nomiso`).MatchString(frag) {

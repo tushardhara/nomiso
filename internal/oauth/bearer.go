@@ -79,7 +79,7 @@ func WithGrant(ctx context.Context, g Grant) context.Context {
 // at most PersonPerMinute requests a minute per person. Otherwise it
 // answers 401 with WWW-Authenticate pointing at the protected-resource
 // metadata, which is how Claude and ChatGPT discover the authorization
-// server (Claude ignores the header on a 200; docs/archive/M0-notes.md section 2).
+// server (Claude ignores the header on a 200; https://github.com/tushardhara/nomiso/blob/2d8426adc5670228236edc096091901ee09c1eb8/docs/archive/M0-notes.md section 2).
 func (s *Server) RequireBearer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r)

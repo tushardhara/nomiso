@@ -1,6 +1,6 @@
 # Sourced, not run:  . deploy/nomisod/remote.sh
 #
-# The nomisod twin of deploy/vps/remote.sh. Loads the private host values
+# Loads the private host values
 # (~/nomiso-private/site.env, or $NOMISO_SITE_ENV) and defines remote(),
 # which runs the shell script on stdin on $SERVER with those values, plus TS
 # (this install's backup folder) and REV (the image tag), as environment
@@ -10,7 +10,7 @@ NOMISO_SITE_ENV=${NOMISO_SITE_ENV:-$HOME/nomiso-private/site.env}
 if [ -r "$NOMISO_SITE_ENV" ]; then
 	. "$NOMISO_SITE_ENV"
 else
-	echo "missing $NOMISO_SITE_ENV (see deploy/vps/site.env.example and deploy/nomisod/site.env.example)" >&2
+	echo "missing $NOMISO_SITE_ENV (see deploy/nomisod/site.env.example)" >&2
 fi
 
 remote() {
