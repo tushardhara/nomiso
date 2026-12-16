@@ -267,4 +267,11 @@ func TestSigninIPLimit(t *testing.T) {
 	if w := post("192.0.2.10"); w.Code != http.StatusOK {
 		t.Fatalf("another address: %d", w.Code)
 	}
+	// A private address (a proxy with no client-IP header, or the LAN) is
+	// never counted, so it cannot become one bucket for the whole team.
+	for i := range SigninPerHour + 5 {
+		if w := post("10.0.0.5"); w.Code != http.StatusOK {
+			t.Fatalf("private address, post %d: %d", i+1, w.Code)
+		}
+	}
 }
