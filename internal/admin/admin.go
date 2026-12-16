@@ -33,7 +33,7 @@ const usage = `usage: nomisod admin [-db FILE] bootstrap NAME EMAIL
        nomisod admin benchmark -heldout [-fake]
        nomisod admin [-db FILE] review
        nomisod admin [-db FILE] backup -out FILE
-       nomisod admin restore -from FILE [-db TARGET] [-force]
+       nomisod admin restore -from FILE [-db TARGET] [-force [-no-reconcile]]
        nomisod admin [-db FILE] export -out FILE.json
        nomisod admin import -in FILE.json [-db TARGET]
 
@@ -92,7 +92,9 @@ commands:
   restore -from FILE      checks the backup, then puts it at -db (nomisod stopped). An existing
                           database is refused unless -force, which keeps it (and its -wal/-shm) as
                           TARGET.before-restore-<time>. Until a restore succeeds, TARGET.restore-failed
-                          exists and nomisod refuses to start.
+                          exists and nomisod refuses to start. With -force, the existing database's
+                          withdrawals, disabled people and revoked sign-ins are carried over; if it
+                          cannot be read the restore refuses, unless -no-reconcile.
   export -out FILE.json   the team export (docs/export-format.md): people, shared entries, withdrawn
                           entries as ids without text, threads, links, insights, settings. No drafts,
                           no sign-in credentials. Never overwrites a file.

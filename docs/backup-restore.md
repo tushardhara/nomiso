@@ -76,11 +76,12 @@ nomisod admin restore -from /var/backups/nomiso/nomiso-20261215T020000Z.db -db /
 What it does, in order:
 
 1. **Refuses an existing database** unless you add `-force`. That includes a lone `-wal`, `-shm` or `-journal` file at the target, which must never meet the restored database. With `-force` the old files are kept, never deleted: `nomiso.db` becomes `nomiso.db.before-restore-<UTC time>`, its `-wal` and `-shm` beside it with the same name, so the old database still opens. Delete them once you are sure.
-2. Writes `nomiso.db.restore-failed`, saying a restore has started.
-3. Copies the backup to a new file in the target's directory and runs the same checks as `backup` on the copy. A backup that fails them is not used.
-4. Moves the old files aside (with `-force`), renames the copy into place (atomic on one file system) and syncs the directory.
-5. Opens it as `nomisod` does, which applies any newer migrations, checks it again and prints the counts.
-6. Removes `nomiso.db.restore-failed`.
+2. With `-force`, **reads what the existing database withdrew, disabled and revoked**: its withdrawn entries, its disabled people and its live sign-ins. If it cannot be read, the restore stops here and nothing changes (see [Withdrawals and restores](#withdrawals-and-restores)).
+3. Writes `nomiso.db.restore-failed`, saying a restore has started.
+4. Copies the backup to a new file in the target's directory and runs the same checks as `backup` on the copy. A backup that fails them is not used.
+5. Moves the old files aside (with `-force`), renames the copy into place (atomic on one file system) and syncs the directory.
+6. Opens it as `nomisod` does, which applies any newer migrations, and **carries over** what step 2 read. Then it checks the database again and prints the counts and what was carried over.
+7. Removes `nomiso.db.restore-failed`.
 
 ### The restore-failed marker
 
@@ -105,12 +106,21 @@ On a new machine with the same `nomisod` version or newer:
 
 ### Withdrawals and restores
 
-A restore brings back the database as it was when the backup was taken:
+A backup is older than the database it replaces. When a restore replaces an existing database (`-force`), it carries over what that database says must stay gone, so it **never brings back withdrawn text or access taken away**:
 
-- **A withdrawal made before the backup stays applied.** The entry is a tombstone in the backup too: no text, not searchable, out of summaries.
-- **A withdrawal made after the backup is not in it.** The restored database shows that entry again. Its author must withdraw it again (My page, or `delete_entry` in their assistant). After every restore, tell the team which period the backup is from, so anyone who withdrew something since can repeat it.
+- **Withdrawals.** Every entry withdrawn in the replaced database is withdrawn in the restored one too, with everything a withdrawal does: no text, out of search and embeddings, out of links, insights, understandings and digests. An entry is matched by its id, author and creation time. An id that is another entry in the backup (a backup from another installation) is left alone and listed in a warning.
+- **Disabled people** stay disabled. The one exception is the backup's last admin, who is listed in a warning: add another admin, then disable them by hand.
+- **Sign-ins** (CLI tokens, OAuth tokens, web sessions) that are not live in the replaced database are revoked: revoked, signed out or expired since the backup. People whose sign-in was made after the backup sign in again.
 
-The same goes for access: **a person disabled, or a token or session revoked, after the backup is enabled or valid again** after the restore. Run `nomisod admin person disable NAME` again for anyone who should not have access.
+```
+carried over from the database it replaced: 2 entries withdrawn, 1 people disabled, 5 sign-ins revoked
+```
+
+A restore that has nothing to carry over from cannot do this, so a withdrawal made after the backup is not applied. That covers a clean instance, a lost database, and `-no-reconcile`. Its author must withdraw it again (My page, or `delete_entry` in their assistant), and an admin must disable again anyone who should not have access. The restore says so. After such a restore, tell the team which period the backup is from.
+
+**If the existing database cannot be read** (it is damaged, which may be why you restore), the restore refuses and changes nothing. If you can recover a readable copy of it, put that copy at the database path in place of the damaged file, then restore with `-force`: the carry-over reads the copy. Only when no readable copy can be had, run the restore with `-force -no-reconcile` and repeat withdrawals and disables by hand. The damaged file is still kept aside.
+
+Drafts deleted by retention come back with a restore and are deleted again by the next retention run, under the same age rule. Other changes made since the backup, such as corrections, new entries and thread updates, are not carried over: a restore is the backup.
 
 The same holds for any backup: an older copy (local, or a Litestream snapshot) can hold text that was withdrawn later, until that copy expires under your retention. Nōmiso cannot reach into copies you keep elsewhere.
 
@@ -125,6 +135,7 @@ Continuous replication to Cloudflare R2 or another S3-compatible store, with its
 - backup of the made-up m2 dataset (internal/seed), checked counts, mode 0600, refusal to overwrite or to back up a missing database;
 - a backup whose search index disagrees with its entries fails the check and is removed;
 - restore into a clean path with the same counts; refusal of an existing database without `-force`; `-force` keeps the old database and it still opens; a lone stale `-wal` is moved aside;
-- a failed restore (not a database) leaves the marker and no database, the start-up guard refuses, and a later good restore clears the marker.
+- a failed restore (not a database) leaves the marker and no database, the start-up guard refuses, and a later good restore clears the marker;
+- a restore over a database that withdrew an entry, disabled a person and revoked a token after the backup keeps all three (`TestRestoreCarriesOverRevocations`); an unreadable existing database stops the restore unless `-no-reconcile` (`TestRestoreRefusesUnreadableCurrent`); a withdrawn id that is another author's entry in the backup is left alone (`TestCarryOverMatchesWholeEntry`).
 
 Not tested: a backup taken while another process writes heavily, a restore on a different operating system, and the interplay with a running Litestream.
