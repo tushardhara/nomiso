@@ -29,7 +29,7 @@ The start-up log says what was chosen. It never prints a secret.
 | `NOMISO_CAPTURE_MODE` | `ask` | What assistants are told about saving. `ask`: in a work chat the assistant asks once whether to share the chat. `asked`: it saves only when the user types "nomiso sync" or asks; anything saved unasked is a draft | No | no |
 | `NOMISO_MEETINGS` | empty: `prepare_meeting` covers the last 7 days | The team's weekly meetings in `NOMISO_TIMEZONE`, such as `mon 10:00, thu 16:00`. `prepare_meeting` then covers the time since the previous meeting. Nothing is emailed | No | no |
 | `NOMISO_CONFIG_VERSION` | empty | The configuration schema version the settings were written for. The current version is 1. A newer number stops start-up | No | no |
-| `NOMISO_MAX_PEOPLE` | empty: no limit | The most people enabled at once, unused invitations included. `bootstrap`, `person add`, invitations at `/admin` and enabling someone again are refused at the limit; disabling someone frees a place ([admin.md](admin.md#limit-of-people)). A whole number from 1. The cloud kit sets 5 | No | no |
+| `NOMISO_MAX_PEOPLE` | empty: no limit | The most people enabled at once, unused invitations included. `bootstrap`, `person add`, invitations at `/admin` and enabling someone again are refused at the limit; disabling someone frees a place ([admin.md](admin.md#limit-the-number-of-people)). A whole number from 1. The cloud kit sets 5 | No | no |
 
 `nomisod` also takes three command-line flags: `-listen` (default `:8080`), `-db` (default `$NOMISO_DB`) and `-public-url` (default `$NOMISO_PUBLIC_URL`). `nomisod admin` takes `-db` before its command.
 
