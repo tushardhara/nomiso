@@ -68,7 +68,7 @@ Add the server as [Model Context Protocol](https://learn.chatgpt.com/docs/extend
 
 ## The nomiso CLI
 
-The CLI saves Claude Code and Codex sessions from repositories you opt in. It runs on macOS and Linux. It also works with a server on your own computer (`http://localhost:8080`).
+The CLI saves Claude Code and Codex sessions from repositories you opt in. It runs on macOS and Linux. It accepts an `http://localhost` address, so it can point at a server on your own computer. Sign-in from the CLI to a local server has not been tested end to end.
 
 ```sh
 go install github.com/tushardhara/nomiso/cmd/nomiso@latest

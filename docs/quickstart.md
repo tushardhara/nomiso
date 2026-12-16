@@ -64,7 +64,7 @@ With demo data, open **Threads** and **Team** to see what the fictional team fou
 
 Next steps:
 
-- Capture Claude Code or Codex sessions with the [nomiso CLI](cli.md). It works with this local server.
+- Capture Claude Code or Codex sessions with the [nomiso CLI](cli.md). It accepts this local address, but that has not been tested end to end.
 - Connect Claude and ChatGPT. They need a public https address: [self-host.md](self-host.md).
 - Stop, upgrade or remove Nōmiso: [upgrade.md](upgrade.md).
 

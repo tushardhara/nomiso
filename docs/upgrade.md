@@ -53,7 +53,7 @@ docker compose start
 
 ## Remove Nōmiso
 
-> **Warning:** this deletes the database, every shared entry and the local mailbox. Back up first if you may want them.
+> **Warning:** this deletes the database, every shared entry and the local mailbox. It also deletes the `nomiso` folder, with any backup copy and `.env` inside it. Move those out of the folder first if you want to keep them.
 
 ```sh
 docker compose down -v --rmi all

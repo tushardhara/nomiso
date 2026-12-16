@@ -4,7 +4,7 @@
 
 Shared memory for teams using different AI assistants.
 
-Your teammate finds something useful in Claude. You ask ChatGPT about it and get their finding, with a link to the source. Nōmiso (also written Nomiso, from the Japanese 脳みそ, "brains") is the open-source server you run in between.
+Your teammate finds something useful in Claude. You ask ChatGPT about it and get their finding, with their name on it. Nōmiso (also written Nomiso, from the Japanese 脳みそ, "brains") is the open-source server you run in between.
 
 [Try the interactive demo](https://tushardhara.github.io/nomiso/) · [Quickstart](docs/quickstart.md) · [All docs](docs/index.md)
 
@@ -48,7 +48,9 @@ docker compose exec nomisod nomisod admin bootstrap alex alex@example.com
 
 The first start builds the image from source. A `denied` line before the build is expected. Use your own short name and email in the last command, then open <http://localhost:8080/signin>.
 
-Your data does not leave your computer. Sign-in codes go to a local mailbox, not real email. The [quickstart](docs/quickstart.md) shows how to read them and how to load demo data.
+Your data does not leave your computer. Sign-in codes go to a local mailbox, not real email. The [quickstart](docs/quickstart.md) shows how to read them.
+
+Want fictional demo data? Load it before the last command, as the quickstart shows. It refuses to load once anyone has been added.
 
 ## What you can ask
 
@@ -61,7 +63,7 @@ Your data does not leave your computer. Sign-in codes go to a local mailbox, not
 
 | Tool | How it connects |
 |---|---|
-| Claude, ChatGPT | A custom connector (MCP). Needs a public https address. |
+| Claude, ChatGPT | A custom connector (MCP). Needs a public https address. ChatGPT allows this only on some plans ([connectors](docs/connectors.md)). |
 | Claude Code, Codex | The `nomiso` CLI, in repositories you opt in. macOS and Linux. |
 | Any other chat | Paste it on the web page. Needs an AI model. |
 

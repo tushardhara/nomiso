@@ -22,7 +22,7 @@ cd nomiso
 cp env.example .env
 ```
 
-Edit `.env` and set at least these:
+Edit `.env` and set at least these. If a line starts with `#`, remove the `#`.
 
 ```sh
 NOMISO_PUBLIC_URL=https://nomiso.example.com

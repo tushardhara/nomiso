@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Shorter, task-based documentation. The README, quickstart, connector, CLI, admin and architecture guides were rewritten.
+- Task-based documentation. The README, quickstart, connector, CLI, admin and architecture guides were rewritten in short sentences. The README and quickstart are about half as long. Upgrades, self-hosting and versions moved to their own pages.
 - `docs/production-readiness.md` is now a public project status page. `docs/cloud-readiness.md` was merged into `docs/cloud.md`.
 
 ### Removed

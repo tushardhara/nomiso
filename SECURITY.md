@@ -16,8 +16,6 @@ Use GitHub's private vulnerability reporting for this repository:
 
 You can also open the form directly at <https://github.com/tushardhara/nomiso/security/advisories/new>. Only the maintainers can see the report.
 
-If the **Report a vulnerability** button is missing, private reporting is not turned on yet. Open an issue titled "Security contact request", with no details of the problem. A maintainer will reply with a private way to send it.
-
 Include as much of this as you can:
 - what the problem is and what an attacker could do with it;
 - the commit or version affected;

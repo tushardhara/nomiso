@@ -1037,8 +1037,8 @@ On 10 Dec 2026, on a Mac workstation (Docker 29.10.1, Compose 5.8.1, Caddy 2.11.
 
 Changed since that run, not re-run: the secrets loop in step 5 (now all eight names in `secrets.env.example`), step 13 (`admin bootstrap` in place of `admin person add`), and the expected log lines of step 8, which now follow the current code.
 
-Not tested:
-- anything on the real server;
+Not tested in that 10 Dec run:
+- anything on the real server (the Playable server has run this kit since, but no test results are recorded here);
 - R2, Resend and Cloudflare for real, including whether Cloudflare replaces a `CF-Connecting-IP` that a visitor sends (`ipcheck.sh` step 3 is the first real test);
 - `remote.sh`, `check.sh` and `ipcheck.sh` against a real host (they only passed `sh -n`, under macOS `sh` and Ubuntu's `dash`);
 - the 60 s stop grace under load;

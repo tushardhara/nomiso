@@ -17,6 +17,8 @@ These features need no model and never call one:
 
 nomisod can run four background jobs on a model. Each job kind has its own model setting. A kind with no model is off.
 
+Anthropic, OpenAI and Gemini bill per token, so calls cost money. A local Ollama model has no per-token bill.
+
 | Job kind (`NOMISO_LLM_MODEL_<KIND>`) | What it does | Without a model |
 | --- | --- | --- |
 | `extract` | Turns a chat pasted on the web page into proposed entries | The paste box says extraction is not available. Entries can still be saved from the assistant. |

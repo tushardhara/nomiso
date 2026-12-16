@@ -15,7 +15,7 @@ Your summariser's provider receives the redacted session text. The Nōmiso serve
 
 - macOS or Linux.
 - Go 1.26 or newer, to install the CLI. There are no release binaries yet.
-- A Nōmiso server and an account on it. A local server at `http://localhost:8080` works too.
+- A Nōmiso server and an account on it. The CLI accepts a local `http://localhost:8080` address. That path has not been tested end to end.
 - Claude Code (`claude`) on your `PATH`, for the default summariser.
 
 ## Set it up

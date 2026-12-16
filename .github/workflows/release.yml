@@ -1,4 +1,4 @@
-# Publishes a release when a tag vX.Y.Z is pushed (docs/quickstart.md):
+# Publishes a release when a tag vX.Y.Z is pushed (docs/upgrade.md, Versions):
 #   - image: ghcr.io/<owner>/nomiso:X.Y.Z, X.Y and latest (not for a
 #     pre-release such as v1.2.3-rc.1), linux/amd64 and linux/arm64, with
 #     SBOM and provenance attestations;
