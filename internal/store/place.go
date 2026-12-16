@@ -488,12 +488,13 @@ func (s *Store) ApplyPlacement(ctx context.Context, by Actor, p Placement) (Plac
 // no thread, not decided) that no job of kind jobKind is queued or running
 // for, oldest first. A done or failed job does not count: an entry whose job
 // failed, say because no model was configured then, is listed again.
-func (s *Store) UnplacedEntries(ctx context.Context, jobKind string) ([]int64, error) {
+func (s *Store) UnplacedEntries(ctx context.Context, jobKind, skipFailedWith string) ([]int64, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT e.id FROM entries e
 		WHERE e.status = 'shared' AND e.thread_id IS NULL AND e.placed_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = ? AND j.state IN ('queued', 'running')
+		AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = ?1 AND (j.state IN ('queued', 'running')
+				OR (?2 <> '' AND j.state = 'failed' AND instr(j.last_error, ?2) > 0))
 			AND CASE WHEN json_valid(j.payload) THEN json_extract(j.payload, '$.entry_id') END = e.id)
-		ORDER BY e.id`, jobKind)
+		ORDER BY e.id`, jobKind, skipFailedWith)
 	if err != nil {
 		return nil, fmt.Errorf("store: unplaced entries: %w", err)
 	}

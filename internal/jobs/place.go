@@ -40,7 +40,16 @@ const (
 	placeDetailRunes = 1000
 	// placeHintRunes caps a thread hint, like a thread title.
 	placeHintRunes = store.PlaceHintRunes
+	// PlaceRejectTries is how many answers one place job pays for before a
+	// rejected answer ends it: the model is asked once more (its answers
+	// vary), then the entry waits, searchable, for a person or for
+	// `nomisod admin place --all`. Each try costs a full call (#341).
+	PlaceRejectTries = 2
 )
+
+// rejectedMark is in the last_error of a place job that ended on a rejected
+// answer (llm.OutputError's text), so the start-up sweep can skip its entry.
+const rejectedMark = "output rejected"
 
 // PlacePayload is a place job's payload, as the store queues it when an
 // entry is shared and as Handle and EnqueueUnplaced queue it.
@@ -95,12 +104,16 @@ func (p *Placer) logf(format string, args ...any) {
 // Sharing queues the job in the same transaction, so a stop loses none. The
 // worker polls every 5 seconds, so a queued entry is placed within a minute
 // (PRD 7.2) unless the queue is busy or a cap holds it.
-// nomisod runs it at start, and `nomisod admin place --all` on demand. It
-// returns how many it queued. An entry whose model answer was rejected six
-// times is queued again too, so a bad answer costs at most six calls per
-// start.
-func EnqueueUnplaced(ctx context.Context, st *store.Store, now time.Time) (int, error) {
-	ids, err := st.UnplacedEntries(ctx, KindPlace)
+// nomisod runs it at start with retryRejected false, so an entry whose
+// answers were rejected PlaceRejectTries times is not paid for again at
+// every restart; `nomisod admin place --all` runs it with retryRejected
+// true. It returns how many it queued.
+func EnqueueUnplaced(ctx context.Context, st *store.Store, now time.Time, retryRejected bool) (int, error) {
+	skip := rejectedMark
+	if retryRejected {
+		skip = ""
+	}
+	ids, err := st.UnplacedEntries(ctx, KindPlace, skip)
 	if err != nil {
 		return 0, fmt.Errorf("place: %w", err)
 	}
@@ -121,8 +134,8 @@ func EnqueueUnplaced(ctx context.Context, st *store.Store, now time.Time) (int, 
 // A token cap (llm.CapError) postpones the placement to a new job at the
 // time the cap resets, and this one ends; with no model configured the job fails
 // at once, as retrying cannot help, and EnqueueUnplaced picks the entry up
-// again once one is. A rejected answer or an API failure is retried by the
-// queue.
+// again once one is. An API failure is retried by the queue; a rejected
+// answer only until the job has paid for PlaceRejectTries answers.
 func (p *Placer) Handle(ctx context.Context, j Job) error {
 	var pl PlacePayload
 	if err := json.Unmarshal(j.Payload, &pl); err != nil || pl.EntryID <= 0 {
@@ -154,6 +167,10 @@ func (p *Placer) Handle(ctx context.Context, j Job) error {
 	if errors.Is(err, llm.ErrNotConfigured) || errors.Is(err, llm.ErrNoModel) {
 		return Permanent(fmt.Errorf("place entry %d: %w; it stays unplaced until a model is configured "+
 			"and nomisod restarts or `nomisod admin place --all` runs", pl.EntryID, err))
+	}
+	if errors.Is(err, llm.ErrBadOutput) && j.Attempts >= PlaceRejectTries {
+		return Permanent(fmt.Errorf("place entry %d: %w; given up after %d tries: the entry stays unplaced "+
+			"and searchable until a person files it or `nomisod admin place --all` runs", pl.EntryID, err, j.Attempts))
 	}
 	return fmt.Errorf("place entry %d: %w", pl.EntryID, err)
 }
@@ -426,7 +443,7 @@ The data has: "entry", the entry to file; "threads", the team's research threads
 
 Answer with one JSON object:
 - "placement": "existing" if the entry serves the objective of one of the threads; give that thread's id as "thread_id". Prefer an existing thread when the entry is about the same question, even if it reaches a different answer.
-- "placement": "new" if no thread fits but the entry is team research that starts a question the team will follow up. Give "new_thread" a short title naming the question (at most 140 characters) and an objective in one or two sentences saying what the team wants to find out or decide. Set "thread_id" to 0.
+- "placement": "new" if no thread fits but the entry is team research that starts a question the team will follow up. Give "new_thread" a short title naming the question (at most 140 characters) and an objective in one or two sentences saying what the team wants to find out or decide. Both must be filled in: "new" with an empty title or objective is rejected. Set "thread_id" to 0.
 - "placement": "none" if the entry is not about the team's work: a personal topic (health, family, travel, money, errands) or off-topic. Set "thread_id" to 0.
 Unless the placement is "new", "new_thread" has an empty title and objective.
 

@@ -56,9 +56,10 @@ commands:
                           for scoring job place). -force loads beside other people, which a
                           real team's database must never get.
   place --all             queue job place for every shared entry still waiting to be placed
-                          that has no place job queued or running (for example after its
-                          answer was rejected six times). A running nomisod places them
-                          within a minute; nomisod also does this at every start.
+                          that has no place job queued or running, including entries whose
+                          answers were rejected twice. A running nomisod places them within a
+                          minute. nomisod does this at every start too, but skips entries
+                          whose answers were rejected, so a restart does not pay for them again.
   refresh --all           queue job refresh for every stale thread that has none queued or
                           running, as the nightly run at 00:30 team time does
   refresh -thread ID      queue job refresh for one thread now, unless it is up to date
@@ -375,7 +376,7 @@ func runPlace(ctx context.Context, dbPath string, args []string, stdout, stderr 
 		return 1
 	}
 	defer s.Close()
-	n, err := jobs.EnqueueUnplaced(ctx, s, now())
+	n, err := jobs.EnqueueUnplaced(ctx, s, now(), true)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1

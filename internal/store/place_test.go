@@ -464,12 +464,23 @@ func TestUnplacedEntries(t *testing.T) {
 	if _, err := s.EnqueueJob(ctx, "place", `not json`, testNow); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.UnplacedEntries(ctx, "place")
+	got, err := s.UnplacedEntries(ctx, "place", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(got, []int64{c, d}) {
 		t.Fatalf("unplaced = %v, want [%d %d] (b %d has a queued job)", got, c, d, b)
+	}
+	// A failed job whose error carries the mark holds its entry back; one
+	// with another error does not.
+	if _, err := s.DB.Exec(`UPDATE jobs SET last_error = 'place entry 3: llm: place output rejected: x' WHERE id = ?`, failed); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = s.UnplacedEntries(ctx, "place", "output rejected"); err != nil || !slices.Equal(got, []int64{d}) {
+		t.Fatalf("unplaced skipping rejected = %v, %v, want [%d]", got, err, d)
+	}
+	if got, err = s.UnplacedEntries(ctx, "place", "no LLM configured"); err != nil || !slices.Equal(got, []int64{c, d}) {
+		t.Fatalf("unplaced skipping another error = %v, %v", got, err)
 	}
 }
 

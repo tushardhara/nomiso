@@ -136,7 +136,7 @@ func main() {
 	// Shared entries still waiting for job place (shared before it existed
 	// or while no model was configured, or whose job was lost to a stop)
 	// are queued again.
-	if n, err := jobs.EnqueueUnplaced(context.Background(), st, time.Now()); err != nil {
+	if n, err := jobs.EnqueueUnplaced(context.Background(), st, time.Now(), false); err != nil {
 		log.Fatal(err)
 	} else if n > 0 {
 		log.Printf("place: %d shared entries waiting to be placed were queued", n)
