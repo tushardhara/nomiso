@@ -136,3 +136,19 @@ func TestPricesDescribe(t *testing.T) {
 		t.Fatalf("Describe = %q, want %q", got, want)
 	}
 }
+
+// Embedding rows are in the lines and the total, not in the days, which
+// are measured against the daily cap they are outside.
+func TestSummarizeLeavesEmbeddingsOutOfDays(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	rep := Summarize([]UsageRow{
+		{JobKind: "place", Model: "m", InTokens: 100, OutTokens: 10, Created: at},
+		{JobKind: EmbedUsageKind, Model: "e", InTokens: 5000, Created: at},
+	}, nil, time.UTC)
+	if rep.Total.Tokens() != 5110 || len(rep.Lines) != 2 {
+		t.Fatalf("total %d, lines %+v", rep.Total.Tokens(), rep.Lines)
+	}
+	if len(rep.Days) != 1 || rep.Days[0].Tokens() != 110 {
+		t.Fatalf("days %+v", rep.Days)
+	}
+}

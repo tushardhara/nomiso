@@ -68,7 +68,7 @@ A few background jobs use a language model. Capture, search, team context, threa
 | `NOMISO_LLM_MODEL_REFRESH` | empty: off | Model for `refresh`: rewriting a thread's cited understanding | No | no |
 | `NOMISO_LLM_MODEL_REVIEW` | empty: off | Model for `review`: the nightly search for conflicts and duplicates | No | no |
 | `NOMISO_LLM_MODEL_DIGEST` | empty | **Retired.** There is no digest job: nomisod no longer writes or emails a digest or meeting brief. Not read; set, it only logs a warning. Remove it | No | no |
-| `NOMISO_LLM_DAILY_TOKENS` | `300000` | Daily token cap across all kinds, input and output together, per day in `NOMISO_TIMEZONE`. A call that could pass a cap is refused before it is sent | No | no |
+| `NOMISO_LLM_DAILY_TOKENS` | `300000` | Daily token cap across all kinds, input and output together, per day in `NOMISO_TIMEZONE`. Embeddings have their own cap (`NOMISO_EMBED_DAILY_TOKENS`). A call that could pass a cap is refused before it is sent | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_EXTRACT` | empty: none | That kind's own daily cap, within the one above | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_PLACE` | empty: none | As above, for `place` | No | no |
 | `NOMISO_LLM_DAILY_TOKENS_REFRESH` | empty: none | As above, for `refresh` | No | no |
@@ -89,6 +89,7 @@ Hybrid retrieval is off by default. Details and the benchmark behind the default
 | `NOMISO_EMBED_PROVIDER` | `disabled` | `ollama`, `openai` or `disabled`. `openai` uses `OPENAI_API_KEY` | With `hybrid` | no |
 | `NOMISO_EMBED_MODEL` | empty | The embedding model, such as `nomic-embed-text` | With a provider | no |
 | `NOMISO_EMBED_URL` | `http://127.0.0.1:11434` (`ollama`) or `https://api.openai.com/v1` (`openai`) | The provider's base URL. `https`, or `http` to a loopback address only | No | no |
+| `NOMISO_EMBED_DAILY_TOKENS` | `2000000` | Daily cap on embedding input tokens, per day in `NOMISO_TIMEZONE`. Every embedding call is recorded in `llm_usage` as kind `embed`, so `nomisod admin usage` shows and prices it. It is not counted against `NOMISO_LLM_DAILY_TOKENS`. A call that could pass the cap is refused before it is sent: search and placement use FTS5 only, and job embed continues the next day | No | no |
 
 ## Backups (Litestream, `deploy/nomisod` only)
 

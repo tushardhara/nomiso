@@ -29,6 +29,12 @@ func EnvKindTokens(k JobKind) string {
 	return "NOMISO_LLM_DAILY_TOKENS_" + strings.ToUpper(string(k))
 }
 
+// EmbedUsageKind is the job_kind of embedding calls in llm_usage
+// (embed.UsageKind). The caps here do not count them: embedding tokens cost
+// a small fraction of generated ones and have their own daily cap
+// (embed.Metered), so a day of searches never stops placement.
+const EmbedUsageKind = "embed"
+
 // DefaultDailyTokens is the daily cap when EnvDailyTokens is unset. It is the
 // PRD 15 daily estimate (about 250,000 input and 26,000 output tokens)
 // rounded up, so the planned volume fits and a runaway job does not. It is
@@ -271,8 +277,10 @@ func (c *Capped) reserve(ctx context.Context, kind JobKind, need int64) error {
 		return fmt.Errorf("llm: %s: read today's usage: %w", kind, err)
 	}
 	var total int64
-	for _, n := range used {
-		total += n
+	for k, n := range used {
+		if k != EmbedUsageKind {
+			total += n
+		}
 	}
 	for _, n := range c.pending {
 		total += n

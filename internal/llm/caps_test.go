@@ -440,3 +440,16 @@ func TestReservation(t *testing.T) {
 		t.Fatal("whitespace changed the reservation")
 	}
 }
+
+// Embedding calls (embed.Metered's rows) have their own cap: a day of them
+// does not stop generation.
+func TestCapIgnoresEmbeddingUsage(t *testing.T) {
+	e := newCapsEnv(t)
+	req := placeRequest(`{"entry": {"id": 1}}`)
+	e.record(req, 900, 100)
+	e.used(EmbedUsageKind, 5_000_000)
+	c := e.capped(&Fake{Dir: e.dir, Usage: e.st}, Caps{Daily: Reservation(req)})
+	if _, _, err := c.Complete(context.Background(), req); err != nil {
+		t.Fatalf("refused because of embedding usage: %v", err)
+	}
+}

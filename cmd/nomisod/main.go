@@ -109,7 +109,14 @@ func main() {
 	log.Printf("%s", embedCfg.Describe())
 	var embedder embed.Embedder
 	if embedCfg.Hybrid() {
-		embedder = embedCfg.New("nomisod/" + version.Version)
+		daily, err := embed.DailyFromEnv(getenv)
+		if err != nil {
+			st.Close()
+			log.Fatal(err)
+		}
+		// Every embedding call is recorded in llm_usage and capped per day.
+		embedder = &embed.Metered{Next: embedCfg.New("nomisod/" + version.Version), Usage: st, Daily: daily, Zone: team}
+		log.Printf("embeddings: at most %d input tokens a day (%s)", daily, embed.EnvDailyTokens)
 	}
 
 	// The team's meetings (NOMISO_MEETINGS): prepare_meeting's brief covers
