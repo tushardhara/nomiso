@@ -5,7 +5,8 @@
 #
 #   docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=1.2.3 .
 #
-# .dockerignore lets in only go.mod, go.sum, cmd/ and internal/.
+# .dockerignore lets in only go.mod, go.sum, cmd/, internal/, the licence
+# files and the script that collects the modules' licences.
 
 # Go: the 1.26 line that go.mod names, at its latest patch release
 # (https://go.dev/dl/?mode=json lists go1.26.12, checked 15 Dec 2026). The
@@ -20,10 +21,14 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY LICENSE NOTICE ./
+COPY scripts/third-party-licenses.sh ./scripts/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/tushardhara/nomiso/internal/version.Version=${VERSION}" \
       -o /out/nomisod ./cmd/nomisod \
- && mkdir -p /out/data
+ && mkdir -p /out/data /out/doc \
+ && cp LICENSE NOTICE /out/doc/ \
+ && GOOS=$TARGETOS GOARCH=$TARGETARCH sh scripts/third-party-licenses.sh > /out/doc/THIRD_PARTY_LICENSES
 
 # Runtime: Alpine 3.25.0, pinned by its index digest (checked 15 Dec 2026).
 # Alpine rather than distroless: busybox wget runs the HEALTHCHECK and sh/cat
@@ -33,6 +38,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 # No RUN here, so a cross-platform build needs no emulation.
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 COPY --from=build /out/nomisod /usr/local/bin/nomisod
+# Apache-2.0 asks for LICENSE and NOTICE with every copy; the Go modules'
+# licences ask for their notices with binary copies.
+COPY --from=build /out/doc /usr/share/doc/nomiso
 # A named volume starts as a copy of this directory, owner and mode included,
 # so the non-root user can write to it.
 COPY --from=build --chown=10101:10101 --chmod=0700 /out/data /data

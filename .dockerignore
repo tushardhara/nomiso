@@ -6,5 +6,8 @@
 !go.sum
 !cmd/
 !internal/
+!LICENSE
+!NOTICE
+!scripts/third-party-licenses.sh
 **/*_test.go
 **/testdata/
