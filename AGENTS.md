@@ -10,20 +10,20 @@ Follow [docs/quickstart.md](docs/quickstart.md) step by step. For a server the w
 
 You may do these without asking:
 
-- Check prerequisites: `git --version`, `docker compose version` (2.24 or newer) and whether port 8080 is free.
-- Clone the repository, start the server and run the health check.
+- Check prerequisites: `git --version`, `docker compose version` (2.24 or newer; v5 is fine) and whether port 8080 is free (`lsof -iTCP:8080 -sTCP:LISTEN` prints nothing, and `curl http://localhost:8080/healthz` is refused).
+- Clone the repository into the current folder, unless the user names another one. Start the server and run the health check. Give the first `docker compose up` a timeout of at least 10 minutes, because it builds the image.
 - Read `docker compose logs nomisod` and use the troubleshooting table in the quickstart.
 
 Check before you act. Stop and ask the user if any of these is true:
 
 - A `nomiso` folder already exists where you would clone.
-- `docker volume ls` shows a Nōmiso data volume, such as `nomiso_data`.
+- `docker volume ls` shows `nomiso_data`. Compose names the volume after the clone folder, so another checkout in a folder called `nomiso` would share it. Volumes named `buildx_...` are build caches, not data.
 - Something already answers on port 8080.
 
 Ask the user first:
 
 - Whether they want fictional demo data. It must be loaded before the first admin is added.
-- The short name and email for the first admin.
+- The short name and email for the first admin. The short name uses a-z, 0-9 and `-`. If the user gives a full name, suggest a short one and confirm it.
 - Before making the server reachable from the internet: DNS, Caddy or another proxy, firewall rules or tunnels.
 - Before spending money, buying cloud resources or adding a paid AI provider key.
 - Before installing system software or changing system-wide settings.
@@ -31,7 +31,7 @@ Ask the user first:
 
 These steps belong to the user. Give them exact instructions and wait:
 
-- Signing in. Show them the mailbox command from the quickstart. Do not type sign-in codes for them.
+- Signing in. Give them the mailbox command from the quickstart to run themselves. Do not run it yourself: it prints a live sign-in code and link. Never type codes or open sign-in links for them.
 - Adding a connector in Claude or ChatGPT, and pressing **Allow**.
 - Inviting other people.
 - Opting a repository in to capture (`nomiso hook install`).
@@ -39,7 +39,7 @@ These steps belong to the user. Give them exact instructions and wait:
 Never:
 
 - Commit `.env`, keys or tokens, or print them.
-- Turn off sign-in, set `NOMISO_DEV_*` variables on a server, or bypass the sharing question.
+- Turn off sign-in, set `NOMISO_DEV_LLM_REPLAY`, or bypass the sharing question. (`compose.yaml` sets `NOMISO_DEV_MAILDIR` for the local mailbox. That is expected; real mail settings replace it.)
 - Upload or share anyone's research on their behalf.
 
 Claude and ChatGPT cannot reach `localhost`. A local install works with the web pages and the `nomiso` CLI. Connecting Claude or ChatGPT needs a public https address.

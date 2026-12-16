@@ -35,6 +35,8 @@ This adds three fictional people and their research, so there is something to lo
 docker compose exec nomisod nomisod admin seed
 ```
 
+It reports one refused capture that holds a fake API key. That is expected: it shows the secret check working.
+
 ## 3. Add yourself as the admin
 
 Use your own short name (a-z, 0-9 and `-`) and email address.
@@ -45,6 +47,8 @@ docker compose exec nomisod nomisod admin bootstrap alex alex@example.com
 
 ## 4. Sign in
 
+Use Chrome or Firefox. They keep the sign-in cookie on `http://localhost`. Other browsers have not been checked.
+
 1. Open <http://localhost:8080/signin> and enter your email address.
 2. Read the newest message in the local mailbox:
 
@@ -52,7 +56,7 @@ docker compose exec nomisod nomisod admin bootstrap alex alex@example.com
    docker compose exec nomisod sh -c 'cat "$(ls -1t /data/mail/* | head -n 1)"'
    ```
 
-3. Type the 6-digit code into the sign-in page.
+3. Type the 6-digit code into the sign-in page, or open the link from the message in the same browser.
 
 ## 5. Look around
 
@@ -72,4 +76,5 @@ Next steps:
 | `env_file` error | Your Docker Compose is older than 2.24. Update Docker. |
 | The mailbox is empty | Wait a few seconds after step 4.1, then read it again. |
 | `seed` says the database already has people | You added yourself first. Skip demo data, or start again from empty (see [upgrade.md](upgrade.md#remove-nōmiso)). |
+| The logs show jobs failed with `no LLM configured` | Expected without an AI model. Those jobs are off ([models.md](models.md)). |
 | Anything else | Run `docker compose logs nomisod` and read the last lines. |
