@@ -29,11 +29,12 @@ var pages = template.Must(template.New("pages").Funcs(template.FuncMap{"styleURL
 <title>{{.Title}} · Nōmiso</title>
 <link rel="stylesheet" href="{{styleURL}}"><link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 </head><body>
+<a class="skip" href="#main">Skip to content</a>
 <header><div class="bar"><a class="brand" href="/"><img src="/assets/mark.svg" alt="" width="52" height="48"><strong>Nōmiso</strong></a>
 <nav>{{if .Person}}<a href="/"{{if eq .Section ""}} aria-current="page"{{end}}>My page</a><a href="/team"{{if eq .Section "team"}} aria-current="page"{{end}}>Team</a><a href="/threads"{{if eq .Section "threads"}} aria-current="page"{{end}}>Threads</a><a href="/insights"{{if eq .Section "insights"}} aria-current="page"{{end}}>Insights</a><a href="/paste"{{if eq .Section "paste"}} aria-current="page"{{end}}>Paste a chat</a><a href="/about"{{if eq .Section "about"}} aria-current="page"{{end}}>About</a>{{if .Admin}}<a href="/admin"{{if eq .Section "admin"}} aria-current="page"{{end}}>Admin</a>{{end}}
 <form class="inline" method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="link">Sign out ({{.Person}})</button></form>
 {{else}}<a href="/about"{{if eq .Section "about"}} aria-current="page"{{end}}>About</a><a href="/signin">Sign in</a>{{end}}</nav></div></header>
-<main>{{end}}
+<main id="main">{{end}}
 {{define "foot"}}</main></body></html>{{end}}
 
 {{define "message"}}{{template "head" .}}<h1>{{.Title}}</h1><p>{{.Msg}}</p>
