@@ -59,6 +59,12 @@ const (
 	// which fits. At the 16,000 default it would be 72,100, with less room
 	// for heavier thinking.
 	RefreshMaxTokens = 12000
+	// RefreshRejectTries is how many answers one refresh job pays for
+	// before a rejected answer ends it, as PlaceRejectTries does for place:
+	// the model is asked once more, then the thread keeps its last
+	// understanding, stale, for the nightly refresh. Each try is a full call
+	// on the refresh model, the costliest job.
+	RefreshRejectTries = 2
 	// refreshDetailRunes is how much of each entry's detail the model sees.
 	refreshDetailRunes = 1000
 )
@@ -184,8 +190,9 @@ func (r *Refresher) HandleNightly(ctx context.Context, _ Job) error {
 // the cap resets, and this one ends. With no model configured the job fails
 // at once; the thread stays stale for the next nightly run. A rejected answer,
 // an API failure, or a thread that changed while the model worked is retried
-// by the queue. A refresh that covered only part of a large thread queues the
-// next part at once.
+// by the queue, a rejected answer only until the job has paid for
+// RefreshRejectTries answers. A refresh that covered only part of a large
+// thread queues the next part at once.
 func (r *Refresher) Handle(ctx context.Context, j Job) error {
 	var pl RefreshPayload
 	if err := json.Unmarshal(j.Payload, &pl); err != nil || pl.ThreadID <= 0 {
@@ -223,6 +230,10 @@ func (r *Refresher) Handle(ctx context.Context, j Job) error {
 	if errors.Is(err, llm.ErrNotConfigured) || errors.Is(err, llm.ErrNoModel) {
 		return Permanent(fmt.Errorf("refresh thread %d: %w; it stays stale until a model is configured and the "+
 			"nightly refresh or `nomisod admin refresh` runs", pl.ThreadID, err))
+	}
+	if errors.Is(err, llm.ErrBadOutput) && j.Attempts >= RefreshRejectTries {
+		return Permanent(fmt.Errorf("refresh thread %d: %w; given up after %d tries: it keeps its last "+
+			"understanding, stale, until the nightly refresh or `nomisod admin refresh`", pl.ThreadID, err, j.Attempts))
 	}
 	return fmt.Errorf("refresh thread %d: %w", pl.ThreadID, err)
 }
@@ -476,8 +487,54 @@ func (r *Refresher) input(sub store.RefreshSubject, current map[int64]string) (r
 // is store.ParseSentence, which withdrawal uses too.
 //
 // citeLike is a citation inside a sentence's text, which would bypass the
-// citation check.
+// citation check: withdrawing the entry would not drop the sentence.
+// repairCites takes the usual forms out first; citeLike rejects the rest.
 var citeLike = regexp.MustCompile(`#\s*\d`)
+
+var (
+	// citeGroup is a citation list written into the text, like "[#12, #40]"
+	// or "(#12)", with the space before it.
+	citeGroup = regexp.MustCompile(`\s*[\[(]\s*#\s*\d+(?:\s*[,;]\s*#?\s*\d+)*\s*[\])]`)
+	// citeRef is one "#12" in the prose, not after a letter ("C# 10").
+	citeRef    = regexp.MustCompile(`\B#\s*(\d+)`)
+	digits     = regexp.MustCompile(`\d+`)
+	spacePunct = regexp.MustCompile(`\s+([.,;:!?])`)
+)
+
+// repairCites takes citations out of a model's text, where each one used to
+// cost the whole answer and a full call on the refresh model. An id written
+// in the text, in a citation list ("[#12, #40]", "(#12)") or in the prose
+// ("as #12 shows"), comes back to be cited when given(id), that is when the
+// model was given that entry, so withdrawing it still drops the sentence.
+// Any other id is not cited: the model never saw such an entry, so the
+// sentence's words cannot come from it, and "PR #55" or "(#55)" is often
+// not an entry at all. A citation list is removed from the text; a "#N" in
+// the prose loses its "#" ("PR #55" becomes "PR 55"). Text with no "#" and
+// digit comes back unchanged. A false citation (a PR number that is also
+// the id of an entry given) is possible; it only makes withdrawal drop the
+// sentence too.
+func repairCites(text string, given func(int64) bool) (string, []int64) {
+	if !citeLike.MatchString(text) {
+		return text, nil
+	}
+	var ids []int64
+	text = citeGroup.ReplaceAllStringFunc(text, func(g string) string {
+		for _, d := range digits.FindAllString(g, -1) {
+			if id, err := strconv.ParseInt(d, 10, 64); err == nil && given(id) {
+				ids = append(ids, id)
+			}
+		}
+		return ""
+	})
+	text = citeRef.ReplaceAllStringFunc(text, func(r string) string {
+		d := digits.FindString(r)
+		if id, err := strconv.ParseInt(d, 10, 64); err == nil && given(id) {
+			ids = append(ids, id)
+		}
+		return d
+	})
+	return strings.TrimSpace(spacePunct.ReplaceAllString(text, "$1")), ids
+}
 
 // OpenQuestionsHeading is the heading of the open questions section.
 const OpenQuestionsHeading = store.OpenQuestionsHeading
@@ -587,8 +644,8 @@ var symmetric = map[string]bool{store.RelContradicts: true, store.RelDuplicates:
 // decideRefresh checks a schema-valid answer against the input (PRD 7.2:
 // every cited id must exist and be shared; here, be one the model was
 // given). Any sentence or open question that cites nothing, cites an entry
-// not in valid, or carries a citation in its text rejects the whole answer,
-// which the queue retries: the understanding is a set of cited claims, and a
+// not in valid, or carries a citation in its text that repairCites cannot
+// take out rejects the whole answer, which the queue retries: the understanding is a set of cited claims, and a
 // claim that cannot be traced is not written. A link with an end not in
 // valid, to itself, repeated, or already among the input's links (either way
 // round) is dropped and counted, as job place drops its links.
@@ -664,11 +721,12 @@ func decideRefresh(raw json.RawMessage, valid map[int64]bool, existing []refresh
 
 // checkCitable checks one cited sentence of a model's answer (refresh, and
 // the written digest): one line of text with no citation inside it, and at
-// least one citation, every one an id valid accepts. It returns the sentence
-// with its ids sorted and each once, or why it is rejected (fixed text,
-// never the output).
+// least one citation, every one an id valid accepts. Citations written into
+// the text are moved to the citations first (repairCites). It returns the
+// sentence with its ids sorted and each once, or why it is rejected (fixed
+// text, never the output).
 func checkCitable(c refreshCitable, valid func(int64) bool) (citedSentence, string) {
-	text := oneLine(c.Text, 0)
+	text, more := repairCites(oneLine(c.Text, 0), valid)
 	switch {
 	case text == "":
 		return citedSentence{}, "a sentence is empty"
@@ -677,7 +735,7 @@ func checkCitable(c refreshCitable, valid func(int64) bool) (citedSentence, stri
 	case citeLike.MatchString(text):
 		return citedSentence{}, "a sentence carries a citation in its text"
 	}
-	ids := slices.Clone(c.Citations)
+	ids := append(slices.Clone(c.Citations), more...)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
 	for _, id := range ids {
@@ -689,10 +747,11 @@ func checkCitable(c refreshCitable, valid func(int64) bool) (citedSentence, stri
 }
 
 // checkHeading checks a section heading of a model's answer: one line, no
-// citation, not starting with #. It returns the heading or why it is
-// rejected.
+// citation, not starting with #. A citation written into it is taken out
+// and not kept: a heading is not a claim (store.ScrubUnderstanding). It
+// returns the heading or why it is rejected.
 func checkHeading(h string) (string, string) {
-	heading := oneLine(h, 0)
+	heading, _ := repairCites(oneLine(h, 0), func(int64) bool { return false })
 	switch {
 	case heading == "":
 		return "", "a section has no heading"

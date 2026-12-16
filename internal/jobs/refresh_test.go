@@ -340,8 +340,10 @@ func TestRefreshRejectsBadCitations(t *testing.T) {
 			return answerOf([]map[string]any{section("Load", cited("WAL is fast.", ids.wal))},
 				[]map[string]any{cited("What about writes?")})
 		}, "does not match the schema"},
-		"citation in the text": {func(ids sqliteThread) any {
-			return answerOf([]map[string]any{section("Load", cited("WAL is fast [#999].", ids.wal))}, nil)
+		// Ids written in the text are repaired (TestRepairCites); this
+		// form is not.
+		"citation the repair cannot take out": {func(ids sqliteThread) any {
+			return answerOf([]map[string]any{section("Load", cited("WAL is fast in C# 10.", ids.wal))}, nil)
 		}, "carries a citation in its text"},
 		"no sections": {func(ids sqliteThread) any {
 			return answerOf([]map[string]any{}, nil)
@@ -844,5 +846,102 @@ func TestRefreshSchemaShape(t *testing.T) {
 	// Every sentence needs a citation, on the wire too.
 	if !strings.Contains(refreshSentenceSchema, `"minItems": 1`) {
 		t.Fatal("citations have no minItems")
+	}
+}
+
+// Citations the model wrote into its text are moved to the citations instead
+// of costing the whole answer: a citation list's ids are cited and checked,
+// a "#N" naming an entry the model was given is cited too (so withdrawing N
+// still drops the sentence), and any other "#N" loses its "#".
+func TestRepairCites(t *testing.T) {
+	given := func(id int64) bool { return id == 1 || id == 2 }
+	cases := []struct {
+		text      string
+		cites     []int64
+		wantText  string
+		wantCites []int64
+		why       string
+	}{
+		{"WAL is fast.", []int64{1}, "WAL is fast.", []int64{1}, ""},
+		{"WAL is fast [#2].", []int64{1}, "WAL is fast.", []int64{1, 2}, ""},
+		{"WAL is fast (#1, #2), on staging.", []int64{1}, "WAL is fast, on staging.", []int64{1, 2}, ""},
+		{"As #2 shows, WAL is fast.", []int64{1}, "As 2 shows, WAL is fast.", []int64{1, 2}, ""},
+		{"PR #55 made WAL the default.", []int64{1}, "PR 55 made WAL the default.", []int64{1}, ""},
+		// Forms this team's own entries use: ids the model was not given
+		// are not cited, ids it was given are.
+		{"PRs #55–#69 were merged.", []int64{1}, "PRs 55–69 were merged.", []int64{1}, ""},
+		{"The stylesheet URL is versioned (answers #356).", []int64{1}, "The stylesheet URL is versioned (answers 356).", []int64{1}, ""},
+		{"Entries from #341 onward have no thread.", []int64{1}, "Entries from 341 onward have no thread.", []int64{1}, ""},
+		{"Entry #2 supersedes #1.", []int64{1}, "Entry 2 supersedes 1.", []int64{1, 2}, ""},
+		{"Restore carries withdrawals over (#63).", []int64{2}, "Restore carries withdrawals over.", []int64{2}, ""},
+		{"WAL is fast [#999, #1].", []int64{2}, "WAL is fast.", []int64{1, 2}, ""},
+		// An id in the citations themselves is checked as before.
+		{"WAL is fast.", []int64{1, 999}, "", nil, "a sentence cites an entry that was not in the input"},
+		{"[#1]", []int64{1}, "", nil, "a sentence is empty"},
+		{"Built with C# 10.", []int64{1}, "", nil, "a sentence carries a citation in its text"},
+	}
+	for _, c := range cases {
+		got, why := checkCitable(refreshCitable{Text: c.text, Citations: c.cites}, given)
+		if why != c.why || got.text != c.wantText || !slices.Equal(got.cites, c.wantCites) {
+			t.Errorf("checkCitable(%q, %v) = %q %v %q, want %q %v %q", c.text, c.cites, got.text, got.cites, why,
+				c.wantText, c.wantCites, c.why)
+		}
+	}
+	for h, want := range map[string]string{"Load tests [#1]": "Load tests", "What #2 found": "What 2 found", "Load": "Load",
+		"PRs #55–#69": "PRs 55–69"} {
+		if got, why := checkHeading(h); got != want || why != "" {
+			t.Errorf("checkHeading(%q) = %q %q, want %q", h, got, why, want)
+		}
+	}
+}
+
+// A repaired answer is written, with the moved citation in the citation list.
+func TestRefreshRepairsCitationInText(t *testing.T) {
+	s := &scriptedRefresh{t: t, dir: t.TempDir()}
+	e := newRefreshEnv(t, s)
+	s.usage = e.st
+	ids := e.sqliteThread()
+	s.answer = func(refreshInput) any {
+		return answerOf([]map[string]any{section(fmt.Sprintf("Load [#%d]", ids.wal),
+			cited(fmt.Sprintf("WAL served 1,200 reads a second [#%d].", ids.wal), ids.few))}, nil)
+	}
+	if rd := e.refresh(); rd.Sentences != 1 || rd.Late {
+		t.Fatalf("refreshed = %+v", rd)
+	}
+	lo, hi := min(ids.wal, ids.few), max(ids.wal, ids.few)
+	want := fmt.Sprintf("## Load\n- WAL served 1,200 reads a second. [#%d, #%d]\n", lo, hi)
+	if th := e.thread(e.th.ID); th.Understanding != want || th.Stale {
+		t.Fatalf("understanding = %q (stale %v), want %q", th.Understanding, th.Stale, want)
+	}
+}
+
+// A refresh job pays for at most RefreshRejectTries rejected answers; then
+// it fails for good and the thread stays stale for the nightly refresh.
+func TestRefreshRejectedAnswerBounded(t *testing.T) {
+	s := &scriptedRefresh{t: t, dir: t.TempDir()}
+	e := newRefreshEnv(t, s)
+	s.usage = e.st
+	ids := e.sqliteThread()
+	s.answer = func(refreshInput) any {
+		return answerOf([]map[string]any{section("Load", cited("Writers are fine.", ids.wal, 999))}, nil)
+	}
+	if _, err := e.q.Enqueue(context.Background(), KindRefresh, RefreshPayload{ThreadID: e.th.ID}, start); err != nil {
+		t.Fatal(err)
+	}
+	e.runOnce()
+	if j := e.refreshJobs()[0]; j.State != "queued" || j.Attempts != 1 {
+		t.Fatalf("job after the first rejection = %+v", j)
+	}
+	e.clock.Set(e.clock.Now().Add(Backoff(1)))
+	e.runOnce()
+	j := e.refreshJobs()[0]
+	if j.State != "failed" || j.Attempts != RefreshRejectTries || !strings.Contains(j.LastError, "given up after 2 tries") {
+		t.Fatalf("job after the second rejection = %+v", j)
+	}
+	if n := len(s.calls()); n != RefreshRejectTries {
+		t.Fatalf("%d calls, want %d", n, RefreshRejectTries)
+	}
+	if th := e.thread(e.th.ID); !th.Stale {
+		t.Fatal("thread no longer stale")
 	}
 }
