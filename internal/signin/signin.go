@@ -25,6 +25,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,11 @@ type Handler struct {
 	// FormAction lists extra CSP form-action sources: the OAuth callbacks a
 	// typed code may redirect to (oauth.RedirectSources).
 	FormAction string
+	// AllowIP counts one sign-in form post (an email or a typed code) from
+	// the request's client address and says whether it is within the per-IP
+	// limit, and if not, how long until it is (oauth.Server.AllowSignin).
+	// Nil: no per-IP limit.
+	AllowIP func(*http.Request) (bool, time.Duration)
 
 	Now    func() time.Time
 	Logf   func(format string, args ...any)
@@ -108,6 +114,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost && !h.sameOrigin(r) {
 		http.Error(w, "cross-origin request refused", http.StatusForbidden)
 		return
+	}
+	if r.Method == http.MethodPost && h.AllowIP != nil {
+		if ok, retry := h.AllowIP(r); !ok {
+			h.logf("signin: per-address limit reached")
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Seconds()))))
+			render(w, http.StatusTooManyRequests, "message", struct{ Title, Msg string }{"Try again later",
+				"Too many sign-in attempts from your network. Try again later."})
+			return
+		}
 	}
 	switch r.URL.Path {
 	case "/signin":

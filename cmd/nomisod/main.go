@@ -89,6 +89,7 @@ func main() {
 	}
 	signins.Describe = auth.Describe
 	signins.Complete = auth.Complete
+	signins.AllowIP = auth.AllowSignin
 
 	// LLM jobs (PRD 7.2): paste extraction (job kind extract), job place,
 	// job refresh and job review use it. Start-up says whether it is configured and
