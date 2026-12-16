@@ -42,11 +42,11 @@ You need Git and Docker with Compose 2.24 or newer.
 ```sh
 git clone https://github.com/tushardhara/nomiso.git
 cd nomiso
-docker compose up -d
+docker compose up -d --wait
 docker compose exec nomisod nomisod admin bootstrap alex alex@example.com
 ```
 
-Use your own short name and email in the last command. Then open <http://localhost:8080/signin>.
+The first start builds the image from source. A `denied` line before the build is expected. Use your own short name and email in the last command, then open <http://localhost:8080/signin>.
 
 Your data does not leave your computer. Sign-in codes go to a local mailbox, not real email. The [quickstart](docs/quickstart.md) shows how to read them and how to load demo data.
 
